@@ -78,10 +78,12 @@ def truthy(v: Any) -> bool:
     return v is True or (isinstance(v, str) and v.strip().lower() == "true")
 
 
-def stable_key(etype: str, data: dict) -> str:
+def stable_key(etype: str, data: dict, created=None) -> str:
     """What makes this business event unique (BMC's event_id is per delivery attempt)."""
     parts = [etype, str(data.get("id", "")), str(data.get("current_period_start", "")), str(data.get("status", "")),
              str(data.get("refunded", "")), str(data.get("cancel_at_period_end", ""))]
+    if etype in MEMBERSHIP:  # #149: lifecycle snapshots differ only by their signed `created`
+        parts.append(str(created if created is not None else ""))
     if etype in REFUNDS:  # #100 follow-up: a later partial refund changes the amount; it is a new event, not a duplicate
         parts += [str(data.get("refund_id", "")), str(data.get("amount", ""))]
     raw = "|".join(parts)
@@ -285,7 +287,8 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     return "processed", payment.id
 
 
-def membership(db: Session, etype: str, data: dict, user: Optional[User] = None) -> tuple[str, str]:
+def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
+               created=None) -> tuple[str, str]:
     if data.get("id") is None:
         return "ignored", "no membership id"
     ext_sub = str(data["id"])
@@ -293,12 +296,31 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
                                         Subscription.provider_subscription_id == ext_sub).one_or_none()
     status = str(data.get("status") or "").lower()
     start, end = to_dt(data.get("current_period_start")), to_dt(data.get("current_period_end"))
+    created_dt = to_dt(created)
+
+    # #149: signed `created` orders lifecycle snapshots; an older one never mutates the subscription.
+    if sub is not None and created_dt is not None and sub.last_event_at is not None \
+            and created_dt < sub.last_event_at:
+        return "ignored", "stale event"
+
+    def stamp(row: Subscription) -> None:
+        if created_dt is not None and (row.last_event_at is None or created_dt > row.last_event_at):
+            row.last_event_at = created_dt
 
     if etype == "membership.cancelled" or status == "canceled":
         if sub is None:
-            return "ignored", "unknown membership"
+            # #149: remember the cancellation so a later `started` for this membership can't grant a period.
+            tombstone = f"cancel:{ext_sub}"
+            if db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
+                                                PendingClaim.external_id == tombstone).first() is None:
+                db.add(PendingClaim(provider="bmc", external_id=tombstone,
+                                    email=str(data.get("supporter_email") or "").strip().lower()[:320],
+                                    event_type=etype, payload=data, status="unmatched",
+                                    reason="cancelled_before_started"))
+            return "processed", tombstone
         sub.cancel_at_period_end = True
         sub.canceled_at = sub.canceled_at or utcnow()
+        stamp(sub)
         if end is None or end <= utcnow() or not truthy(data.get("cancel_at_period_end", "true")):
             service.end_subscription(db, sub)
         return "processed", sub.id
@@ -308,6 +330,7 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
         if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: pause cannot revive an ended membership
             return "ignored", "membership already ended"
         sub.status = "past_due"
+        stamp(sub)
         return "processed", sub.id
     if status not in ("", "active"):
         return "ignored", f"status {status}"
@@ -335,26 +358,71 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
     if sub is not None and sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
         return "rejected", external  # #97: no late renewal/pause on an ended membership (and no row mutation)
     if sub is None:
+        tombstone = db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
+                                                     PendingClaim.external_id == f"cancel:{ext_sub}",
+                                                     PendingClaim.status == "unmatched").first()
+        if tombstone is not None:
+            return "rejected", "membership cancelled before start"  # #149: no grant for a cancelled membership
         user = user or find_verified_user(db, data.get("supporter_email"))
         if user is None:
             return _defer(db, etype, external, data, "no_verified_account")
+        other = (db.query(Subscription.id)
+                 .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())
+        if other is not None:
+            return _defer(db, etype, external, data, "duplicate_active_subscription")  # #146
         sub = (db.query(Subscription).filter(Subscription.user_id == user.id, Subscription.provider == "bmc",
                                              Subscription.status == "incomplete", Subscription.plan_slug == plan.slug,
                                              Subscription.provider_subscription_id.is_(None))
                .order_by(Subscription.created_at.desc()).first())
-        if sub is None:
+        if sub is not None:
+            other = (db.query(Subscription.id)
+                     .filter(Subscription.user_id == user.id, Subscription.id != sub.id,
+                             Subscription.status.in_(("active", "past_due"))).first())
+            if other is not None:
+                return _defer(db, etype, external, data, "duplicate_active_subscription")
+        else:
             sub = Subscription(user_id=user.id, plan_slug=plan.slug, interval=price.interval, status="incomplete",
                                provider="bmc", currency=price.currency, amount_minor=price.amount_minor,
                                monthly_credits=plan.monthly_credits)
             db.add(sub)
         sub.provider_subscription_id = ext_sub
         db.flush()
+    else:
+        other = (db.query(Subscription.id)
+                 .filter(Subscription.user_id == sub.user_id, Subscription.id != sub.id,
+                         Subscription.status.in_(("active", "past_due"))).first())
+        if other is not None:
+            return "rejected", sub.id  # #146: never migrate/activate a second concurrent subscription
+        if service.existing_payment_for_ref(db, "bmc", external) is not None:
+            # #147/#149: same period is a duplicate; only the cancel flags follow the latest snapshot.
+            sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
+            if not sub.cancel_at_period_end:
+                sub.canceled_at = None
+            stamp(sub)
+            db.flush()
+            return "duplicate", sub.id
+    # New period (or first link): migrate the subscription to the mapped plan before recording so the
+    # renewal payment and the period grant both use the new plan's amount and credits (#147).
+    before = (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor)
+    sub.plan_slug = plan.slug
+    sub.monthly_credits = plan.monthly_credits
+    sub.interval = price.interval
     sub.amount_minor, sub.currency = charge_amount, charge_currency
-    sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
     result = service.record_subscription_payment(
         db, sub, provider_ref=external, provider_payment_id=external,
         amount_minor=reported, currency=currency or charge_currency,
-        period_start=start, period_end=end, first=sub.status == "incomplete")
+        period_start=start, period_end=end, first=sub.status == "incomplete", collected_minor=reported)
+    if result == "processed":
+        sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
+        if not sub.cancel_at_period_end:
+            sub.canceled_at = None
+        stamp(sub)
+        db.flush()
+    elif result == "duplicate":
+        (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor) = before
+        stamp(sub)  # same period already recorded elsewhere; no plan mutation
+    else:
+        (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor) = before
     return result, sub.id
 
 
@@ -389,10 +457,12 @@ def refund(db: Session, etype: str, data: dict) -> tuple[str, str]:
 
 
 def handle(db: Session, etype: str, data: dict, user: Optional[User] = None) -> tuple[str, str]:
+    # `_created` (the signed event time) stays in stored claim payloads so a later claim replay keeps #149 ordering.
+    created = data.get("_created") if isinstance(data, dict) else None
     if etype in ONE_OFF:
         return one_off(db, etype, data, user)
     if etype in MEMBERSHIP:
-        return membership(db, etype, data, user)
+        return membership(db, etype, data, user, created=created)
     if etype in REFUNDS:
         return refund(db, etype, data)
     return "ignored", f"unhandled {etype}"
@@ -425,7 +495,8 @@ def claim_pending(db: Session, user: User) -> int:
 # ---- route ----------------------------------------------------------------------------------------
 
 def _handler(etype: str, data: dict):
-    return lambda db, _payload: handle(db, etype, data)
+    return lambda db, payload: handle(
+        db, etype, data if (payload or {}).get("created") is None else {**data, "_created": payload["created"]})
 
 
 @router.post("/webhooks/bmc")
@@ -452,5 +523,6 @@ async def bmc_webhook(request: Request):
         age = 10**9
     if age > settings.bmc_max_event_age_hours * 3600 or age < -3600:  # A-N2: future-dated beyond 1h skew
         return JSONResponse({"ok": True, "status": "ignored", "detail": "stale event"})
-    return await run_in_threadpool(process_event, "bmc", stable_key(etype, data), etype, _handler(etype, data), event)
+    return await run_in_threadpool(process_event, "bmc", stable_key(etype, data, event.get("created")), etype,
+                                   _handler(etype, data), event)
 

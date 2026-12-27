@@ -71,9 +71,31 @@ def get_subscription(user: User = Depends(require_user), db: Session = Depends(g
 @router.post("/api/billing/subscription/cancel")
 def cancel(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     compat.rate_limit(request, "sub_cancel", 10, 3600, key=f"user:{user.id}")
-    sub = service.cancel_subscription(db, user)
+    subs = service.cancel_subscriptions(db, user)
     db.commit()
-    return {"ok": True, "subscription": service.public_subscription(sub)}
+    bmc_sub = next((s for s in subs if s.provider == "bmc"), None)
+    portal_url = _bmc_portal_url(db, bmc_sub) if bmc_sub is not None else None
+    message = ("Cancel your Buy Me a Coffee membership in the portal to stop future billing." if portal_url
+               else "Your subscription will end at the end of the current period.")
+    return {"ok": True, "subscription": service.public_subscription(subs[0]),
+            "subscriptions": [service.public_subscription(s) for s in subs],
+            "portal_url": portal_url, "message": message}
+
+
+def _bmc_portal_url(db: Session, sub: Subscription) -> str:
+    """Where a BMC member cancels: the configured page, else the mapped plan's bmc_url, else BMC itself."""
+    from ..models.billing import Price
+
+    if settings.bmc_page_url:
+        return settings.bmc_page_url
+    rows = (db.query(Price)
+            .filter(Price.item_kind == "plan", Price.item_slug == sub.plan_slug, Price.interval == sub.interval)
+            .all())
+    for row in rows:
+        url = (row.provider_refs or {}).get("bmc_url")
+        if url:
+            return str(url)
+    return "https://buymeacoffee.com/"
 
 
 @router.post("/api/billing/promo")

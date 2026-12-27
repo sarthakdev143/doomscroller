@@ -1260,3 +1260,22 @@ def test_public_subscription_says_when_a_past_due_plan_ends(client, core, saas_d
         got = client.get("/api/billing/subscription").json()["subscription"]
         assert got["status"] == fields["status"], who
         assert got["grace_ends_at"] == expected, who
+
+
+def test_abandoned_incomplete_checkout_expires_and_unblocks_checkout(client, core, saas_db, stripe):
+    from saas.billing import service
+    from saas.common import utcnow
+    from saas.models.billing import Payment, Subscription
+
+    make_user(saas_db, "abandon@example.com")
+    h = login(client, "abandon@example.com")
+    out = _buy(client, h, kind="plan", slug="starter", interval="month")
+    pay = saas_db.get(Payment, out["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    now = utcnow()
+    assert service.expire_ended_subscriptions(saas_db, now) == 0  # a fresh incomplete checkout still holds the slot
+    assert service.expire_ended_subscriptions(saas_db, now + timedelta(hours=25)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"]

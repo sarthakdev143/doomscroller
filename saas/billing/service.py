@@ -40,6 +40,9 @@ TERMINAL_SUBSCRIPTION_STATUSES = ("canceled", "cancelled", "expired", "failed")
 # that is merely late still succeeds inside grace, while a dead subscription cannot keep paid
 # features forever. Passes/cancel_at_period_end still end exactly at period end.
 PAST_DUE_GRACE = timedelta(days=14)
+# shortcut: fixed 24h incomplete-checkout expiry (matches Stripe Checkout's default session TTL);
+# revisit if another provider's checkout lives longer.
+INCOMPLETE_TTL = timedelta(hours=24)
 # #99: a first-purchase-only credit code has no payment, so it consumes first-purchase status via a flag.
 FIRST_PURCHASE_FLAG = "first_purchase_used"
 # A currency whose provider is not live yet (USD until Dodo is configured): the buyer's plain answer.
@@ -135,8 +138,10 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
     if kind == "plan":
         if billing == "pass" and interval != "month":
             raise ApiError(400, "invalid_interval", f"Plans are sold as {catalog.PASS_DAYS}-day passes here.")
+        # #146: one live subscription per user; an incomplete checkout also holds the slot until it ends/expires.
         active = (db.query(Subscription)
-                  .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())
+                  .filter(Subscription.user_id == user.id,
+                          Subscription.status.in_(("active", "past_due", "incomplete"))).first())
         if active is not None and billing == "pass" and active.manual_renewal and active.plan_slug == slug:
             renewing = active  # a pass is renewed by buying the next one: it adds PASS_DAYS to the period
         elif active is not None:
@@ -363,7 +368,7 @@ def _mark_paid(db: Session, payment: Payment, provider_payment_id: Optional[str]
     return True
 
 
-def _after_first_payment(db: Session, user: User, payment: Payment) -> None:
+def _after_first_payment(db: Session, user: User, payment: Payment, collected_minor=None) -> None:
     if payment.promo_code_id:
         # A-M4: only the payment the redemption currently points at may apply it; a payment
         # whose hold was superseded/released must not consume the redemption.
@@ -371,10 +376,12 @@ def _after_first_payment(db: Session, user: User, payment: Payment) -> None:
                                                  PromoRedemption.user_id == user.id,
                                                  PromoRedemption.payment_id == payment.id)
                    .values(status="applied"))
-    first = user.first_paid_at is None
+    # #150: only money actually collected counts as the first purchase / earns a referral reward.
+    collected = payment.amount_minor if collected_minor is None else collected_minor
+    first = user.first_paid_at is None and isinstance(collected, int) and not isinstance(collected, bool) \
+        and collected > 0
     if first:
         user.first_paid_at = utcnow()
-    if first and payment.amount_minor > 0:
         reward_referral(db, user, payment)
 
 
@@ -470,21 +477,33 @@ def _grant_subscription_month(db: Session, sub: Subscription, at: datetime, *, p
     return entry is not None
 
 
+def existing_payment_for_ref(db: Session, provider: str, provider_ref: str) -> Optional[Payment]:
+    """The payment row already recorded for this provider charge reference, if any."""
+    return (db.query(Payment)
+            .filter(Payment.provider == provider,
+                    or_(Payment.provider_order_id == provider_ref, Payment.provider_payment_id == provider_ref))
+            .first())
+
+
 def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref: str, provider_payment_id: Optional[str],
                                 amount_minor, currency, period_start: Optional[datetime],
-                                period_end: Optional[datetime], first: bool) -> str:
+                                period_end: Optional[datetime], first: bool, collected_minor=None) -> str:
     """A paid subscription period (first or renewal). Returns processed | duplicate | rejected."""
     if sub.status in TERMINAL_SUBSCRIPTION_STATUSES:
         return "rejected"  # #97: cancelled/ended is terminal; a late charge must not resurrect it
     user = db.get(User, sub.user_id)
     if user is None:
         return "rejected"
+    other = (db.query(Subscription.id)
+             .filter(Subscription.user_id == sub.user_id, Subscription.id != sub.id,
+                     Subscription.status.in_(("active", "past_due"))).first())
+    if other is not None:
+        return "rejected"  # #146: never activate a second concurrent subscription for one user
     initial = (db.query(Payment).filter(Payment.subscription_id == sub.id).order_by(Payment.created_at).first())
     if first and initial is not None and initial.status in OPEN_STATUSES:
         payment = initial
     else:
-        existing = db.query(Payment).filter(Payment.provider == sub.provider,
-                                            Payment.provider_order_id == provider_ref).one_or_none()
+        existing = existing_payment_for_ref(db, sub.provider, provider_ref)
         if existing is not None:
             return "duplicate"
         if initial is not None and initial.status in OPEN_STATUSES:
@@ -507,6 +526,9 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     sub.status = "active"
     sub.current_period_start = start
     sub.current_period_end = end
+    # #148: a paid period clears an earlier cancel-at-period-end / canceled marker.
+    sub.cancel_at_period_end = False
+    sub.canceled_at = None
     user.plan_slug = sub.plan_slug
     if sub.interval == "year":
         # Annual plans pay once a year but get credits monthly (so rollover caps mean the same thing).
@@ -517,7 +539,7 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
         sub.next_grant_at = None
     plan = catalog.get_plan(db, sub.plan_slug)
     payment.credits = sub.monthly_credits or (plan.monthly_credits if plan else 0)
-    _after_first_payment(db, user, payment)
+    _after_first_payment(db, user, payment, collected_minor=collected_minor)
     db.flush()
     return "processed"
 
@@ -548,11 +570,16 @@ def expire_ended_subscriptions(db: Session, now: Optional[datetime] = None) -> i
     * past_due / active whose period ended more than PAST_DUE_GRACE ago: end (drops the plan to
       free). A freshly past_due subscription keeps its plan during grace so a retried payment
       that succeeds still restores it coherently.
+    * incomplete checkouts older than INCOMPLETE_TTL: end so an abandoned checkout cannot hold the
+      #146 single-subscription slot forever.
     """
     now = now or utcnow()
     cutoff = now - PAST_DUE_GRACE
     due = (db.query(Subscription)
-           .filter(Subscription.status.in_(("active", "past_due")),
+           .filter(or_(
+                       Subscription.status.in_(("active", "past_due")),
+                       (Subscription.status == "incomplete") & (Subscription.created_at <= now - INCOMPLETE_TTL),
+                   ),
                    or_(
                        (Subscription.cancel_at_period_end.is_(True))
                        & Subscription.current_period_end.is_not(None)
@@ -560,6 +587,7 @@ def expire_ended_subscriptions(db: Session, now: Optional[datetime] = None) -> i
                        Subscription.current_period_end.is_not(None) & (Subscription.current_period_end <= cutoff),
                        (Subscription.status == "past_due") & Subscription.current_period_end.is_(None)
                        & Subscription.canceled_at.is_not(None) & (Subscription.canceled_at <= cutoff),
+                       (Subscription.status == "incomplete") & (Subscription.created_at <= now - INCOMPLETE_TTL),
                    ))
            .limit(500).all())
     for sub in due:
@@ -580,18 +608,24 @@ def end_subscription(db: Session, sub: Subscription, *, status: str = "canceled"
     db.flush()
 
 
-def cancel_subscription(db: Session, user: User) -> Subscription:
-    sub = (db.query(Subscription).filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due")))
-           .order_by(Subscription.created_at.desc()).first())
-    if sub is None:
+def cancel_subscriptions(db: Session, user: User) -> list[Subscription]:
+    """Cancel every live subscription of the user (BMC memberships are cancelled on BMC's portal instead)."""
+    subs = (db.query(Subscription).filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due")))
+            .order_by(Subscription.created_at.desc()).all())
+    if not subs:
         raise ApiError(404, "not_found", "You don't have an active subscription.")
-    if sub.provider_subscription_id and sub.provider != "dev":
-        providers.get(sub.provider).cancel_subscription(sub.provider_subscription_id)
-    sub.cancel_at_period_end = True
-    if sub.provider == "dev":
-        sub.canceled_at = utcnow()
+    for sub in subs:
+        if sub.provider != "bmc" and sub.provider_subscription_id and sub.provider != "dev":
+            providers.get(sub.provider).cancel_subscription(sub.provider_subscription_id)
+        sub.cancel_at_period_end = True
+        if sub.provider in ("dev", "bmc"):
+            sub.canceled_at = sub.canceled_at or utcnow()
     db.flush()
-    return sub
+    return subs
+
+
+def cancel_subscription(db: Session, user: User) -> Subscription:
+    return cancel_subscriptions(db, user)[0]
 
 
 # ---- refunds & chargebacks ------------------------------------------------------------------------

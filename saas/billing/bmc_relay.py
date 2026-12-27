@@ -132,8 +132,11 @@ def apply_event(ev: dict) -> Outcome:
     if age > settings.bmc_max_event_age_hours * 3600 or age < -3600:  # A-N2: future-dated beyond 1h skew
         return Outcome(True, "ignored", "stale event")
     try:
-        response = process_event("bmc", bmc.stable_key(etype, data), etype,
-                                 lambda db, _payload: bmc.handle(db, etype, data), event)
+        response = process_event("bmc", bmc.stable_key(etype, data, event.get("created")), etype,
+                                 lambda db, payload: bmc.handle(
+                                     db, etype,
+                                     data if event.get("created") is None else {**data, "_created": event["created"]}),
+                                 event)
         body = json.loads(bytes(response.body))
     except Exception as exc:  # process_event already catches; this is belt and braces for a poll loop
         log.exception("relayed BMC event %s failed", ev.get("seq"))

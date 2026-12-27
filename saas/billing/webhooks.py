@@ -1,4 +1,4 @@
-"""Stripe, Razorpay and Dodo webhooks: signature-verified over the raw body, idempotent on the event id.
+﻿"""Stripe, Razorpay and Dodo webhooks: signature-verified over the raw body, idempotent on the event id.
 
 Flow per delivery: verify the signature (Stripe and Dodo also check its timestamp, a 5-minute replay window)
 -> refuse if this (provider, event id) was already processed -> run the handler, record the event
@@ -25,8 +25,8 @@ from ..auth.errors import ApiRoute
 from ..common import client_ip, utcnow
 from ..config import settings
 from ..db import SessionLocal
-from ..models.billing import Payment, Subscription, WebhookEvent
-from . import providers, service
+from ..models.billing import Payment, PendingClaim, Subscription, WebhookEvent
+from . import catalog, providers, service
 from .service import RetryLater, from_unix
 
 log = logging.getLogger("saas.billing.webhooks")
@@ -71,6 +71,22 @@ def process_event(provider: str, event_id: str, event_type: str, handler: Option
         db.close()
 
 
+def _unmatched_payment(db: Session, provider: str, external_id: str, event_type: str, email: str,
+                       payload: dict) -> tuple[str, str]:
+    """#151: a captured payment we could not match to a local Payment. Keep it for an operator review
+    (never silently drop collected money) and log it high. Unmatched claims are not auto-claimed."""
+    ext = external_id[:160]
+    existing = db.query(PendingClaim).filter(PendingClaim.provider == provider,
+                                             PendingClaim.external_id == ext).one_or_none()
+    if existing is None:
+        db.add(PendingClaim(provider=provider, external_id=ext, email=str(email or "").strip().lower()[:320],
+                            event_type=event_type[:60], payload=payload or {}, status="unmatched",
+                            reason="no_matching_payment"))
+    compat.log_event(db, "payment_unmatched_captured", "high",
+                     detail={"provider": provider, "ref": ext, "email": email or ""})
+    return "deferred", "no_matching_payment"
+
+
 def _reject(provider: str, request: Request, reason: str) -> JSONResponse:
     db = SessionLocal()
     try:
@@ -99,6 +115,12 @@ def _stripe_payment_for_session(db: Session, obj: dict) -> Optional[Payment]:
 def _stripe_checkout_completed(db: Session, obj: dict) -> tuple[str, str]:
     payment = _stripe_payment_for_session(db, obj)
     if payment is None:
+        pid = obj.get("client_reference_id") or _get(obj, "metadata", "payment_id")
+        local = db.get(Payment, str(pid)) if pid else None
+        if local is None and obj.get("payment_status") in ("paid", "no_payment_required"):
+            email = obj.get("customer_email") or _get(obj, "customer_details", "email") or ""
+            return _unmatched_payment(db, "stripe", f"cs:{obj.get('id')}", "checkout.session.completed",
+                                      email, obj)
         return "ignored", "no matching payment"
     if obj.get("mode") == "subscription":
         sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
@@ -133,15 +155,38 @@ def _stripe_invoice_period(obj: dict):
     return from_unix(obj.get("period_start")), from_unix(obj.get("period_end"))
 
 
+def _plan_state(sub: Subscription) -> tuple:
+    return (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor)
+
+
+def _restore_plan_state(sub: Subscription, state: tuple) -> None:
+    (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor) = state
+
+
+def _stripe_invoice_plan_price(obj: dict) -> tuple[Optional[int], Optional[str]]:
+    """(unit amount, interval) of the first priced invoice line, for a subscription_update plan switch."""
+    for line in _get(obj, "lines", "data") or []:
+        if not isinstance(line, dict):
+            continue
+        price = line.get("price") if isinstance(line.get("price"), dict) else {}
+        recurring = price.get("recurring") if isinstance(price.get("recurring"), dict) else {}
+        amount = price.get("unit_amount") if price.get("unit_amount") is not None else line.get("amount")
+        interval = recurring.get("interval") if recurring.get("interval") in ("month", "year") else None
+        if amount is not None:
+            return service._exact_int(amount), interval
+    return None, None
+
+
 def _stripe_invoice_paid(db: Session, obj: dict) -> tuple[str, str]:
     reason = obj.get("billing_reason")
-    if reason not in ("subscription_create", "subscription_cycle"):
+    if reason not in ("subscription_create", "subscription_cycle", "subscription_update"):
         return "ignored", f"billing_reason {reason}"
     ext_id, meta = _stripe_invoice_subscription(obj)
     sub = None
     if ext_id:
         sub = db.query(Subscription).filter(Subscription.provider == "stripe",
                                             Subscription.provider_subscription_id == ext_id).one_or_none()
+    linked = False
     if sub is None and meta.get("sub_id"):
         cand = db.get(Subscription, str(meta["sub_id"]))
         if cand is not None and cand.provider == "stripe" and (cand.provider_subscription_id in (None, ext_id)):
@@ -149,14 +194,40 @@ def _stripe_invoice_paid(db: Session, obj: dict) -> tuple[str, str]:
             if initial is not None and str(meta.get("payment_id") or "") == initial.id:
                 sub = cand
                 if ext_id:
+                    linked = sub.provider_subscription_id is None
                     sub.provider_subscription_id = ext_id
     if sub is None:
         raise RetryLater("subscription not linked yet")
+    if reason == "subscription_update" and sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
+        # #147: the provider confirmed a plan switch; map the invoice line's price to a catalog plan and
+        # validate the collected amount BEFORE migrating or recording anything (a wrong amount mutates nothing).
+        unit, interval = _stripe_invoice_plan_price(obj)
+        mapped = catalog.plan_for_price(db, unit, obj.get("currency"), interval or sub.interval)
+        paid = service._exact_int(obj.get("amount_paid"))
+        if mapped is None or paid != mapped[1].amount_minor \
+                or str(obj.get("currency") or "").upper() != mapped[1].currency.upper():
+            compat.log_event(db, "plan_change_unmapped", "high",
+                             detail={"provider": "stripe", "sub": sub.id, "unit": unit,
+                                     "amount_paid": obj.get("amount_paid"), "currency": obj.get("currency")})
+            if linked:
+                sub.provider_subscription_id = None  # a rejected switch links nothing
+            return "rejected", "no matching plan price"
+        plan, price = mapped
+        before = _plan_state(sub)
+        sub.plan_slug = plan.slug
+        sub.monthly_credits = plan.monthly_credits
+        sub.interval = price.interval
+        sub.currency = price.currency
+        sub.amount_minor = price.amount_minor
+    else:
+        before = None
     start, end = _stripe_invoice_period(obj)
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(obj.get("id")), provider_payment_id=str(obj.get("id")),
         amount_minor=obj.get("amount_paid"), currency=obj.get("currency"), period_start=start, period_end=end,
-        first=(reason == "subscription_create"))
+        first=(reason == "subscription_create"), collected_minor=obj.get("amount_paid"))
+    if before is not None and result != "processed":
+        _restore_plan_state(sub, before)  # a rejected switch never leaves the sub half-migrated
     return result, sub.id
 
 
@@ -279,8 +350,16 @@ def _rp_payment_link_paid(db: Session, payload: dict) -> tuple[str, str]:
     link = _rp_entity(payload, "payment_link")
     pay = _rp_entity(payload, "payment")
     pid = link.get("reference_id") or _get(link, "notes", "payment_id")
-    payment = db.get(Payment, str(pid)) if pid else None
-    if payment is None or payment.provider != "razorpay" or payment.provider_order_id != link.get("id"):
+    local = db.get(Payment, str(pid)) if pid else None
+    payment = local if local is not None and local.provider == "razorpay" \
+        and local.provider_order_id == link.get("id") else None
+    if payment is None:
+        captured = (link.get("status") == "paid" or pay.get("status") == "captured") \
+            and link.get("status") in (None, "paid") and pay.get("status") in (None, "captured")
+        if local is None and captured:
+            email = _get(pay, "email") or _get(link, "notes", "email") or _get(link, "customer", "email") or ""
+            return _unmatched_payment(db, "razorpay", f"pay:{pay.get('id') or link.get('id') or pid}",
+                                      "payment_link.paid", email, payload)
         return "ignored", "no matching payment"
     if link.get("status") not in (None, "paid") or pay.get("status") not in (None, "captured"):
         return "ignored", "not captured"
@@ -313,7 +392,7 @@ def _rp_subscription_charged(db: Session, payload: dict) -> tuple[str, str]:
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(pay["id"]), provider_payment_id=str(pay["id"]), amount_minor=pay.get("amount"),
         currency=pay.get("currency"), period_start=from_unix(ent.get("current_start")),
-        period_end=from_unix(ent.get("current_end")), first=first)
+        period_end=from_unix(ent.get("current_end")), first=first, collected_minor=pay.get("amount"))
     return result, sub.id
 
 
@@ -431,7 +510,7 @@ def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
 
 
 def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
-                 total=None) -> str:
+                 total=None, collected_minor=None) -> str:
     """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
     existing = _dodo_paid(db, dodo_payment_id)
     if existing is not None:
@@ -440,45 +519,101 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
         return "duplicate"
     result = service.record_subscription_payment(
         db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
-        currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete")
+        currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete",
+        collected_minor=collected_minor)
     paid = _dodo_paid(db, dodo_payment_id) if result == "processed" and total is not None else None
     if paid is not None:
         paid.meta = {**(paid.meta or {}), "dodo_total": int(total)}  # with tax: scales a partial refund
     return result
 
 
+def _dodo_total_and_tax(data: dict) -> tuple[Optional[int], Optional[int]]:
+    total = data.get("total_amount")
+    try:
+        total_int = int(total) if total is not None and not isinstance(total, bool) else None
+    except (TypeError, ValueError):
+        total_int = None
+    tax = data.get("tax")
+    pre_tax: Optional[int] = None
+    if total_int is not None and tax is not None and not isinstance(tax, bool):
+        try:
+            pre_tax = total_int - int(tax)  # our prices exclude tax
+        except (TypeError, ValueError):
+            pre_tax = None
+    return total_int, pre_tax
+
+
 def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
     if data.get("status") not in (None, "succeeded") or not data.get("payment_id"):
         return "ignored", "not succeeded"
-    total = data.get("total_amount")
-    pre_tax = int(total) - int(data.get("tax") or 0) if total is not None else None  # our prices exclude tax
+    total, pre_tax = _dodo_total_and_tax(data)
     ext = data.get("subscription_id")
     if ext:
-        if data.get("charge_type") in ("plan_change", "on_demand"):
+        if data.get("charge_type") == "on_demand":
             return "ignored", f"charge_type {data.get('charge_type')}"
         sub = _dodo_subscription(db, ext)
+        linked = False
         if sub is None:
             first = _dodo_payment_for_checkout(db, data)
             cand = db.get(Subscription, first.subscription_id) if first and first.subscription_id else None
             if cand is not None and cand.provider_subscription_id in (None, ext):
                 sub = cand
+                linked = sub.provider_subscription_id is None
                 sub.provider_subscription_id = str(ext)
         if sub is None:
             raise RetryLater("subscription not known yet")
+        amount = pre_tax
+        if amount is None and total is not None:
+            # #152: Dodo omitted `tax`; trust our recorded price when the gross covers it, else compare the
+            # gross as pre-tax so the mismatch is refused and flagged. A plan change has no recorded price
+            # for the new plan yet, so only the gross itself can prove which plan was paid.
+            amount = total if data.get("charge_type") == "plan_change" \
+                else (sub.amount_minor if total >= sub.amount_minor else total)
+        before = None
+        if data.get("charge_type") == "plan_change" and _dodo_paid(db, str(data.get("payment_id"))) is None:
+            if linked:
+                sub.provider_subscription_id = None  # a rejected switch links nothing
+            if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
+                return "rejected", sub.id  # #97: a switch cannot resurrect an ended subscription
+            # #147: provider-confirmed plan switch; map the pre-tax amount to a catalog plan before migrating.
+            mapped = catalog.plan_for_price(db, service._exact_int(amount), data.get("currency"), sub.interval)
+            if mapped is None:
+                compat.log_event(db, "plan_change_unmapped", "high",
+                                 detail={"provider": "dodo", "sub": sub.id, "amount": amount,
+                                         "currency": data.get("currency")})
+                return "rejected", "no matching plan price"
+            plan, price = mapped
+            before = _plan_state(sub)
+            sub.plan_slug = plan.slug
+            sub.monthly_credits = plan.monthly_credits
+            sub.interval = price.interval
+            sub.currency = price.currency
+            sub.amount_minor = price.amount_minor
         period = next((p for p in data.get("service_periods") or [] if isinstance(p, dict)
                        and p.get("subscription_id") == ext), None)
         if period is None and data.get("charge_type") == "renewal":
             return "ignored", "usage-only renewal"
-        result = _dodo_charge(db, sub, str(data.get("payment_id")), amount_minor=pre_tax, currency=data.get("currency"),
+        result = _dodo_charge(db, sub, str(data.get("payment_id")), amount_minor=amount, currency=data.get("currency"),
                               start=_iso((period or {}).get("starts_at")), end=_iso((period or {}).get("ends_at")),
-                              total=total)
+                              total=total, collected_minor=amount)
+        if before is not None and result != "processed":
+            _restore_plan_state(sub, before)
         return result, sub.id
     payment = _dodo_payment_for_checkout(db, data)
     if payment is None:
+        pid = _get(data, "metadata", "payment_id")
+        local = db.get(Payment, str(pid)) if pid else None
+        if local is None:
+            email = _get(data, "customer", "email") or ""
+            return _unmatched_payment(db, "dodo", f"pay:{data.get('payment_id')}", "payment.succeeded",
+                                      email, data)
         return "ignored", "no matching payment"
-    result = service.fulfil_one_time(db, payment, amount_minor=pre_tax, currency=data.get("currency"),
+    amount = pre_tax
+    if amount is None and total is not None:
+        amount = payment.amount_minor if total >= payment.amount_minor else total
+    result = service.fulfil_one_time(db, payment, amount_minor=amount, currency=data.get("currency"),
                                      provider_payment_id=data.get("payment_id"))
-    if result == "processed":
+    if result == "processed" and total is not None:
         payment.meta = {**(payment.meta or {}), "dodo_total": int(total)}
     return result, payment.id
 
@@ -491,7 +626,8 @@ def _dodo_subscription_renewed(db: Session, data: dict) -> tuple[str, str]:
         return "ignored", "no payment in event"
     result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
                           currency=data.get("currency"), start=_iso(data.get("previous_billing_date")),
-                          end=_iso(data.get("next_billing_date")))
+                          end=_iso(data.get("next_billing_date")),
+                          collected_minor=data.get("recurring_pre_tax_amount"))
     return result, sub.id
 
 

@@ -226,6 +226,30 @@ def get_plan(db: Session, slug: str) -> Optional[Plan]:
     return db.query(Plan).filter(Plan.slug == slug).one_or_none()
 
 
+def plan_for_price(db: Session, amount_minor, currency: str, interval: Optional[str] = None
+                   ) -> Optional[tuple[Plan, Price]]:
+    """The single active plan whose price is this exact amount in this currency (#147 provider plan switches).
+
+    None when nothing (or more than one plan) matches, so an unknown amount is refused instead of guessed."""
+    if not isinstance(amount_minor, int) or isinstance(amount_minor, bool):
+        return None
+    cur = str(currency or "").upper()
+    if not cur:
+        return None
+    rows = (db.query(Price)
+            .filter(Price.item_kind == "plan", Price.active.is_(True), Price.currency == cur,
+                    Price.amount_minor == amount_minor)
+            .all())
+    rows = [p for p in rows if p.interval in ("month", "year") and (interval is None or p.interval == interval)]
+    rows.sort(key=lambda p: (p.tier != "default", p.interval != (interval or "month"), p.item_slug))
+    found: dict[str, tuple[Plan, Price]] = {}
+    for row in rows:
+        plan = get_plan(db, row.item_slug)
+        if plan is not None and plan.active and row.item_slug not in found:
+            found[row.item_slug] = (plan, row)
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def get_pack(db: Session, slug: str) -> Optional[Pack]:
     return db.query(Pack).filter(Pack.slug == slug).one_or_none()
 
