@@ -156,11 +156,12 @@ jobs:
             edge/package-lock.json
             edge-app/package-lock.json
 
-      - name: Install ffmpeg and fonts (Ubuntu)
+      - name: Install ffmpeg, fonts, and GL libs (Ubuntu)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core
+          # libgl1/libegl1: skia-python's wheel links the GL loader even when it only draws on the CPU (#248)
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-core libegl1 libgl1
 
       - name: Install ffmpeg (Windows)
         if: runner.os == 'Windows'
