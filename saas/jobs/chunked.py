@@ -124,6 +124,26 @@ def data_path(s: UploadSession) -> Path:
     return session_dir(s) / "data.bin"
 
 
+def _completion_tmp(s: UploadSession) -> Path:
+    """The one temp a completion moves data.bin into, named by session so a stale completion can put it back."""
+    return storage.uploads_dir(s.user_id) / f".{s.id}.part"
+
+
+def _restore_data(s: UploadSession) -> None:
+    """Put the data file back if a completion died after moving it to the temp (before ffprobe finished)."""
+    tmp, data = _completion_tmp(s), data_path(s)
+    try:
+        if not tmp.is_file():
+            return
+        if not data.exists():
+            data.parent.mkdir(parents=True, exist_ok=True)
+            _move(tmp, data)
+        else:
+            tmp.unlink(missing_ok=True)
+    except OSError:
+        log.exception("upload session %s: could not restore the data file", s.id)
+
+
 def part_length(s: UploadSession, n: int) -> int:
     if n < s.parts - 1:
         return int(s.part_size)
@@ -186,6 +206,10 @@ def _close(db: Session, s: UploadSession, state: str, code: Optional[str] = None
         s.error_message = (message or "")[:300]
     db.execute(delete(UploadPart).where(UploadPart.session_id == s.id))
     db.commit()
+    try:
+        _completion_tmp(s).unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
     _remove_dir(s)
 
 
@@ -509,7 +533,8 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
             raise _closed_error(s)  # already finished: name the upload instead of 404
         return up  # a repeat (the first answer was lost): the same upload, never a second one
     if s.state == "completing" and s.updated_at is not None and utcnow() - s.updated_at >= COMPLETING_STALE:
-        s.state = "open"  # the request that started it died
+        _restore_data(s)  # the request that started it died: put its moved data back first
+        s.state = "open"
         db.commit()
     if s.state == "open" and s.expires_at is not None and s.expires_at < utcnow():
         _close(db, s, "expired", "upload_expired", "That upload has expired. Start it again.")
@@ -539,8 +564,8 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
     # From the claim on, every way out finishes, fails the session for good or reopens it: nothing may leave it
     # `completing`, the state the browser waits on.
     data = data_path(s)
-    # Into the uploads folder under a temp name, as a single upload is: _accept renames it beside itself.
-    tmp = storage.uploads_dir(user.id) / f".{secrets.token_hex(16)}.part"
+    # Into the uploads folder under a deterministic temp name, so a stale completion can restore it.
+    tmp = _completion_tmp(s)
     try:
         db.refresh(s)
         try:
@@ -624,6 +649,7 @@ def cleanup_abandoned(db: Session) -> dict:
         out["expired"] += 1
     for s in (db.query(UploadSession).filter(UploadSession.state == "completing",
                                              UploadSession.updated_at < now - COMPLETING_STALE).limit(500).all()):
+        _restore_data(s)
         if s.expires_at < now:
             _close(db, s, "expired")
             out["expired"] += 1

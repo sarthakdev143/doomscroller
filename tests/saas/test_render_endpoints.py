@@ -222,3 +222,155 @@ def test_failed_tokens_are_rate_limited_per_address(client, handed):
     codes = [client.get(f"{handed['base']}/spec", headers={"Authorization": "Bearer rt1.rd_x.1.y"}).status_code
              for _ in range(35)]
     assert codes[0] == 401 and codes[-1] == 429
+
+
+# ---------------------------------------------------------------- cycle-3 regressions (#112, #113, #114)
+
+def test_stuck_jobs_with_a_live_dispatch_are_not_requeued(client, core, saas_db, handed, gha):
+    """#112: recover_stuck requeued a job whose runner still owned it, so two renders ran at once."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.jobs.worker import Worker
+    from saas.models.jobs import Job
+
+    job_id = handed["job"]["id"]
+    d = dispatch_of(saas_db, job_id)
+    assert d.state == "dispatched"
+    saas_db.expire_all()
+    row = saas_db.get(Job, job_id)
+    was = row.status
+    row.heartbeat_at = utcnow() - timedelta(minutes=core.job_stuck_minutes + 1)
+    saas_db.commit()
+    assert Worker().recover_stuck() == {"requeued": 0, "failed": 0}
+    saas_db.expire_all()
+    row = saas_db.get(Job, job_id)
+    assert row.status == was and row.worker_id
+    assert dispatch_of(saas_db, job_id).state == "dispatched"
+
+
+def test_rejected_upload_bytes_are_not_charged_to_the_job(client, saas_db, handed, monkeypatch):
+    """#113: a sha-mismatched PUT was counted against the job budget, so the corrected retry got 413."""
+    from saas.render.config import render_settings
+
+    monkeypatch.setattr(render_settings, "render_max_job_mb", 1)
+    _spec(client, handed)
+    data = b"\x00" * (600 * 1024)
+    bad = _put(client, handed, "clip_01.mp4", data, sha=hashlib.sha256(b"other").hexdigest())
+    assert bad.status_code == 422 and bad.json()["error"] == "sha_mismatch"
+    saas_db.expire_all()
+    assert dispatch_of(saas_db, handed["job"]["id"]).bytes_received == 0
+    good = _put(client, handed, "clip_01.mp4", data)
+    assert good.status_code == 200 and good.json() == {"have": len(data), "complete": True}
+    saas_db.expire_all()
+    assert dispatch_of(saas_db, handed["job"]["id"]).bytes_received == len(data)
+
+
+def test_stuck_jobs_with_a_dead_local_dispatch_are_requeued(client, core, saas_db, handed, gha):
+    """#112 follow-up: a hand-off stuck in "local" whose fallback worker died is not held by the monitor."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.jobs.worker import Worker
+    from saas.models.jobs import Job
+
+    job_id = handed["job"]["id"]
+    d = dispatch_of(saas_db, job_id)
+    d.state, d.local_worker = "local", "dead-worker"
+    saas_db.commit()
+    saas_db.expire_all()
+    row = saas_db.get(Job, job_id)
+    row.heartbeat_at = utcnow() - timedelta(minutes=core.job_stuck_minutes + 1)
+    saas_db.commit()
+    assert Worker().recover_stuck()["requeued"] == 1
+    saas_db.expire_all()
+    assert saas_db.get(Job, job_id).status == "queued"
+
+
+def test_partial_uploads_are_counted_against_the_job_budget(client, saas_db, handed, monkeypatch):
+    """#113 follow-up: an uncharged half-file plus another completed file could pass the job cap."""
+    from saas.render.config import render_settings
+
+    monkeypatch.setattr(render_settings, "render_max_job_mb", 1)
+    monkeypatch.setattr(render_settings, "render_part_mb", 1)
+    _spec(client, handed)
+    a = b"a" * (600 * 1024)
+    b = b"b" * (800 * 1024)
+    b_sha = hashlib.sha256(b).hexdigest()
+    half = _put(client, handed, "b.mp4", b[:400 * 1024], total=len(b), sha=b_sha)
+    assert half.status_code == 200 and half.json() == {"have": 400 * 1024, "complete": False}
+    assert _put(client, handed, "a.mp4", a).status_code == 200  # fits beside the half-file
+    rest = _put(client, handed, "b.mp4", b[400 * 1024:], offset=400 * 1024, total=len(b), sha=b_sha)
+    assert rest.status_code == 413 and rest.json()["error"] == "job_too_large", rest.text
+    saas_db.expire_all()
+    assert dispatch_of(saas_db, handed["job"]["id"]).bytes_received == len(a)
+
+
+def test_a_file_larger_than_the_job_cap_sent_in_chunks_is_stopped(client, saas_db, handed, monkeypatch):
+    """#113 follow-up: a file over the cap could be completed in two chunks because the first was uncharged."""
+    from saas.render.config import render_settings
+
+    monkeypatch.setattr(render_settings, "render_part_mb", 1)
+    monkeypatch.setattr(render_settings, "render_max_job_mb", 1)
+    _spec(client, handed)
+    big = b"c" * (1200 * 1024)
+    big_sha = hashlib.sha256(big).hexdigest()
+    first = _put(client, handed, "big.mp4", big[:1024 * 1024], total=len(big), sha=big_sha)
+    assert first.status_code == 200 and first.json() == {"have": 1024 * 1024, "complete": False}
+    second = _put(client, handed, "big.mp4", big[1024 * 1024:], offset=1024 * 1024, total=len(big), sha=big_sha)
+    assert second.status_code == 413 and second.json()["error"] == "job_too_large", second.text
+    saas_db.expire_all()
+    assert dispatch_of(saas_db, handed["job"]["id"]).bytes_received == 0
+
+
+def _uploaded(client, handed, name, data):
+    r = _put(client, handed, name, data)
+    assert r.status_code == 200 and r.json()["complete"] is True, r.text
+    return {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _result(client, handed, clips, files, source=None, **extra):
+    return client.post(f"{handed['base']}/result", headers=handed["auth"],
+                       json={"result": {"source": {} if source is None else source, "clips": clips,
+                                        "warnings": [], **extra}, "files": files})
+
+
+def test_result_rejects_empty_clips_and_bad_values(client, saas_db, handed):
+    """#114: empty clips, strings/booleans for numbers, a non-dict rendition and a bad source must be 400 bad_result."""
+    _spec(client, handed)
+    f = _uploaded(client, handed, "clip_01.mp4", b"\x01" * 64)
+    good_clip = {"path": "clip_01.mp4", "duration_s": 30.0, "start_s": 0.0, "end_s": 30.0, "score": 80.0,
+                 "renditions": []}
+    for clips, source in (([], {}),
+                          ([{**good_clip, "duration_s": "abc"}], {}),
+                          ([{**good_clip, "duration_s": True}], {}),
+                          ([{**good_clip, "start_s": "0"}], {}),
+                          ([{**good_clip, "score": True}], {}),
+                          ([{**good_clip, "renditions": ["not-a-dict"]}], {}),
+                          ([{**good_clip, "renditions": [{"path": "clip_01.mp4", "duration_s": "x"}]}], {}),
+                          ([good_clip], "nope"),
+                          ([good_clip], {"duration_s": "abc"}),
+                          ([good_clip], {"duration_s": True})):
+        r = _result(client, handed, clips, [f], source=source)
+        assert r.status_code == 400 and r.json()["error"] == "bad_result", (clips, source, r.text)
+    assert dispatch_of(saas_db, handed["job"]["id"]).state == "running"
+    r = _result(client, handed, [good_clip], [f], source={"duration_s": 300})
+    assert r.status_code == 200 and r.json()["status"] == "done", r.text
+
+
+def test_result_rejects_an_uploaded_file_no_clip_uses(client, saas_db, handed):
+    """#114: an extra uploaded file was moved into the job folder with no row naming it (orphan on done)."""
+    from saas.jobs import storage
+    from saas.models.jobs import Clip, Job
+
+    _spec(client, handed)
+    clip = _uploaded(client, handed, "clip_01.mp4", b"\x02" * 64)
+    extra = _uploaded(client, handed, "extra.mp4", b"\x03" * 64)
+    r = _result(client, handed, [{"path": "clip_01.mp4", "duration_s": 30.0}], [clip, extra])
+    assert r.status_code == 400 and r.json()["error"] == "bad_result", r.text
+    assert dispatch_of(saas_db, handed["job"]["id"]).state == "running"
+    saas_db.expire_all()
+    row = saas_db.get(Job, handed["job"]["id"])
+    out = storage.job_dir(row.user_id, row.id) / "out"
+    assert not (out / "extra.mp4").exists() and not (out / "clip_01.mp4").exists()
+    assert saas_db.query(Clip).filter(Clip.job_id == row.id).count() == 0
