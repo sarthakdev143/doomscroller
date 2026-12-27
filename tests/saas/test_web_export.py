@@ -258,6 +258,37 @@ def test_headers_leave_csp_to_the_middleware_and_routes_skip_functions_for_files
     assert len(routes["exclude"]) <= 100 and all(len(rule) <= 100 for rule in routes["exclude"])
 
 
+def test_headers_match_the_app_posture_without_cors(site):
+    _exporter, out = site
+    headers = (out / "_headers").read_text(encoding="utf-8")
+    from saas.security.middleware import PERMISSIONS_POLICY
+
+    rules: dict[str, dict[str, str]] = {}
+    current = None
+    for line in headers.splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            current = line.strip()
+            rules[current] = {}
+        else:
+            name, _, value = line.strip().partition(":")
+            rules[current][name] = value.strip()
+    base = rules["/*"]
+    assert not any(k.lower().startswith("access-control-") for k in base)
+    assert base["Permissions-Policy"] == PERMISSIONS_POLICY
+    assert base["Cross-Origin-Opener-Policy"] == "same-origin-allow-popups"
+    assert base["Cross-Origin-Resource-Policy"] == "same-site"
+    assert base["X-Permitted-Cross-Domain-Policies"] == "none"
+    for copy in (ROOT / "edge" / "public" / "_headers", ROOT / "edge" / "test" / "fixtures" / "public" / "_headers"):
+        assert copy.read_text(encoding="utf-8").replace("\r\n", "\n") == headers, copy
+    js = (ROOT / "edge" / "functions" / "_middleware.js").read_text(encoding="utf-8")
+    block = js[js.index('"Permissions-Policy":'):js.index('"Cross-Origin-Opener-Policy":')]
+    js_pp = "".join(re.findall(r'"([^"]*)"', block.split(":", 1)[1]))
+    assert js_pp == PERMISSIONS_POLICY
+    assert '"Cross-Origin-Resource-Policy": "same-site"' in js
+
+
 def test_analytics_load_behind_the_consent_banner(tmp_path):
     exporter = _exporter()
     out = tmp_path / "public"

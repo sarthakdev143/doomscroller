@@ -48,9 +48,11 @@ const BASE = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), " +
-    "payment=(), usb=(), browsing-topics=()",
+  "Permissions-Policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), " +
+    "magnetometer=(), microphone=(), midi=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), " +
+    "xr-spatial-tracking=(), browsing-topics=(), fullscreen=(self), autoplay=(self), picture-in-picture=(self)",
   "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+  "Cross-Origin-Resource-Policy": "same-site",
   "X-Permitted-Cross-Domain-Policies": "none",
 };
 

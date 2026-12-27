@@ -335,11 +335,13 @@ def item_view(item: AutopilotItem, clip: Optional[Clip], posting_on: bool) -> di
             "message": item.message, "can_skip": live, "can_edit": live, "can_post_now": live and posting_on}
 
 
-def queue(db: Session, user: User, *, channel_row_id: Optional[str] = None, limit: int = 100) -> dict:
+def queue(db: Session, user: User, *, channel_row_id: Optional[str] = None,
+          limit: Optional[int] = 100) -> dict:
     q = db.query(AutopilotItem).filter(AutopilotItem.user_id == user.id)
     if channel_row_id:
         q = q.filter(AutopilotItem.channel_row_id == get_channel(db, user, channel_row_id).id)
-    rows = q.order_by(AutopilotItem.created_at.desc()).limit(max(1, min(int(limit or 100), 200))).all()
+    n = 100 if limit is None else int(limit)
+    rows = q.order_by(AutopilotItem.created_at.desc()).limit(max(1, min(n, 200))).all()
     clips = {c.id: c for c in db.query(Clip).filter(Clip.id.in_([r.clip_id for r in rows] or ["-"]))}
     on = posting_state(db, user)["on"]
     upcoming = sorted((r for r in rows if r.status == "queued"), key=lambda r: (r.slot_at is None, r.slot_at or r.created_at))

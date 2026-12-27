@@ -264,6 +264,71 @@ def test_invoice_before_link_uses_metadata_or_retries(client, core, saas_db, str
     assert forged.status_code == 503
 
 
+def test_zero_dollar_subscription_invoice_activates_and_renews(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "zeroinv@example.com")
+    h = login(client, "zeroinv@example.com")
+    pay = saas_db.get(Payment, _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, _session_event(pay, mode="subscription", sub="sub_ext_z")).json()["status"] == \
+        "processed"
+    t0, month = time.time(), 30 * 86400
+    r = stripe_post(client, _invoice("evt_z1", "in_z1", "sub_ext_z", reason="subscription_create", amount=0,
+                                     start=t0, end=t0 + month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    user = saas_db.get(User, u.id)
+    assert user.plan_slug == "starter" and "payment_mismatch" not in user.flags
+    assert saas_db.get(Subscription, sub.id).status == "active"
+    paid = saas_db.get(Payment, pay.id)
+    assert paid.status == "paid" and "mismatch" not in (paid.meta or {})
+    assert ledger.balance(saas_db, u.id) == 150
+
+    r = stripe_post(client, _invoice("evt_z2", "in_z2", "sub_ext_z", reason="subscription_cycle", amount=0,
+                                     start=t0 + month, end=t0 + 2 * month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    assert "payment_mismatch" not in saas_db.get(User, u.id).flags
+
+
+def test_zero_amount_is_not_accepted_for_one_time_or_wrong_currency(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    # One-time pack: a $0 checkout session is still an amount mismatch.
+    u = make_user(saas_db, "zeropack@example.com")
+    h = login(client, "zeropack@example.com")
+    pay = saas_db.get(Payment, _buy(client, h)["payment_id"])
+    r = stripe_post(client, _session_event(pay, amount=0, evt="evt_zp0"))
+    assert r.json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert "payment_mismatch" in saas_db.get(User, u.id).flags
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+    # Subscription: a $0 invoice in the wrong currency is still refused; the sub stays incomplete.
+    u2 = make_user(saas_db, "zerocur@example.com")
+    h2 = login(client, "zerocur@example.com")
+    pay2 = saas_db.get(Payment, _buy(client, h2, kind="plan", slug="starter", interval="month")["payment_id"])
+    sub2 = saas_db.get(Subscription, pay2.subscription_id)
+    assert stripe_post(client, _session_event(pay2, mode="subscription", sub="sub_ext_c",
+                                              evt="evt_zc0")).json()["status"] == "processed"
+    t0, month = time.time(), 30 * 86400
+    ev = _invoice("evt_c1", "in_c1", "sub_ext_c", reason="subscription_create", amount=0, start=t0, end=t0 + month)
+    ev["data"]["object"]["currency"] = "inr"
+    r = stripe_post(client, ev)
+    assert r.json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub2.id).status == "incomplete"
+    assert ledger.balance(saas_db, u2.id) == 0
+    assert "payment_mismatch" in saas_db.get(User, u2.id).flags
+
+
 def test_refund_after_spending_clamps_and_holds_account(client, core, saas_db, stripe):
     from saas.billing import ledger
     from saas.models.billing import Payment
@@ -765,6 +830,23 @@ def test_percent_promo_discounts_packs_only(client, core, saas_db, stripe):
     assert ledger.balance(saas_db, u.id) == 60
 
 
+def test_percent_promo_redeem_points_at_credit_packs_and_refuses_plan_only(client, core, saas_db):
+    _promo(saas_db, "HALFPACK", kind="percent_off", percent_off=50, applies_to="pack", max_redemptions=10)
+    _promo(saas_db, "QUARTERANY", kind="percent_off", percent_off=25, applies_to="any", max_redemptions=10)
+    _promo(saas_db, "PLANONLY", kind="percent_off", percent_off=50, applies_to="plan", max_redemptions=10)
+    make_user(saas_db, "promocode@example.com")
+    h = login(client, "promocode@example.com")
+    for code in ("HALFPACK", "QUARTERANY"):
+        r = client.post("/api/billing/promo", json={"code": code}, headers=h)
+        assert r.status_code == 200, r.text
+        assert "credit pack" in r.json()["message"].lower() and "checkout" in r.json()["message"].lower()
+    r = client.post("/api/billing/promo", json={"code": "PLANONLY"}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "promo_not_applicable"
+    assert "%" not in r.json()["message"]  # no promise of a discount it cannot honour
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "promo": "PLANONLY"}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "promo_not_applicable"
+
+
 def test_referral_rewarded_after_first_paid_purchase_only(client, core, saas_db):
     from saas.billing import ledger
     from saas.models.billing import Referral
@@ -799,6 +881,27 @@ def test_self_referral_from_same_device_is_void(client, core, saas_db):
     client.post("/auth/signup", json={"email": "me2@example.com", "password": PASSWORD, "ref": me1.referral_code,
                                       **form_fields(), "fp": fp})
     assert saas_db.query(Referral).one().status == "void"
+
+
+def test_referral_same_ip_household_is_pending_but_same_inbox_is_void(core, saas_db):
+    from saas.auth import service as auth
+    from saas.models.billing import Referral
+
+    referrer = make_user(saas_db, "househead@example.com")
+    referrer.signup_ip, referrer.signup_fingerprint = "203.0.113.7", "a" * 32
+    spouse = make_user(saas_db, "spouse@example.com")
+    spouse.signup_ip, spouse.signup_fingerprint = "203.0.113.7", "b" * 32
+    auth._link_referral(saas_db, spouse, referrer.referral_code)
+    saas_db.commit()
+    pending = saas_db.query(Referral).filter(Referral.referred_id == spouse.id).one()
+    assert pending.status == "pending" and spouse.referred_by == referrer.id  # #105: same IP alone is not fraud
+
+    owner = make_user(saas_db, "owner@gmail.com")
+    alias = make_user(saas_db, "owner+promo@gmail.com")
+    auth._link_referral(saas_db, alias, owner.referral_code)
+    saas_db.commit()
+    void = saas_db.query(Referral).filter(Referral.referred_id == alias.id).one()
+    assert void.status == "void" and void.reason == "same_identity"
 
 
 def test_ledger_and_payments_endpoints_are_scoped(client, core, saas_db):
@@ -847,6 +950,9 @@ def test_amount_ok_requires_an_exact_integer_amount(core, saas_db):
     assert service._amount_ok(saas_db, pay, "abc", "USD", provider_ref="r") is False
     assert service._amount_ok(saas_db, pay, None, "USD", provider_ref="r") is False
     assert service._amount_ok(saas_db, one, True, "USD", provider_ref="r") is False
+    assert service._amount_ok(saas_db, pay, 0, "USD", provider_ref="r") is False  # no free one-time fulfilment
+    assert service._amount_ok(saas_db, pay, 0, "USD", provider_ref="r", allow_zero=True) is True
+    assert service._amount_ok(saas_db, pay, 0, "INR", provider_ref="r", allow_zero=True) is False
 
 
 def test_non_ascii_signature_headers_are_rejected_not_500(client, core, saas_db, stripe, razorpay):

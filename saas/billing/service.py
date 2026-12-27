@@ -283,8 +283,12 @@ def release_stale_promo_holds(db: Session) -> int:
 def redeem_credit_promo(db: Session, user: User, code: str) -> dict:
     promo = _find_promo(db, code)
     if promo.kind != "credits" or promo.credits <= 0:
+        # #108: percent codes are only honoured on credit-pack checkouts; 'plan' rows are a dead end.
+        if promo.kind != "percent_off" or not (1 <= promo.percent_off <= 100) \
+                or promo.applies_to not in ("any", "pack"):
+            raise ApiError(400, "promo_not_applicable", "That code can't be used at checkout.")
         return {"ok": True, "percent_off": promo.percent_off, "applies_to": promo.applies_to,
-                "message": f"{promo.percent_off}% off applies at checkout."}
+                "message": f"{promo.percent_off}% off a credit pack at checkout."}
     if promo.first_purchase_only and _first_purchase_used(user):
         raise ApiError(400, "promo_not_applicable", "That code is for new customers only.")
     if db.query(PromoRedemption).filter(PromoRedemption.promo_id == promo.id,
@@ -321,11 +325,17 @@ def _exact_int(value) -> Optional[int]:
     return None
 
 
-def _amount_ok(db: Session, payment: Payment, amount_minor, currency, *, provider_ref: str) -> bool:
+def _amount_ok(db: Session, payment: Payment, amount_minor, currency, *, provider_ref: str,
+               allow_zero: bool = False) -> bool:
     amount = _exact_int(amount_minor)
     cur = (currency or "").upper()
-    if amount is not None and amount == payment.amount_minor and cur == payment.currency.upper():
-        return True
+    if amount is not None and cur == payment.currency.upper():
+        if amount == payment.amount_minor:
+            return True
+        # #104: a provider-confirmed $0 invoice for a priced subscription period (trial/100%-off coupon)
+        # activates like a paid one; one-time packs never pass allow_zero.
+        if allow_zero and amount == 0 and payment.amount_minor > 0:
+            return True
     got = amount if amount is not None else (
         str(amount_minor)[:64] if not isinstance(amount_minor, (type(None), bool)) else amount_minor)
     user = db.get(User, payment.user_id)
@@ -486,7 +496,7 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                               subscription_id=sub.id, tier=initial.tier if initial else "default")
             db.add(payment)
             db.flush()
-    if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_ref):
+    if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_ref, allow_zero=True):
         return "rejected"
     if not _mark_paid(db, payment, provider_payment_id or provider_ref):
         return "duplicate"

@@ -227,7 +227,7 @@ class PromoCode(Base):
     kind: Mapped[str] = mapped_column(String(16))  # credits | percent_off
     credits: Mapped[int] = mapped_column(Integer, default=0)
     percent_off: Mapped[int] = mapped_column(Integer, default=0)  # 1-100
-    applies_to: Mapped[str] = mapped_column(String(8), default="any")  # any | plan | pack
+    applies_to: Mapped[str] = mapped_column(String(8), default="any")  # any | pack (percent codes: packs only)
     max_redemptions: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # None = unlimited
     redemptions: Mapped[int] = mapped_column(Integer, default=0)
     first_purchase_only: Mapped[bool] = mapped_column(Boolean, default=False)

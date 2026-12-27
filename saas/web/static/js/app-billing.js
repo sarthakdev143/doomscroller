@@ -232,7 +232,7 @@ $("[data-promo-form]").addEventListener("submit", async (e) => {
         cursor = null;
         loadLedger(true);
       } else if (res.percent_off) {
-        toast(`${res.percent_off}% off your next checkout.`);
+        toast(res.message || `${res.percent_off}% off a credit pack at checkout.`);
       }
     } catch (err) {
       out.textContent = err.message;
