@@ -222,14 +222,15 @@ def test_full_refund_after_spending_clamps_and_holds(client, core, saas_db, dodo
 
 
 def _renewed(sub_ext, pay_id, *, amount=1500, start, end):
-    return {"type": "subscription.renewed", "data": {
+    return {"type": "subscription.renewed", "timestamp": _iso(time.time()), "data": {
         "payload_type": "Subscription", "subscription_id": sub_ext, "payment_id": pay_id, "status": "active",
         "recurring_pre_tax_amount": amount, "currency": "USD", "previous_billing_date": _iso(start),
         "next_billing_date": _iso(end)}}
 
 
 def _sub_event(kind, sub_ext, status, **extra):
-    return {"type": kind, "data": {"payload_type": "Subscription", "subscription_id": sub_ext, "status": status, **extra}}
+    return {"type": kind, "timestamp": _iso(time.time()),
+            "data": {"payload_type": "Subscription", "subscription_id": sub_ext, "status": status, **extra}}
 
 
 def test_subscription_first_charge_renewals_rollover_cap_and_endings(client, core, saas_db, dodo):

@@ -189,8 +189,8 @@ def test_unpaid_async_session_waits_for_async_success(client, core, saas_db, str
     assert ledger.balance(saas_db, u.id) == 60
 
 
-def _invoice(evt, inv, sub_ext, *, reason, amount, start, end, meta=None):
-    return {"id": evt, "type": "invoice.paid",
+def _invoice(evt, inv, sub_ext, *, reason, amount, start, end, meta=None, created=None):
+    return {"id": evt, "type": "invoice.paid", "created": int(time.time()) if created is None else created,
             "data": {"object": {"id": inv, "object": "invoice", "billing_reason": reason, "amount_paid": amount,
                                 "currency": "usd",
                                 "parent": {"type": "subscription_details",
@@ -235,7 +235,8 @@ def test_stripe_subscription_grants_monthly_with_rollover_cap(client, core, saas
     assert bad.json()["status"] == "rejected"
     assert ledger.balance(saas_db, u.id) == 300
 
-    deleted = {"id": "evt_del", "type": "customer.subscription.deleted", "data": {"object": {"id": "sub_ext_1"}}}
+    deleted = {"id": "evt_del", "type": "customer.subscription.deleted", "created": int(time.time()),
+               "data": {"object": {"id": "sub_ext_1"}}}
     assert stripe_post(client, deleted).json()["status"] == "processed"
     saas_db.expire_all()
     assert saas_db.get(User, u.id).plan_slug == "free"
@@ -510,12 +511,12 @@ def _buy_in(client, email, saas_db, **body):
     return saas_db.get(Payment, r.json()["payment_id"])
 
 
-def _sub_event(name, sub_ext, *, pay_id=None, amount=79900, start=0, end=0):
+def _sub_event(name, sub_ext, *, pay_id=None, amount=79900, start=0, end=0, created_at=None):
     payload = {"subscription": {"entity": {"id": sub_ext, "status": "active", "current_start": int(start),
                                            "current_end": int(end)}}}
     if pay_id:
         payload["payment"] = {"entity": {"id": pay_id, "amount": amount, "currency": "INR", "status": "captured"}}
-    return {"event": name, "payload": payload}
+    return {"event": name, "created_at": int(time.time()) if created_at is None else created_at, "payload": payload}
 
 
 def test_rzp_map_and_subscription_charged_grants_monthly_with_rollover_cap(client, core, saas_db, razorpay, capsys):
@@ -1020,7 +1021,8 @@ def test_stripe_updated_and_invoice_after_deleted_do_not_resurrect(client, core,
     t0, month = time.time(), 30 * 86400
     assert stripe_post(client, _invoice("evt_s1", "in_s1", "sub_ext_1", reason="subscription_create", amount=1500,
                                         start=t0, end=t0 + month)).json()["status"] == "processed"
-    deleted = {"id": "evt_del", "type": "customer.subscription.deleted", "data": {"object": {"id": "sub_ext_1"}}}
+    deleted = {"id": "evt_del", "type": "customer.subscription.deleted", "created": int(time.time()),
+               "data": {"object": {"id": "sub_ext_1"}}}
     assert stripe_post(client, deleted).json()["status"] == "processed"
     updated = {"id": "evt_upd", "type": "customer.subscription.updated",
                "data": {"object": {"id": "sub_ext_1", "status": "active", "cancel_at_period_end": False}}}
