@@ -695,6 +695,10 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
         user = service.find_user_for_google(db, email)
         if reauth_user_id and (user is None or user.id != reauth_user_id):
             raise ApiError(409, "reauth_other_account", "That is a different Google account.")
+        if user is not None and user.status != "active":
+            # #219: non-active account (exact or Gmail alias): no pre-hijack writes, no Identity; the
+            # callback sees a non-active user and refuses with account_unavailable.
+            return user, False
         if user is not None and user.email_verified_at is None:
             # Pre-hijack defence: someone may have registered this address with a password before its
             # owner arrived through Google. Google proves the owner, so the squatter's password and

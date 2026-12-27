@@ -13,6 +13,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import time
 from datetime import timedelta
 from typing import Optional
@@ -136,6 +137,8 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
         header_seg, payload_seg, _sig = id_token.split(".")
         _decode_segment(header_seg)
         claims = _decode_segment(payload_seg)
+        if not isinstance(claims, dict):  # #221: a JSON array/scalar payload is not a claim set
+            raise ValueError("claims must be a JSON object")
     except Exception:
         raise ApiError(400, "oauth_token", "Google returned an unreadable sign-in token.")
     now = time.time() if now is None else now
@@ -148,7 +151,8 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
         problems.append("aud")
     if isinstance(aud, list) and len(auds) > 1 and claims.get("azp") != settings.google_client_id:
         problems.append("azp")
-    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] < now - 60:
+    exp = claims.get("exp")  # #203/#221: exp is required, a finite real number, never bool
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp) or exp < now - 60:
         problems.append("exp")
     iat = claims.get("iat")  # #203: iat is required and numeric, like exp; rejects bool/NaN/missing
     if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not iat <= now + 300:

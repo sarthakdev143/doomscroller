@@ -67,6 +67,13 @@ def expiry_from_days(days: Optional[int]) -> Optional[datetime]:
     return utcnow() + timedelta(days=days)
 
 
+def _live_count(db: Session, user_id: str, now: datetime) -> int:
+    return (db.query(ApiKey)
+            .filter(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None),
+                    or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now))
+            .count())
+
+
 def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] = None, *,
            expires_in_days: Optional[int] = None, expires_at: Optional[datetime] = None) -> tuple[ApiKey, str]:
     wanted = list(dict.fromkeys(scopes)) if scopes else list(DEFAULT_SCOPES)
@@ -76,17 +83,20 @@ def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] =
     if expires_in_days is not None:
         expires_at = expiry_from_days(expires_in_days)
     now = utcnow()
-    live = (db.query(ApiKey)
-            .filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None),
-                    or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now))
-            .count())
-    if live >= MAX_KEYS_PER_USER:
+    if _live_count(db, user.id, now) >= MAX_KEYS_PER_USER:
         raise ApiError(409, "too_many_keys", f"You can have at most {MAX_KEYS_PER_USER} active keys. Revoke one first.")
     raw = _generate()
     key = ApiKey(user_id=user.id, name=(name or "API key").strip()[:80], prefix=raw[: len(KEY_PREFIX) + 6],
                  secret_hash=sha256_hex(raw), scopes=wanted, expires_at=expires_at)
     db.add(key)
     db.flush()
+    # #222: post-insert recount inside the txn. On SQLite the second writer serializes on the insert and
+    # then sees the winner; on Postgres READ COMMITTED a still-uncommitted racer stays invisible (same
+    # residual as jobs B-M3) — the upgrade path is a per-user row lock.
+    if _live_count(db, user.id, now) > MAX_KEYS_PER_USER:
+        db.delete(key)
+        db.flush()
+        raise ApiError(409, "too_many_keys", f"You can have at most {MAX_KEYS_PER_USER} active keys. Revoke one first.")
     return key, raw
 
 

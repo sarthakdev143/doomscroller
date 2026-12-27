@@ -73,15 +73,19 @@ def find_user_for_google(db: Session, email: str) -> Optional[User]:
     Exact address first. For gmail.com, Google owns the namespace and dots and +tags reach the same inbox, so a
     verified account registered as j.doe+saas@gmail.com is the same person as Google's jdoe@gmail.com: match it
     on the canonical form, but only a verified account (or an admin row from provision_admin, which is unverified
-    until claimed), and only when exactly one matches.
+    until claimed), and only when exactly one matches. A non-active row (suspended/banned) matches regardless of
+    verification so the callback refuses it with account_unavailable (#219).
     """
     user = find_user_by_email(db, email)
     if user is not None:
         return user
     if email.rpartition("@")[2] not in _GMAIL:
         return None
-    rows = [u for u in db.query(User).filter(User.email_canonical == canonical_email(email), User.status == "active")
-            .limit(5).all() if u.email_verified_at is not None or (u.flags or {}).get("provisioned") == "admin"]
+    # #219: non-active rows are matched too (verified or not), so a suspended/banned account is refused
+    # by the callback with account_unavailable instead of falling through to a fresh active signup.
+    rows = [u for u in db.query(User).filter(User.email_canonical == canonical_email(email))
+            .limit(5).all() if u.status != "active" or u.email_verified_at is not None
+            or (u.flags or {}).get("provisioned") == "admin"]
     return rows[0] if len(rows) == 1 else None
 
 
@@ -543,17 +547,40 @@ def export_account(db: Session, user: User) -> dict:
 
 
 def _scrub_email(payload: Any, old_email: str, anon_email: str) -> Any:
-    """Replace the deleted address in a stored webhook payload (#155): the email-named keys and any
-    exact match of the address or its canonical form, at any nesting depth."""
-    targets = {old_email.lower(), canonical_email(old_email)}
+    """Replace the deleted address in a stored payload (#155): the email-named keys, and every whole or
+    partial occurrence of the address or its canonical form (case-insensitive), in any JSON shape and at
+    any nesting depth (#220). Surrounding text is kept; other addresses are left alone."""
+    targets = sorted({t for t in (old_email.lower(), canonical_email(old_email)) if t}, key=len, reverse=True)
     if isinstance(payload, dict):
-        return {k: anon_email if k.lower() in ("email", "supporter_email") else _scrub_email(v, old_email, anon_email)
-                for k, v in payload.items()}
+        out = {}
+        for k, v in payload.items():
+            if isinstance(k, str) and k.lower() in ("email", "supporter_email") and isinstance(v, str) \
+                    and v.strip().lower() in targets:
+                out[k] = anon_email
+            else:
+                out[k] = _scrub_email(v, old_email, anon_email)
+        return out
     if isinstance(payload, list):
         return [_scrub_email(v, old_email, anon_email) for v in payload]
-    if isinstance(payload, str) and payload.strip().lower() in targets:
-        return anon_email
+    if isinstance(payload, str):
+        for t in targets:
+            payload = re.sub(re.escape(t), lambda _m: anon_email, payload, flags=re.IGNORECASE)
+        return payload
     return payload
+
+
+def _mentions_email(payload: Any, targets: list[str]) -> bool:
+    """True when any string value in this JSON shape contains one of `targets` (case-insensitive)."""
+    if isinstance(payload, dict):
+        return any(_mentions_email(v, targets) for v in payload.values())
+    if isinstance(payload, list):
+        return any(_mentions_email(v, targets) for v in payload)
+    return isinstance(payload, str) and any(t in payload.lower() for t in targets)
+
+
+def _like_escape(value: str) -> str:
+    """Escape LIKE wildcards so an address with '_' or '%' only matches itself (#211)."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _jsonable(v: Any) -> Any:
@@ -612,16 +639,18 @@ def delete_account(db: Session, user: User) -> None:
         se_filters.append(SecurityEvent.visitor_id.in_(visitor_ids))
     db.execute(update(SecurityEvent).where(or_(*se_filters))
                .values(ip=None, fingerprint=None, visitor_id=None))
-    # #201: redact the deleted address from any surviving SecurityEvent.detail (exact value/key match).
+    # #201/#211/#220: redact the deleted address (and canonical alias) from any surviving SecurityEvent.detail:
+    # escaped LIKE narrows the rows, exact containment re-checks them, then every string/shape is scrubbed.
+    targets = sorted({t for t in (old_email.lower(), canonical_email(old_email)) if t}, key=len, reverse=True)
     detail_text = cast(SecurityEvent.detail, String)
     se_rows = (db.query(SecurityEvent)
-               .filter(or_(detail_text.ilike(f"%{old_email}%"),
-                           detail_text.ilike(f"%{canonical_email(old_email)}%"))).all())
+               .filter(or_(*[detail_text.ilike(f"%{_like_escape(t)}%", escape="\\") for t in targets])).all())
     for ev in se_rows:
-        if isinstance(ev.detail, dict):
-            cleaned = _scrub_email(ev.detail, old_email, anon_email)
-            if cleaned != ev.detail:
-                ev.detail = cleaned
+        if not _mentions_email(ev.detail, targets):
+            continue  # another user's address that only matched LIKE wildcards
+        cleaned = _scrub_email(ev.detail, old_email, anon_email)
+        if cleaned != ev.detail:
+            ev.detail = cleaned
     # Bans tied to THIS person (email/visitor/fingerprint values) go with the account; shared
     # infrastructure bans (ip / asn / email_domain) stay — they may cover many others and are not
     # this user's profile.
