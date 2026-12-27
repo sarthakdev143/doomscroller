@@ -175,6 +175,53 @@ def test_v1_publish_idempotency_conflicts_on_changed_payload(client, core, saas_
     assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 1
 
 
+def test_v1_publish_fallback_binds_key_to_the_keyless_post(client, core, saas_db, pub):
+    """#241: a keyed create answered with a live keyless post binds the key, so later retries replay it."""
+    from saas.models.publish import PublishPost
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-fallback@example.com")
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    plain = client.post("/api/v1/publish/posts", json=body, headers=auth)
+    assert plain.status_code == 201, plain.text
+    pid = plain.json()["id"]
+    hdr = {**auth, "Idempotency-Key": "pub-fallback-1"}
+    bound = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert bound.status_code == 201 and bound.json()["id"] == pid, bound.text
+    saas_db.expire_all()
+    row = saas_db.get(PublishPost, pid)
+    assert row.idempotency_key == "pub-fallback-1" and row.request_fingerprint, (row.idempotency_key, row.request_fingerprint)
+    canceled = client.post(f"/api/v1/publish/posts/{pid}/cancel", headers=auth)
+    assert canceled.status_code == 200 and canceled.json()["status"] == "canceled", canceled.text
+    replay = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == pid and replay.json()["status"] == "canceled", replay.text
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 1
+    # The bound fingerprint is the keyed request's: another payload under the same key is a 409 naming the post.
+    clip2 = make_clip(saas_db, u)
+    conflict = client.post("/api/v1/publish/posts", json={**body, "clip_id": clip2.id}, headers=hdr)
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"] == "idempotency_conflict" and conflict.json()["post_id"] == pid, conflict.text
+
+
+def test_v1_publish_fallback_never_returns_a_terminal_keyless_post(client, core, saas_db, pub):
+    """#241: the fallback only answers with a live keyless post; a canceled/failed one is not resurrected."""
+    from saas.models.publish import PublishPost
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-fallback-live@example.com")
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    old = client.post("/api/v1/publish/posts", json=body, headers=auth)
+    assert old.status_code == 201, old.text
+    old_id = old.json()["id"]
+    assert client.post(f"/api/v1/publish/posts/{old_id}/cancel", headers=auth).json()["status"] == "canceled"
+    live = client.post("/api/v1/publish/posts", json=body, headers={**auth, "Idempotency-Key": "pub-fallback-live-1"})
+    assert live.status_code == 201 and live.json()["id"] != old_id, live.text
+    fresh = client.post("/api/v1/publish/posts", json=body, headers={**auth, "Idempotency-Key": "pub-fallback-live-2"})
+    assert fresh.status_code == 409 and fresh.json()["error"] == "already_posted", fresh.text
+    saas_db.expire_all()
+    assert saas_db.get(PublishPost, old_id).idempotency_key is None
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 2
+
+
 def test_v1_publish_idempotency_replay_precedes_rate_limit(client, core, saas_db, pub, monkeypatch):
     """#217: a keyed replay is checked before the rate limiter, so retries never 429."""
     from saas.auth import compat

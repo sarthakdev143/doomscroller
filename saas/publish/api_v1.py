@@ -13,13 +13,15 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..auth import compat
 from ..auth.deps import ApiPrincipal, require_api_key
 from ..auth.errors import ApiError, ApiRoute
 from ..db import get_db
-from ..models.publish import POST_STATUSES, PublishConnection, PublishPost
+from ..models.publish import LIVE_POST_STATUSES, POST_STATUSES, PublishConnection, PublishPost
 from . import service
 
 router = APIRouter(prefix="/api/v1/publish", route_class=ApiRoute)
@@ -93,10 +95,31 @@ def create_post(body: PostIn, request: Request, p: ApiPrincipal = Depends(requir
             raise
         post = (db.query(PublishPost)
                 .filter(PublishPost.user_id == p.user_id, PublishPost.clip_id == body.clip_id,
-                        PublishPost.connection_id == body.account_id, PublishPost.idempotency_key.is_(None))
+                        PublishPost.connection_id == body.account_id, PublishPost.idempotency_key.is_(None),
+                        PublishPost.status.in_(LIVE_POST_STATUSES))
                 .order_by(PublishPost.created_at.desc()).first())
         if post is None:
             raise
+        # #241: bind this key to the post handed back, so a retry after it leaves the live slot replays it.
+        # The stored fingerprint is this request's: a later retry with a different body is a 409.
+        try:
+            res = db.execute(update(PublishPost)
+                             .where(PublishPost.id == post.id, PublishPost.idempotency_key.is_(None))
+                             .values(idempotency_key=key, request_fingerprint=fingerprint)
+                             .execution_options(synchronize_session=False))
+        except IntegrityError:
+            db.rollback()
+            res = None
+        if res is not None and res.rowcount == 1:
+            db.commit()
+            return _view(db, post)
+        if res is not None:
+            db.rollback()
+        # Lost a race binding the key or post: replay returns the bound post, 409s on a mismatch, or we re-raise.
+        replayed = service.replay_post(db, p.user_id, key, fingerprint)
+        if replayed is None:
+            raise exc
+        return _view(db, replayed)
     return _view(db, post)
 
 
