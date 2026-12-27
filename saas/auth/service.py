@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+import unicodedata
 from datetime import timedelta
 from typing import Any, Optional
 
@@ -567,33 +568,116 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
-# #244: \w / [^\W\d_] are unicode-aware, so non-ASCII local parts and domains tokenise as one address;
-# ASCII text tokenises exactly as the old [A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,} did.
-_EMAIL_TOKEN = re.compile(r"[\w.%+\-]+@(?:(?:[^\W_]|-)+\.)+[^\W\d_]{2,}")
+# #244/#251/#253: free-text address token. Local = ASCII atext plus dots plus any non-ASCII character
+# (unicode letters, combining marks, emoji); domain = unicode word/hyphen labels ending in a letter.
+# A maximal match can glue prose to the address (CJK on either side, leading punctuation), so the
+# canonical gate in _email_spans trims only boundary characters that cannot continue a validator-
+# accepted address, and decides the rest.
+# Quantifiers are bounded (RFC local 254 / label 63 / labels 126) so the regex scan stays linear on
+# long adversarial runs such as "x@" + "a" * 100000 instead of backtracking quadratically.
+_EMAIL_TOKEN = re.compile(
+    r"[A-Za-z0-9_!#$%&'*+/=?^`{|}~.\-\u0080-\U0010FFFF]{1,254}@"
+    r"(?:(?:[^\W_]|[\u0300-\u036F]|-){1,63}\.){1,126}[^\W\d_]{2,63}")
+_MAX_TRIM = 254  # max local part length; covers any glued prose inside a legal local-part window
+_MAX_EMAIL_SPAN = 600  # 254 local + @ + 253 domain + 63 trailing TLD letters consumed by prose
+_LEAD_TRIM_ASCII = frozenset("!#$&'*/=?^`{|}~")  # atext specials the pre-#244 ASCII local class broke on
+
+
+def _canon_domain(domain: str) -> str:
+    domain = unicodedata.normalize("NFC", domain).lower()
+    if "xn--" in domain:
+        labels = []
+        for label in domain.split("."):
+            if label.startswith("xn--"):
+                try:
+                    label = label.encode("ascii").decode("idna")
+                except (UnicodeError, ValueError):
+                    pass
+            labels.append(label)
+        domain = ".".join(labels)
+    return "gmail.com" if domain in _GMAIL else domain
+
+
+def _canon_local(local: str, gmail: bool) -> str:
+    local = unicodedata.normalize("NFC", local).lower().split("+", 1)[0]
+    return local.replace(".", "") if gmail else local
+
+
+def _canonical_token(token: str) -> str:
+    """Canonical inbox of an address spelling found in text (#253): NFC-normalise and decode punycode
+    labels like normalise_email does on signup, then fold case/aliases like canonical_email."""
+    local, sep, domain = token.rpartition("@")
+    if not sep:
+        return canonical_email(token)
+    domain = _canon_domain(domain)
+    return f"{_canon_local(local, domain == 'gmail.com')}@{domain}"
+
+
+def _email_spans(text: str, canon: str):
+    """Yield (start, end) spans in `text` of address spellings whose canonical inbox is `canon`.
+    One iterator serves the mention gate, the scrubber and dict-key path so they always agree."""
+    target_local, _, target_domain = canon.partition("@")
+    gmail = target_domain == "gmail.com"
+    pos = 0
+    while pos < len(text):
+        m = _EMAIL_TOKEN.search(text, pos)
+        if not m:
+            return
+        s, e = m.span()
+        if e - s > _MAX_EMAIL_SPAN:
+            pos = e
+            continue
+        at = text.find("@", s, e)
+        left = [s]
+        while len(left) <= _MAX_TRIM and left[-1] < at - 1:
+            c = text[left[-1]]
+            if c not in _LEAD_TRIM_ASCII and ord(c) < 0x80:
+                break
+            left.append(left[-1] + 1)
+        right = [e]
+        while len(right) <= _MAX_TRIM and right[-1] > at + 1:
+            if ord(text[right[-1] - 1]) < 0x80:
+                break
+            right.append(right[-1] - 1)
+        # Local and domain canonicalise independently: test each trim list once, not their product.
+        j = next((j for j in right if _canon_domain(text[at + 1:j]) == target_domain), None)
+        i = next((i for i in left if _canon_local(text[i:at], gmail) == target_local), None) \
+            if j is not None else None
+        if i is None:
+            pos = e
+            continue
+        yield i, j
+        pos = j
 
 
 def _scrub_email_text(text: str, canon: str, anon_email: str) -> str:
-    """Replace every whole address token whose canonical inbox is `canon` (alias spellings included)."""
-    return _EMAIL_TOKEN.sub(
-        lambda m: anon_email if canonical_email(m.group(0)) == canon else m.group(0), text)
+    """Replace every address span whose canonical inbox is `canon` (alias spellings included)."""
+    parts, pos = [], 0
+    for start, end in _email_spans(text, canon):
+        parts.extend((text[pos:start], anon_email))
+        pos = end
+    if not parts:
+        return text
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def _scrub_email(payload: Any, old_email: str, anon_email: str) -> Any:
     """Replace the deleted inbox in a stored payload (#155/#220/#238/#239): whole address tokens that
     canonical-match it (dots/+tags/case aliases), in string values, JSON keys and email-named fields, in
     any JSON shape and at any nesting depth. Surrounding text is kept; other addresses are left alone."""
-    canon = canonical_email(old_email)
+    canon = _canonical_token(old_email)
 
     def scrub(value: Any) -> Any:
         if isinstance(value, dict):
             out = {}
             for k, v in value.items():
                 if isinstance(k, str):
-                    nk = anon_email if canonical_email(k.strip()) == canon else _scrub_email_text(k, canon, anon_email)
+                    nk = anon_email if _canonical_token(k.strip()) == canon else _scrub_email_text(k, canon, anon_email)
                 else:
                     nk = k
                 if isinstance(k, str) and k.lower() in ("email", "supporter_email") and isinstance(v, str) \
-                        and canonical_email(v.strip()) == canon:
+                        and _canonical_token(v.strip()) == canon:
                     out[nk] = anon_email
                 else:
                     out[nk] = scrub(v)
@@ -615,7 +699,7 @@ def _mentions_email(payload: Any, canon: str) -> bool:
         return any(_mentions_email(v, canon) for v in payload)
     if not isinstance(payload, str):
         return False
-    return any(canonical_email(m.group(0)) == canon for m in _EMAIL_TOKEN.finditer(payload))
+    return next(_email_spans(payload, canon), None) is not None
 
 
 def _like_escape(value: str) -> str:
@@ -660,7 +744,7 @@ def delete_account(db: Session, user: User) -> None:
     from ..tracking import retention
 
     old_email, old_fp = user.email, user.signup_fingerprint
-    canon = canonical_email(old_email)
+    canon = _canonical_token(old_email)
     canon_domain = canon.rpartition("@")[2]
     domain_variants = ("gmail.com", "googlemail.com") if canon_domain == "gmail.com" else (canon_domain,)
     anon_email = f"deleted-{user.id}@deleted.invalid"
@@ -678,10 +762,15 @@ def delete_account(db: Session, user: User) -> None:
     db.query(SeenSignal).filter(SeenSignal.kind == "email",
                                 SeenSignal.value.in_([old_email, canon])).delete()
     # #238: alias-spelled email rows of the same inbox go too (canonical-equivalent values).
-    seen_ids = [s.id for s in db.query(SeenSignal).filter(
-        SeenSignal.kind == "email",
-        or_(*[SeenSignal.value.ilike(f"%@{_like_escape(d)}", escape="\\") for d in domain_variants])).all()
-        if canonical_email((s.value or "").strip()) == canon]
+    if canon_domain.isascii():
+        seen_rows = db.query(SeenSignal).filter(
+            SeenSignal.kind == "email",
+            or_(*[SeenSignal.value.ilike(f"%@{_like_escape(d)}", escape="\\") for d in domain_variants])).all()
+    else:
+        # #252: SQLite ilike folds ASCII only, so any casing of a non-ASCII domain is gated in Python.
+        seen_rows = db.query(SeenSignal).filter(
+            SeenSignal.kind == "email", SeenSignal.value.ilike("%@%", escape="\\")).all()
+    seen_ids = [s.id for s in seen_rows if _canonical_token((s.value or "").strip()) == canon]
     if seen_ids:
         db.query(SeenSignal).filter(SeenSignal.id.in_(seen_ids)).delete()
     # SecurityEvent rows SURVIVE (append-only abuse stream, models/security.py "must outlive the user",
@@ -699,6 +788,12 @@ def delete_account(db: Session, user: User) -> None:
     # addresses alone (#239).
     local_pat = canon.partition("@")[0]
     detail_text = cast(SecurityEvent.detail, String)
+    se_match = []
+    if not canon.isascii():
+        # #252: SQLite lower()/LIKE folds ASCII only and JSON \\uXXXX escapes differ per codepoint, so
+        # case/NFD/punycode spellings of a non-ASCII address cannot be prefiltered soundly in SQL;
+        # take every detail carrying an address and let the exact Python gate decide.
+        se_match.append(detail_text.like("%@%"))
     if canon_domain in _GMAIL:
         match_text = func.replace(func.lower(detail_text), ".", "")
         dom_pats = [d.replace(".", "") for d in domain_variants]  # dots are stripped from the text too
@@ -715,8 +810,8 @@ def delete_account(db: Session, user: User) -> None:
         for lf, df in forms:
             lf, df = _like_escape(lf), _like_escape(df)
             patterns.extend([f"%{lf}@{df}%", f"%{lf}+%@{df}%"])
-    se_rows = (db.query(SecurityEvent)
-               .filter(or_(*[match_text.ilike(p, escape="\\") for p in patterns])).all())
+    se_match.extend(match_text.ilike(p, escape="\\") for p in patterns)
+    se_rows = db.query(SecurityEvent).filter(or_(*se_match)).all()
     for ev in se_rows:
         if not _mentions_email(ev.detail, canon):
             continue  # another user's address that only matched LIKE wildcards
@@ -727,7 +822,7 @@ def delete_account(db: Session, user: User) -> None:
     # infrastructure bans (ip / asn / email_domain) stay — they may cover many others and are not
     # this user's profile.
     ban_values = {"email": [b.value for b in db.query(Ban).filter(Ban.kind == "email").all()
-                            if canonical_email((b.value or "").strip()) == canon],
+                            if _canonical_token((b.value or "").strip()) == canon],
                   "fingerprint": [old_fp] if old_fp else [],
                   "visitor": sorted(visitor_ids)}
     for kind, values in ban_values.items():
@@ -742,7 +837,7 @@ def delete_account(db: Session, user: User) -> None:
     # PendingClaim rows stay (payment accounting, like the ledger) but carry no address any more —
     # including inside the replay payload. #238: match by canonical equivalence, not raw spelling.
     claims = [c for c in db.query(PendingClaim).all()
-              if c.claimed_by == user.id or canonical_email((c.email or "").strip()) == canon]
+              if c.claimed_by == user.id or _canonical_token((c.email or "").strip()) == canon]
     for claim in claims:
         claim.email = anon_email
         claim.payload = _scrub_email(claim.payload or {}, old_email, anon_email)
