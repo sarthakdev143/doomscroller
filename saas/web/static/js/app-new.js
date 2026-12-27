@@ -672,21 +672,24 @@ function batchLinks() {
   });
 }
 
-/** Fund each ready link in order as the jobs will (fundingOf, with the free meters each earlier job would use).
+/** Fund each ready link in order as the jobs will (fundingOf, with the free meters and paid balance each earlier
+ *  job would use). A free-funded job holds only its start (ledger.reserve: price.low minutes and 1 Short).
  *  Marks item.funding and item.price; returns {low, high}: what the paid jobs need to start, and the most they cost. */
 function planBatch() {
-  const free = { ...(state.account?.free || { minutes: 0, shorts: 0 }) };
+  const account = state.account;
+  const free = { ...(account?.free || { minutes: 0, shorts: 0 }) };
+  let balance = Number(account?.balance || 0);
   const total = { low: 0, high: 0 };
   state.batch.forEach((b) => {
     if (b.error || b.sent || b.credits === undefined) return;
     b.price = priceOf(b) || { low: b.credits, high: b.credits, want: 1 };
-    const whole = free.minutes >= b.price.high && free.shorts >= b.price.want;
-    if (whole) {
-      b.funding = "free";
-      free.minutes -= b.price.high;
-      free.shorts -= b.price.want;
+    const fund = account ? fundingOf(b.price, { ...account, balance }, free) : { funding: "credits" };
+    b.funding = fund.funding;
+    if (fund.funding === "free") {
+      free.minutes -= b.price.low;
+      free.shorts -= 1;
     } else {
-      b.funding = "credits";
+      if (account && fund.funding === "credits") balance -= b.price.low;
       total.low += b.price.low;
       total.high += b.price.high;
     }

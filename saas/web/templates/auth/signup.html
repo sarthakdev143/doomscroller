@@ -56,7 +56,7 @@
 
   <div class="auth__alt">
     {% if google_enabled %}
-    <a class="btn btn--google btn--block" href="/auth/google/start?next=/app" data-track="signup-google">Continue with Google</a>
+    <a class="btn btn--google btn--block" href="{{ google_start(next_path) }}" data-google-start data-track="signup-google">Continue with Google</a>
     {% endif %}
     <p>Already have an account? <a href="/login" data-track="signup-to-login">Sign in</a></p>
   </div>
