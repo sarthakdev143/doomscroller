@@ -2,14 +2,20 @@
  * Design tokens. Every customer page and the admin panel read these; nothing else hardcodes a colour,
  * size or duration.
  *
- * The palette is the clip's own: #FFE500 is the caption highlight and progress bar the renderer burns
- * into every Short (app/clipper/captions.py, render.py), #111111 is the hook text on it. The site wears
- * the product's colours instead of inventing a brand palette.
+ * The merged 8x.social + kaleidly.com system: a near-black stage everywhere (marketing included) and one
+ * orange accent (#ff5e1f). Caption yellow #FFE500 survives only as --cap for clip chrome / rendered
+ * captions, never page chrome. Legacy names (--paper, --surface, --ink, --ink-2, --ink-3, --rule, --accent,
+ * ...) are kept and mapped onto the dark system so existing sheets keep working; --paper now means the DARK
+ * background and --ink the light text (names are historical). --surface is a step lighter than --paper;
+ * --surface-sunk a step darker.
  *
  * Contrast (WCAG 2.x, measured, asserted in tests/saas/test_web_pages.py):
- *   ink on paper 17.1, ink-2 on paper 8.8, ink-3 on paper 5.8, danger on paper 6.0, ok on paper 5.9,
- *   ink on accent 14.8, night-text on night 16.7, night-muted on night 7.7, field border on paper 3.1.
- *   The accent is never text on paper (1.2:1): it is a fill under ink, or a mark on dark.
+ *   ink on paper 18.0, ink-2 on paper 8.2, ink-3 on paper 4.8, ink-3 on surface 4.6, danger on paper 9.0,
+ *   ok on paper 10.5, accent-ink on accent 6.5, paper on ink 18.0, night-text on night 18.5,
+ *   night-muted on night 8.4, night-muted on night-2 7.9, rule-strong on paper 4.0, focus on paper 9.9,
+ *   focus-on-dark on night 10.2, accent-text on paper 8.5, fg-2 on raised 7.5.
+ *   fg-3 #7c7c85 on --raised is 4.4:1 (just under AA), so card copy uses fg / fg-2.
+ *   Light ink on orange is 2.8:1: fill text on --accent must use --accent-ink (or #160b05).
  */
 
 @font-face {
@@ -57,34 +63,51 @@
 }
 
 :root {
-  /* ---- colour: light paper, one accent ---------------------------------------------------- */
-  --paper: #f4f4f0;
-  --surface: #ffffff;
-  --surface-sunk: #ebebe5;
-  --ink: #111111;
-  --ink-2: #45453f;
-  --ink-3: #5f5f58;
-  --rule: #d4d4cc;
-  --rule-strong: #8c8c84; /* field borders: 3:1 against paper */
-  --accent: #ffe500; /* caption yellow */
-  --accent-ink: #111111;
-  --accent-wash: #fff6b0;
-  --danger: #b42318;
-  --danger-wash: #fbe9e7;
-  --ok: #1f6b3a;
-  --ok-wash: #e4f1e8;
+  /* ---- colour: near-black stage, one orange accent ---------------------------------------- */
+  --bg: #0a0a0b;
+  --bg-1: #0f0f11;
+  --bg-2: #151517;
+  --bg-3: #1c1c1f;
+  --bg-4: #26262a;
+  --paper: #0a0a0b; /* historical name: now the dark stage, not light paper */
+  --surface: #0f0f11; /* > --paper: a step lighter in the dark system */
+  --surface-sunk: #060607; /* < --paper */
+  --raised: #151517;
+  --raised-2: #1c1c1f;
+  --raised-3: #26262a;
+  --ink: #f4f4f5;
+  --ink-2: #a6a6ae;
+  --ink-3: #7c7c85;
+  --fg: #f4f4f5;
+  --fg-2: #a6a6ae;
+  --fg-3: #7c7c85;
+  --rule: rgba(255, 255, 255, 0.08);
+  --rule-2: rgba(255, 255, 255, 0.14);
+  --rule-3: rgba(255, 255, 255, 0.22);
+  --rule-strong: #6f6f79; /* field borders: 3.98:1 against paper, 3.67 against raised */
+  --accent: #ff5e1f;
+  --accent-hot: #ff7a3d;
+  --accent-text: #ff8a57;
+  --accent-ink: #0a0a0b; /* text on an orange fill; light ink on orange is 2.8:1 */
+  --accent-wash: rgba(255, 94, 31, 0.14);
+  --cap: #ffe500; /* clip captions and rendered Short chrome only, never page chrome */
+  --cap-ink: #111111;
+  --danger: #ff8f85;
+  --danger-wash: rgba(255, 143, 133, 0.12);
+  --ok: #5fd38a;
+  --ok-wash: rgba(95, 211, 138, 0.12);
 
-  /* dark objects on the page: the clip, code, the footer */
-  --night: #141413;
-  --night-2: #1e1e1c;
-  --night-3: #2b2b28;
-  --night-rule: #3a3a36;
-  --night-text: #f4f4f0;
-  --night-muted: #a8a89f;
+  /* dark objects on the stage: the clip, code, the footer */
+  --night: #050506;
+  --night-2: #0f0f11;
+  --night-3: #151517;
+  --night-rule: rgba(255, 255, 255, 0.14);
+  --night-text: #f4f4f5;
+  --night-muted: #a6a6ae;
 
-  --focus: #111111;
-  --focus-on-dark: #ffe500;
-  --selection: #ffe500;
+  --focus: #ffa066;
+  --focus-on-dark: #ffa066;
+  --selection: rgba(255, 94, 31, 0.45);
 
   /* ---- type ------------------------------------------------------------------------------ */
   --font-sans: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, system-ui, sans-serif;
@@ -103,7 +126,7 @@
   --text-lg: clamp(1.125rem, 1.05rem + 0.35vw, 1.3125rem); /* 18 -> 21 */
   --text-xl: clamp(1.375rem, 1.2rem + 0.8vw, 1.875rem);  /* 22 -> 30 */
   --text-2xl: clamp(2rem, 1.55rem + 2.1vw, 3.5rem);      /* 32 -> 56 */
-  --text-3xl: clamp(2.75rem, 1.9rem + 4.2vw, 6.25rem);   /* 44 -> 100 */
+  --text-3xl: clamp(3rem, 1.8rem + 5vw, 7.5rem);         /* 48 -> 120 */
   --text-num: clamp(4rem, 2.6rem + 6.5vw, 9rem);         /* big figures: queue position */
 
   --leading-tight: 0.92;
@@ -130,19 +153,21 @@
   --measure: 38rem;
 
   /* ---- shape ----------------------------------------------------------------------------- */
-  --radius-1: 3px;
-  --radius-2: 6px;
-  --radius-3: 10px;
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --radius-3: 16px;
+  --radius-panel: 20px;
   --radius-pill: 999px;
   --border: 1px solid var(--rule);
   --border-strong: 1px solid var(--ink);
 
-  --shadow-1: 0 1px 0 rgba(17, 17, 17, 0.06), 0 1px 2px rgba(17, 17, 17, 0.06);
-  --shadow-2: 0 2px 4px rgba(17, 17, 17, 0.06), 0 8px 24px rgba(17, 17, 17, 0.08);
-  --shadow-3: 0 12px 48px rgba(17, 17, 17, 0.22);
+  --shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.4), 0 14px 38px -14px rgba(0, 0, 0, 0.75);
+  --shadow-3: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 64px -16px rgba(0, 0, 0, 0.85);
+  --glow-accent: 0 10px 26px -10px rgba(255, 94, 31, 0.75);
 
   /* ---- motion ---------------------------------------------------------------------------- */
-  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.6, 0, 0.3, 1);
   --dur-1: 90ms;
   --dur-2: 160ms;
@@ -158,9 +183,9 @@
   --z-toast: 600;
 
   --tap: 44px;
-  --header-h: 64px;
+  --header-h: 60px;
 
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: reduce) {

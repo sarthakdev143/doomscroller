@@ -40,7 +40,7 @@ main {
 
 ::selection {
   background: var(--selection);
-  color: var(--accent-ink);
+  color: var(--ink); /* the wash is dark orange on the dark stage: light ink, 8.6:1 */
 }
 
 img,
@@ -97,6 +97,15 @@ h1 {
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-display);
   text-wrap: balance;
+}
+
+/* The 8x.social display voice: condensed, uppercase, heavy, tight. */
+.display-upper {
+  text-transform: uppercase;
+  font-stretch: 72%;
+  font-weight: 850;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
 }
 
 h2,
@@ -164,7 +173,7 @@ samp {
   font-stretch: 100%;
 }
 
-/* The hook box: the same yellow box the renderer puts behind a clip's opening title. */
+/* The mark box: the brand orange under dark ink (6.5:1). */
 .mark {
   background: var(--accent);
   color: var(--accent-ink);

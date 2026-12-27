@@ -453,11 +453,15 @@ def test_token_colours_meet_wcag_aa():
     root = css[css.index(":root {"):]
     tok = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", root))
     text_pairs = [("ink", "paper"), ("ink-2", "paper"), ("ink-3", "paper"), ("ink-3", "surface"),
+                  ("fg-2", "raised"), ("fg-3", "paper"), ("fg-3", "surface"), ("ink-3", "surface-sunk"),
                   ("danger", "paper"), ("ok", "paper"), ("accent-ink", "accent"), ("paper", "ink"),
+                  ("accent-text", "paper"), ("accent-hot", "paper"),
                   ("night-text", "night"), ("night-muted", "night"), ("night-muted", "night-2")]
     for fg, bg in text_pairs:
         assert _contrast(tok[fg], tok[bg]) >= 4.5, (fg, bg, round(_contrast(tok[fg], tok[bg]), 2))
     # Non-text UI (field borders, focus rings) needs 3:1.
     assert _contrast(tok["rule-strong"], tok["paper"]) >= 3.0
+    assert _contrast(tok["rule-strong"], tok["raised"]) >= 3.0
     assert _contrast(tok["focus"], tok["paper"]) >= 3.0
+    assert _contrast(tok["focus"], tok["raised"]) >= 3.0
     assert _contrast(tok["focus-on-dark"], tok["night"]) >= 3.0

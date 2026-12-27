@@ -338,11 +338,14 @@ def test_app_theme_meets_wcag_aa():
     for fg in ("ink", "ink-2", "ink-3", "error", "cap"):
         for bg in ("bg", "bg-1", "bg-2", "bg-3"):
             assert _contrast(tok[fg], tok[bg]) >= 4.5, (fg, bg, round(_contrast(tok[fg], tok[bg]), 2))
-    assert _contrast(tok["bg"], tok["ink"]) >= 4.5  # the primary button: stage-coloured text on an ink fill
+    assert _contrast(tok["bg"], tok["ink"]) >= 4.5  # light ink chips with stage-coloured text
+    assert _contrast(tok["accent-ink"], tok["accent"]) >= 4.5  # primary orange pill: dark warm ink on orange
     assert _contrast("#111111", tok["cap"]) >= 4.5  # the tick on a download's caption-yellow sweep
-    # Non-text: field borders and the live red need 3:1 against the stage.
+    # Non-text: field borders, the live red, the accent and the focus ring need 3:1 against the stage.
     assert _contrast(tok["field"], tok["bg"]) >= 3.0
     assert _contrast(tok["red"], tok["bg"]) >= 3.0
+    assert _contrast(tok["accent"], tok["bg"]) >= 3.0
+    assert _contrast(tok["focus"], tok["bg"]) >= 3.0
 
 
 def test_site_sheets_quiet_ink_meets_wcag_aa():
@@ -432,7 +435,7 @@ def test_new_job_layout_guards(signed_in):
     assert "var(--fan)" in _rule(css, ".preview__stack i.is-on")
     assert re.search(r"@media \(min-width: 1000px\) and \(max-width: 1439px\) \{\s*\.bar__email \{\s*display: none", css)
     assert "overflow-wrap: anywhere" in _rule(css, ".notice")  # .hint, .error-text, .notice: a pasted link wraps
-    assert "outline: 2px solid var(--ink)" in _rule(css, ":focus-visible")  # the marketing site's ring
+    assert "outline: 2px solid var(--focus)" in _rule(css, ":focus-visible")  # the marketing site's orange ring
     # one toggle style: the option rows, the caption-language chips and the job page's format/language switch
     assert "border-radius: var(--radius-2)" in _rule(css, ".seg label,\n.langs__opt,\n.formats-switch__opt")
     assert not re.search(r"\}\s*\n\.(langs__opt|formats-switch__opt) \{", css), "no second chip style"
