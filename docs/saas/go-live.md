@@ -405,6 +405,21 @@ Before deploying:
 powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1     # repo root: export, then wrangler pages deploy
 ```
 
+**Wrong-project guard (December 2026 incident).** A studio deploy once left the app origin
+(`https://doomscroller-app.pages.dev`) serving the studio project's files: `/signup`, `/login` and `/app` redirected
+to themselves, `/` showed the studio home page, and `/healthz` returned a 404 moved-envelope pointing at itself.
+Redeploying `edge-app/pages` to `doomscroller-app` restored proxying. To make that failure loud, `deploy_site.ps1`
+refuses to run unless `edge-app/app-origin.json` names `doomscroller-app`, and after `wrangler pages deploy` it
+checks that the studio home page and the app origin's `/healthz` and `/signup` all answer **200**, throwing a
+non-zero exit if any does not. The two Pages projects are never interchangeable: deploy `edge/` only to
+`doomscroller-studio`, and `edge-app/pages/` only to `doomscroller-app`. If the smoke check fails, do not rerun the
+studio deploy: redeploy the app project from its own folder:
+
+```powershell
+cd edge-app\pages
+npx wrangler pages deploy public --project-name doomscroller-app --branch main
+```
+
 **Verify:**
 
 ```powershell
@@ -508,6 +523,15 @@ Microsoft's script, or of how it is delivered.
 lost its binding to it. Cookies are host-only, so the marketing site's scripts can neither read the app's cookies nor
 make credentialed same-origin calls to it.
 
+### Microsoft Clarity form masking: decided, no extra configuration (#134)
+
+Microsoft's masking guide says input fields and drop-down menus are masked in all masking modes, and that this cannot
+be customised. Clarity is only loaded by the marketing pages after the visitor accepts analytics (`consent.js`); the
+app origin never loads it. The secrets the app shows in inputs (new API key, webhook signing secret, MFA secret) are
+marked `data-track-mask` for the site's own replay tracker as well. **Decided (2026-12-27): no code change** — a
+masking switch would be a no-op, and revisiting only makes sense if Microsoft changes that behaviour or a sensitive
+value is rendered outside a form control. Source: Microsoft Learn, "Mask content" (Clarity).
+
 ### The app origin and the marketing pages: decided, sent to the site
 
 The laptop's app still renders its own `/`, `/pricing`, legal pages and `/waitlist/thanks`, and runs a waitlist of its
@@ -589,7 +613,9 @@ the Google client and the BMC webhook.
 
 - **Updating the app:** `git pull`, then `studio-autostart.ps1 restart`. The app serves its own CSS and JS, so there is
   no site deploy to keep in step.
-- **Updating the marketing site:** `scripts\deploy_site.ps1`.
+- **Updating the marketing site:** `scripts\deploy_site.ps1`. It asserts `edge-app\app-origin.json` names
+  `doomscroller-app` and smoke-checks studio `/` plus app `/healthz` and `/signup` (all 200); if it throws, redeploy
+  `edge-app\pages` to `doomscroller-app` and never the studio project.
 - **Updating the Worker:** `cd edge-app; npm test; npx wrangler deploy`.
 - **Updating the app's Pages project** (only when `edge-app/pages/` or the code it imports changes):
   `cd edge-app\pages; npx wrangler pages deploy public --project-name doomscroller-app --branch main`.

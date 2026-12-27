@@ -720,13 +720,22 @@ def referral_summary(db: Session, user: User) -> dict:
 def public_subscription(sub: Optional[Subscription]) -> Optional[dict]:
     if sub is None:
         return None
+    # When a past-due plan is dropped unless the payment clears (expire_ended_subscriptions): at period end
+    # for a cancelled plan, else PAST_DUE_GRACE after the period (or cancellation) that started the grace.
+    grace_end = None
+    if sub.status == "past_due":
+        if sub.cancel_at_period_end and sub.current_period_end is not None:
+            grace_end = sub.current_period_end
+        elif sub.current_period_end or sub.canceled_at:
+            grace_end = (sub.current_period_end or sub.canceled_at) + PAST_DUE_GRACE
     return {"id": sub.id, "plan": sub.plan_slug, "interval": sub.interval, "status": sub.status,
             "provider": sub.provider, "currency": sub.currency,
             "amount": catalog.format_amount(sub.amount_minor, sub.currency),
             "current_period_end": sub.current_period_end.isoformat() if sub.current_period_end else None,
             "cancel_at_period_end": sub.cancel_at_period_end, "monthly_credits": sub.monthly_credits,
             "manual_renewal": bool(sub.manual_renewal),
-            "label": catalog.plan_label("pass" if sub.manual_renewal else "subscription", sub.interval)}
+            "label": catalog.plan_label("pass" if sub.manual_renewal else "subscription", sub.interval),
+            "grace_ends_at": grace_end.isoformat() if grace_end else None}
 
 
 def public_payment(p: Payment) -> dict:

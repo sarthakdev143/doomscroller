@@ -25,7 +25,22 @@ def _wants_html(request: Request) -> bool:
     path = request.url.path
     if path.startswith(_MACHINE_PREFIXES):
         return False
-    return "text/html" in request.headers.get("accept", "text/html")
+    accept = request.headers.get("accept", "").strip()
+    if not accept:
+        return True  # a browser page load or a client with no preference
+    types = []
+    for part in accept.split(","):
+        bits = [b.strip().lower() for b in part.split(";")]
+        q = next((b.split("=", 1)[1] for b in bits[1:] if b.startswith("q=")), "1")
+        try:
+            if float(q) <= 0:
+                continue  # an explicitly rejected type (text/html;q=0) is not wanted
+        except ValueError:
+            pass
+        if bits[0]:
+            types.append(bits[0])
+    # `*/*` alone (curl, TestClient, a plain page fetch) is not a request for JSON: a page path gets the HTML 404 (#125).
+    return "text/html" in types or "application/xhtml+xml" in types or types == ["*/*"]
 
 
 def _page(request: Request, template: str, status_code: int):

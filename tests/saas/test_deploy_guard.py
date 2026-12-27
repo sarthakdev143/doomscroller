@@ -20,7 +20,7 @@ def test_deploy_site_refuses_the_app_project_and_smokes_both_origins():
         assert url in script, url
     smoke_at = script.index('"$env:SAAS_APP_URL/healthz"')
     assert deploy_at < smoke_at
-    assert "curl.exe" in script and '$code -ne "200"' in script
+    assert "function Assert-Status" in script and "curl.exe" in script
 
 
 def test_go_live_records_the_wrong_project_incident_and_checklist():

@@ -334,6 +334,53 @@ def test_reexport_removes_only_its_own_files_and_restores_globals(tmp_path):
         assert templates.env.globals.get(key) == before.get(key), key
 
 
+def test_reexport_removes_the_legacy_waitlist_thanks_page(tmp_path):
+    """#130: /waitlist/thanks was dropped, but an old export could leave waitlist/thanks/index.html behind."""
+    exporter = _exporter()
+    out = tmp_path / "public"
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    legacy = out / "waitlist" / "thanks" / "index.html"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_text("<html>old thanks page</html>", encoding="utf-8")
+    redirects = out / "_redirects"
+    redirects.write_text("/old /new 301\n", encoding="utf-8")  # someone else's file
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    assert not legacy.exists()
+    assert not legacy.parent.exists(), "the empty legacy folder is pruned"
+    assert (out / "_redirects").read_text(encoding="utf-8") == "/old /new 301\n"
+
+
+def test_legacy_cleanup_keeps_foreign_files_in_the_same_folder(tmp_path):
+    exporter = _exporter()
+    out = tmp_path / "public"
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    folder = out / "waitlist" / "thanks"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text("old thanks page", encoding="utf-8")
+    keep = folder / "mine.html"
+    keep.write_text("someone else's page", encoding="utf-8")
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    assert not (folder / "index.html").exists()
+    assert keep.is_file() and keep.read_text(encoding="utf-8") == "someone else's page"
+
+
+def test_legacy_cleanup_unlinks_a_symlink_without_deleting_its_target(tmp_path):
+    exporter = _exporter()
+    out = tmp_path / "public"
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    redirects = out / "_redirects"
+    redirects.write_text("/old /new 301\n", encoding="utf-8")
+    legacy = out / "waitlist" / "thanks" / "index.html"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        legacy.symlink_to(redirects)
+    except OSError:
+        pytest.skip("symlinks need a privilege this account does not have")
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    assert not legacy.is_symlink() and not legacy.exists()
+    assert redirects.read_text(encoding="utf-8") == "/old /new 301\n", "never the link's target"
+
+
 def test_cli_reads_the_environment(tmp_path, monkeypatch, capsys):
     exporter = _exporter()
     monkeypatch.setenv("SAAS_SUPPORT_EMAIL", "help@zebracut.test")

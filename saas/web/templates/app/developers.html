@@ -19,6 +19,15 @@
         <label class="label" for="key-name">Name it after where it will live</label>
         <input class="input" id="key-name" name="name" maxlength="80" placeholder="Laptop, Zapier, Claude Code" autocomplete="off">
       </div>
+      <div class="field">
+        <label class="label" for="key-expiry">Expires</label>
+        <select class="select" id="key-expiry" name="expires_in_days" data-track="dev-key-expiry">
+          <option value="">Never</option>
+          <option value="30">In 30 days</option>
+          <option value="90">In 90 days</option>
+          <option value="365">In 1 year</option>
+        </select>
+      </div>
       <fieldset class="field key-scopes">
         <legend class="label">What it may do</legend>
         <div class="cluster">
@@ -42,7 +51,7 @@
     <p class="notice notice--error" data-key-error hidden></p>
 
     <div class="secret" data-key-new hidden>
-      <p><strong>Copy this key now. It is shown once.</strong> Anyone with it can spend your minutes, so keep it out of code you share.</p>
+      <p><strong data-key-new-title>Copy this key now. It is shown once.</strong> Anyone with it can spend your minutes, so keep it out of code you share.</p>
       <div class="copy-field">
         <label class="visually-hidden" for="new-key">New API key</label>
         <input id="new-key" type="text" readonly data-key-value data-track-mask>
@@ -52,8 +61,8 @@
 
     <div class="table-wrap keys-table">
       <table class="table table--keys">
-        <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Scopes</th><th scope="col">Last used</th><th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
-        <tbody data-keys><tr><td colspan="5"><span class="skeleton skeleton--text"></span></td></tr></tbody>
+        <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Scopes</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col" class="actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody data-keys><tr><td colspan="6"><span class="skeleton skeleton--text"></span></td></tr></tbody>
       </table>
     </div>
     </div>
@@ -85,7 +94,7 @@
     <p class="notice notice--error" data-hook-error hidden></p>
 
     <div class="secret" data-hook-new hidden>
-      <p><strong>Copy this signing secret now. It is shown once.</strong> Check the <span class="mono">Webhook-Signature</span> header with it on every request.</p>
+      <p><strong data-hook-new-title>Copy this signing secret now. It is shown once.</strong> Check the <span class="mono">Webhook-Signature</span> header with it on every request.</p>
       <div class="copy-field">
         <label class="visually-hidden" for="new-hook-secret">Signing secret</label>
         <input id="new-hook-secret" type="text" readonly data-hook-secret data-track-mask>

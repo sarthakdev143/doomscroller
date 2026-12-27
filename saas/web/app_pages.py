@@ -309,7 +309,7 @@ def app_billing(request: Request, user: User = Depends(require_user), db: Sessio
     status = request.query_params.get("status") or ""
     currency, _tier = catalog.pricing_region(db, server_country(request))  # what this visitor is charged in
     return _app_page(request, db, user, "app/billing.html", "billing", policy=site_policy.for_currency(currency),
-                     pay_status=status if status in ("paid", "pending", "failed") else "",
+                     pay_status=status if status in ("paid", "pending", "failed", "unmatched") else "",
                      finished_multiplier=int(settings.finished_minute_multiplier))
 
 

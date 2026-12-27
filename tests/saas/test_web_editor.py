@@ -166,6 +166,46 @@ def test_clips_you_cannot_edit_are_not_found(editor_client, case):
     assert "secret clip" not in r.text and "data-editor" not in r.text
 
 
+def test_missing_clip_renders_html_404_for_a_plain_page_fetch(editor_client):
+    """#125: a missing/`*/*` Accept on a page path is a page fetch (branded HTML 404); explicit JSON stays JSON."""
+    missing = "/app/clips/clp_doesnotexist/edit"
+    for headers in ({}, {"Accept": "*/*"}, {"Accept": ""}):
+        r = editor_client.get(missing, headers=headers)
+        assert r.status_code == 404 and "text/html" in r.headers["content-type"], headers
+        assert "<title>" in r.text and '"detail"' not in r.text and "data-editor" not in r.text
+    js = editor_client.get(missing, headers={"Accept": "application/json"})
+    assert js.status_code == 404 and js.headers["content-type"].startswith("application/json")
+    assert '"detail"' in js.text
+    # an explicitly rejected HTML (q=0) with JSON asked for is still JSON
+    no_html = editor_client.get(missing, headers={"Accept": "text/html;q=0, application/json"})
+    assert no_html.status_code == 404 and no_html.headers["content-type"].startswith("application/json")
+    assert '"detail"' in no_html.text
+
+
+def test_editor_surfaces_retry_focus_and_a_source_gone_notice(editor_client):
+    """#128 transient failures offer Retry and move focus to the heading; #129 a missing source says so upfront."""
+    clip = _clip(editor_client.db, editor_client.user)
+    html = editor_client.get(f"/app/clips/{clip.id}/edit").text
+    assert re.search(r'<p[^>]*data-ed-unavailable-title[^>]*tabindex="-1"', html)
+    retry = re.search(r"<button[^>]*data-ed-retry[^>]*>", html)
+    assert retry and "hidden" in retry.group(0) and 'data-track="editor-retry"' in retry.group(0)
+    assert "data-ed-source-note hidden" in html
+    note = html[html.index("data-ed-source-note"):]
+    note = note[:note.index("</p>")]
+    assert "source excerpt is gone" in note and "previewed" in note and "rendered" in note
+
+    main = (EDITOR_JS / "main.js").read_text(encoding="utf-8")
+    assert "ui.retry.hidden = err.status === 404 || err.status === 409;" in main, "no retry for a missing clip or one with no length"
+    assert "ui.unavailableTitle.focus();" in main
+    assert re.search(r'ui\.retry\.addEventListener\("click", \(\) => busy\(ui\.retry, \(\) => load\(\)\)\);', main)
+    # a successful retry puts focus back in the editor instead of dropping it with the hidden Retry button
+    assert "const retrying = !ui.unavailable.hidden;" in main and "if (retrying) ui.play.focus();" in main
+    assert "ui.sourceNote.hidden = true;" in main
+    assert "ui.sourceNote.hidden = Boolean(edit.sourceUrl);" in main
+    # preview.url === null means no clean source: empty string, never a stale fallback URL
+    assert 'sourceUrl: preview.url === null ? "" : typeof preview.url === "string" ? preview.url : raw.preview_url || "",' in main
+
+
 # ---- what it renders --------------------------------------------------------------------------------
 
 def test_page_follows_the_app_page_rules(editor_client, monkeypatch):

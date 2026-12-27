@@ -7,6 +7,18 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# Fail the deploy loudly if the site origin stops answering with the right project (#121). A wrong-project
+# deploy once left the app origin serving the studio's files, redirecting every app path to itself.
+function Assert-Status([string]$Url, [int]$Want) {
+  $code = ""
+  for ($i = 0; $i -lt 5; $i++) {
+    $code = ((& curl.exe -s -o NUL -w "%{http_code}" --max-time 20 $Url) -join "").Trim()
+    if ($LASTEXITCODE -eq 0 -and $code -eq "$Want") { return }
+    Start-Sleep -Seconds 2
+  }
+  throw "deploy smoke failed: $Url answered $code, expected $Want"
+}
+
 $env:SAAS_ENV_FILE = ""
 $env:SAAS_BRAND_NAME = "doomscroller"
 $env:SAAS_PUBLIC_URL = "https://doomscroller-studio.pages.dev"
@@ -31,9 +43,7 @@ $env:SAAS_MAX_UPLOAD_GB = "5"
 # API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
 $appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
 $studioProject = "doomscroller-studio"  # this script deploys only the marketing site (edge/), never the app project
-if ($appProject -ne "doomscroller-app") {
-  throw "edge-app\app-origin.json names '$appProject'; expected doomscroller-app (docs/saas/go-live.md)"
-}
+if ($appProject -ne "doomscroller-app") { throw "edge-app\app-origin.json names '$appProject'; expected doomscroller-app (docs/saas/go-live.md)" }
 if ($appProject -eq $studioProject) {
   throw "Refusing to deploy: edge-app\app-origin.json names the studio project '$appProject' instead of the app"
 }
@@ -53,18 +63,10 @@ Set-Location "$root\edge"
 npx --no-install wrangler pages deploy public --project-name $studioProject --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { throw "deploy failed" }
 
-# Post-deploy smoke (#166): the studio home and the app's liveness + signup pages must all answer 200. A studio
+# Post-deploy smoke (#166/#121): the studio home and the app's liveness + signup pages must all answer 200. A studio
 # deploy aimed at the wrong project once replaced the app origin with the marketing site.
 Set-Location $root
-$smoke = @(
-  @{ Name = "studio home"; Url = "https://$studioProject.pages.dev/" },
-  @{ Name = "app health"; Url = "$env:SAAS_APP_URL/healthz" },
-  @{ Name = "app signup"; Url = "$env:SAAS_APP_URL/signup" }
-)
-foreach ($check in $smoke) {
-  $code = & curl.exe -s -o NUL --max-time 30 -w "%{http_code}" $check.Url
-  if ($code -ne "200") {
-    throw "post-deploy smoke failed: $($check.Name) $($check.Url) answered $code (expected 200)"
-  }
-  Write-Host "smoke ok: $($check.Name) $($check.Url) $code"
-}
+Assert-Status "https://$studioProject.pages.dev/" 200
+Assert-Status "$env:SAAS_APP_URL/healthz" 200
+Assert-Status "$env:SAAS_APP_URL/signup" 200
+Write-Host "deploy smoke ok: studio / and app /healthz, /signup answer 200"

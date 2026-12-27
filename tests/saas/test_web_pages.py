@@ -402,6 +402,21 @@ def test_browsers_get_html_error_pages(error_client):
     assert "RuntimeError" not in r.text and "Traceback" not in r.text  # never leak the exception
 
 
+def test_page_paths_without_an_html_preference_still_get_html_errors(error_client):
+    """#125: a plain page fetch (no Accept, or `*/*`) gets the HTML error page; only an explicit JSON Accept gets JSON."""
+    for headers in ({}, {"Accept": "*/*"}, {"Accept": ""}):
+        r = error_client.get("/no-such-page", headers=headers)
+        assert r.status_code == 404 and "text/html" in r.headers["content-type"], headers
+        assert "<title>" in r.text
+    for accept in ("application/json", "text/html;q=0, application/json", "application/json, */*"):
+        is_json = error_client.get("/no-such-page", headers={"Accept": accept})
+        assert is_json.status_code == 404 and is_json.headers["content-type"].startswith("application/json"), accept
+        assert '"detail"' in is_json.text
+    # machine paths keep JSON whatever the Accept header says
+    api = error_client.get("/api/no-such-thing", headers={"Accept": "*/*"})
+    assert api.status_code == 404 and api.headers["content-type"].startswith("application/json")
+
+
 def test_404_canonical_points_at_the_site_root_not_the_missing_path(error_client):
     from saas.config import settings
 
