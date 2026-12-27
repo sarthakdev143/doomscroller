@@ -824,3 +824,281 @@ def test_ledger_endpoint_rejects_bogus_and_foreign_cursor(client, core, saas_db)
     r = client.get(f"/api/billing/ledger?before={foreign}", headers=h)
     assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
     assert len(client.get("/api/billing/ledger", headers=h).json()["entries"]) == 1
+
+
+# ---- issue fixes: #97, #98, #99, #102, #103 ---------------------------------------------------------
+
+def test_amount_ok_requires_an_exact_integer_amount(core, saas_db):
+    from saas.billing import service
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, "exact@example.com")
+    pay = Payment(user_id=u.id, provider="stripe", kind="pack", item_slug="pack-60", interval="once",
+                  currency="USD", amount_minor=900, credits=60, status="pending")
+    one = Payment(user_id=u.id, provider="stripe", kind="pack", item_slug="pack-60", interval="once",
+                  currency="USD", amount_minor=1, credits=60, status="pending")
+    saas_db.add_all([pay, one])
+    saas_db.commit()
+    assert service._amount_ok(saas_db, pay, 900, "USD", provider_ref="r") is True
+    assert service._amount_ok(saas_db, pay, 900.0, "USD", provider_ref="r") is True
+    assert service._amount_ok(saas_db, pay, "900", "USD", provider_ref="r") is True
+    assert service._amount_ok(saas_db, pay, 900.99, "USD", provider_ref="r") is False
+    assert service._amount_ok(saas_db, pay, "900.5", "USD", provider_ref="r") is False
+    assert service._amount_ok(saas_db, pay, "abc", "USD", provider_ref="r") is False
+    assert service._amount_ok(saas_db, pay, None, "USD", provider_ref="r") is False
+    assert service._amount_ok(saas_db, one, True, "USD", provider_ref="r") is False
+
+
+def test_non_ascii_signature_headers_are_rejected_not_500(client, core, saas_db, stripe, razorpay):
+    from saas.billing import providers
+    from saas.models.security import SecurityEvent
+
+    now = int(time.time())
+    assert providers.verify_stripe_signature(b"{}", f"t={now},v1=éé", "secret", tolerance=300) is False
+    assert providers.verify_razorpay_signature(b"{}", "éé", "secret") is False
+    assert providers.verify_bmc_signature(b"{}", "éé", "secret") is False
+    assert providers.verify_standard_webhook(b"{}", "id1", str(now), "v1,éé", "whsec_" + "a" * 43 + "=",
+                                             tolerance=300) is False
+    r = client.post("/webhooks/stripe", content=b"{}",
+                    headers={b"stripe-signature": b"t=" + str(now).encode() + b",v1=\xe9\xe9"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_signature"
+    r = client.post("/webhooks/razorpay", content=b"{}", headers={b"x-razorpay-signature": b"\xe9\xe9"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_signature"
+    kinds = {(e.detail or {}).get("provider"): e.kind for e in saas_db.query(SecurityEvent).all()}
+    assert kinds.get("stripe") == "webhook_rejected" and kinds.get("razorpay") == "webhook_rejected"
+
+
+def test_rzp_late_charge_and_halt_after_cancel_do_not_resurrect(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import Price, Subscription
+    from saas.models.core import User
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_X"}
+    saas_db.commit()
+    u = make_user(saas_db, "rzplate@example.com")
+    pay = _buy_in(client, "rzplate@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    t0, month = time.time(), 30 * 86400
+    assert rzp_post(client, _sub_event("subscription.charged", ext, pay_id="pay_l1", start=t0, end=t0 + month),
+                    event_id="evt_l1").json()["status"] == "processed"
+    assert rzp_post(client, _sub_event("subscription.cancelled", ext), event_id="evt_l2").json()["status"] == \
+        "processed"
+    late = rzp_post(client, _sub_event("subscription.charged", ext, pay_id="pay_l2", start=t0 + month,
+                                       end=t0 + 2 * month), event_id="evt_l3")
+    assert late.json()["status"] == "rejected"
+    halted = rzp_post(client, _sub_event("subscription.halted", ext), event_id="evt_l4")
+    assert halted.json()["status"] == "ignored"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free" and ledger.balance(saas_db, u.id) == 150
+    # the canceled row no longer blocks buying a plan again (halted used to leave it past_due)
+    h = login(client, "rzplate@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                    headers={**h, "CF-IPCountry": "IN"})
+    assert r.status_code == 200, r.text
+
+
+def test_stripe_updated_and_invoice_after_deleted_do_not_resurrect(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "stripeended@example.com")
+    h = login(client, "stripeended@example.com")
+    pay = saas_db.get(Payment, _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, _session_event(pay, mode="subscription", sub="sub_ext_1")).json()["status"] == \
+        "processed"
+    t0, month = time.time(), 30 * 86400
+    assert stripe_post(client, _invoice("evt_s1", "in_s1", "sub_ext_1", reason="subscription_create", amount=1500,
+                                        start=t0, end=t0 + month)).json()["status"] == "processed"
+    deleted = {"id": "evt_del", "type": "customer.subscription.deleted", "data": {"object": {"id": "sub_ext_1"}}}
+    assert stripe_post(client, deleted).json()["status"] == "processed"
+    updated = {"id": "evt_upd", "type": "customer.subscription.updated",
+               "data": {"object": {"id": "sub_ext_1", "status": "active", "cancel_at_period_end": False}}}
+    assert stripe_post(client, updated).json()["status"] == "ignored"
+    late = stripe_post(client, _invoice("evt_s2", "in_s2", "sub_ext_1", reason="subscription_cycle", amount=1500,
+                                        start=t0 + month, end=t0 + 2 * month))
+    assert late.json()["status"] == "rejected"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "canceled" and sub.canceled_at is not None
+    assert saas_db.get(User, u.id).plan_slug == "free" and ledger.balance(saas_db, u.id) == 150
+
+
+def test_past_due_period_ends_after_grace_and_frees_the_plan(client, core, saas_db, stripe):
+    from saas.billing import catalog, service
+    from saas.common import utcnow
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "lapsed@example.com")
+    h = login(client, "lapsed@example.com")
+    now = utcnow()
+    sub = Subscription(user_id=u.id, plan_slug="starter", interval="month", status="past_due", provider="stripe",
+                       provider_subscription_id="sub_lapsed", currency="USD", amount_minor=1500, monthly_credits=150,
+                       current_period_start=now - timedelta(days=40), current_period_end=now - timedelta(days=10))
+    u.plan_slug = "starter"
+    saas_db.add(sub)
+    saas_db.commit()
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                    headers=h)
+    assert r.status_code == 409  # past_due still blocks re-subscribing
+    assert service.expire_ended_subscriptions(saas_db, now) == 0  # inside the grace window
+    saas_db.commit()
+    assert catalog.features_for(saas_db, u)["watermark"] is False
+    assert service.expire_ended_subscriptions(saas_db, now + timedelta(days=5)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    sub, u = saas_db.get(Subscription, sub.id), saas_db.get(User, u.id)
+    assert sub.status == "canceled" and u.plan_slug == "free"
+    assert catalog.features_for(saas_db, u)["watermark"] is True
+    h = login(client, "lapsed@example.com")
+    assert _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"]
+
+
+def test_active_period_without_renewal_ends_after_grace(core, saas_db):
+    from saas.billing import catalog, service
+    from saas.common import utcnow
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "staleactive@example.com")
+    now = utcnow()
+    sub = Subscription(user_id=u.id, plan_slug="starter", interval="month", status="active", provider="stripe",
+                       provider_subscription_id="sub_stale", currency="USD", amount_minor=1500, monthly_credits=150,
+                       current_period_start=now - timedelta(days=45), current_period_end=now - timedelta(days=20))
+    u.plan_slug = "starter"
+    saas_db.add(sub)
+    saas_db.commit()
+    assert service.expire_ended_subscriptions(saas_db, now) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    u = saas_db.get(User, u.id)
+    assert u.plan_slug == "free" and catalog.features_for(saas_db, u)["watermark"] is True
+
+
+def test_expired_percent_promo_rejected_at_fulfilment(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.common import utcnow
+    from saas.models.billing import Payment, PromoCode, PromoRedemption
+
+    promo = _promo(saas_db, "EXP50", kind="percent_off", percent_off=50, applies_to="pack", max_redemptions=10,
+                   expires_at=utcnow() + timedelta(hours=1))
+    u = make_user(saas_db, "expired@example.com")
+    h = login(client, "expired@example.com")
+    pay = saas_db.get(Payment, _buy(client, h, promo="EXP50")["payment_id"])
+    assert pay.amount_minor == 450
+    saas_db.get(PromoCode, promo.id).expires_at = utcnow() - timedelta(hours=1)
+    saas_db.commit()
+    r = stripe_post(client, _session_event(pay, amount=450, evt="evt_exp"))
+    assert r.json()["status"] == "rejected"
+    assert ledger.balance(saas_db, u.id) == 0
+    saas_db.expire_all()
+    assert saas_db.get(Payment, pay.id).status == "pending"
+    assert saas_db.query(PromoRedemption).one().status == "pending"  # not flipped to applied
+
+
+def test_second_held_first_purchase_promo_rejected_at_fulfilment(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PromoCode, PromoRedemption
+    from saas.models.core import User
+
+    _promo(saas_db, "FIRSTA", kind="percent_off", percent_off=50, applies_to="pack", first_purchase_only=True,
+           max_redemptions=10)
+    _promo(saas_db, "FIRSTB", kind="percent_off", percent_off=50, applies_to="pack", first_purchase_only=True,
+           max_redemptions=10)
+    u = make_user(saas_db, "stacked@example.com")
+    h = login(client, "stacked@example.com")
+    first = saas_db.get(Payment, _buy(client, h, promo="FIRSTA")["payment_id"])
+    second = saas_db.get(Payment, _buy(client, h, promo="FIRSTB")["payment_id"])
+    assert first.amount_minor == second.amount_minor == 450
+    assert stripe_post(client, _session_event(first, amount=450, evt="evt_a")).json()["status"] == "processed"
+    assert stripe_post(client, _session_event(second, amount=450, evt="evt_b")).json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 60
+    assert saas_db.get(User, u.id).first_paid_at is not None
+    assert saas_db.get(Payment, second.id).status == "pending"
+    promo_b = saas_db.query(PromoCode).filter_by(code="FIRSTB").one()
+    assert saas_db.query(PromoRedemption).filter_by(promo_id=promo_b.id).one().status == "pending"
+
+
+def test_first_purchase_credit_promo_consumes_first_purchase_status(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+
+    _promo(saas_db, "CREDITSONCE", kind="credits", credits=25, applies_to="any", first_purchase_only=True,
+           max_redemptions=10)
+    _promo(saas_db, "CREDITSTWO", kind="credits", credits=25, applies_to="any", first_purchase_only=True,
+           max_redemptions=10)
+    _promo(saas_db, "FIRSTHALF", kind="percent_off", percent_off=50, applies_to="pack", first_purchase_only=True,
+           max_redemptions=10)
+    u = make_user(saas_db, "creditfirst@example.com")
+    h = login(client, "creditfirst@example.com")
+    held = saas_db.get(Payment, _buy(client, h, promo="FIRSTHALF")["payment_id"])  # held before any redemption
+    r = client.post("/api/billing/promo", json={"code": "CREDITSONCE"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert stripe_post(client, _session_event(held, amount=450, evt="evt_cf")).json()["status"] == "rejected"
+    assert ledger.balance(saas_db, u.id) == 25
+    assert client.post("/api/billing/promo", json={"code": "CREDITSTWO"}, headers=h).status_code == 400
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-60", "promo": "FIRSTHALF"}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "promo_not_applicable"
+    saas_db.expire_all()
+    assert saas_db.get(Payment, held.id).status == "pending"
+
+
+def test_refund_of_promo_rejected_pending_payment_reverses_nothing(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.common import utcnow
+    from saas.models.billing import Payment, PromoCode
+    from saas.models.core import User
+
+    promo = _promo(saas_db, "EXPRF", kind="percent_off", percent_off=50, applies_to="pack", max_redemptions=10,
+                   expires_at=utcnow() + timedelta(hours=1))
+    u = make_user(saas_db, "expromoref@example.com", credits=100)
+    h = login(client, "expromoref@example.com")
+    pay = saas_db.get(Payment, _buy(client, h, promo="EXPRF")["payment_id"])
+    saas_db.get(PromoCode, promo.id).expires_at = utcnow() - timedelta(hours=1)
+    saas_db.commit()
+    assert stripe_post(client, _session_event(pay, amount=450, evt="evt_xr1")).json()["status"] == "rejected"
+    refund = {"id": "evt_xr2", "type": "charge.refunded",
+              "data": {"object": {"id": "ch_xr", "amount_refunded": 450, "metadata": {"payment_id": pay.id}}}}
+    assert stripe_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 100  # never granted the pack, so nothing to claw
+    user = saas_db.get(User, u.id)
+    assert user.billing_hold is False and "refund" not in (user.flags or {})
+    pay = saas_db.get(Payment, pay.id)
+    assert pay.status == "refunded" and (pay.credits_reversed or 0) == 0
+
+
+def test_rzp_halted_before_first_charge_ages_out_and_unblocks_checkout(client, core, saas_db, razorpay):
+    from saas.billing import service
+    from saas.common import utcnow
+    from saas.models.billing import Price, Subscription
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_X"}
+    saas_db.commit()
+    make_user(saas_db, "rzpnever@example.com")
+    pay = _buy_in(client, "rzpnever@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    assert rzp_post(client, _sub_event("subscription.halted", ext), event_id="evt_h1").json()["status"] == \
+        "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "past_due" and sub.current_period_end is None and sub.canceled_at is not None
+    now = utcnow()
+    assert service.expire_ended_subscriptions(saas_db, now + timedelta(days=2)) == 0
+    assert service.expire_ended_subscriptions(saas_db, now + timedelta(days=15)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    h = login(client, "rzpnever@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                    headers={**h, "CF-IPCountry": "IN"})
+    assert r.status_code == 200, r.text

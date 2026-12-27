@@ -366,3 +366,87 @@ def test_bmc_charges_one_price_everywhere(client, core, saas_db, bmc, monkeypatc
             "supporter_email": "five@example.com"}
     assert send(client, "donation.created", data).json()["status"] == "deferred"
     assert ledger.balance(saas_db, u.id) == 0
+
+
+# ---- issue fixes: #97, #100, #103 --------------------------------------------------------------------
+
+def test_partial_bmc_refund_reverses_proportionally(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, "bmc-partial@example.com")
+    send(client, "extra_purchase.created", extra(818, "bmc-partial@example.com"))  # 300 credits for $35
+    assert ledger.balance(saas_db, u.id) == 300
+    r = send(client, "extra_purchase.refunded", {"id": 818, "amount": 5.0, "currency": "USD"})
+    assert r.json()["status"] == "processed"
+    saas_db.expire_all()
+    pay = saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:818").one()
+    assert pay.credits_reversed == 43  # half-up of 300 * 500 / 3500
+    assert ledger.balance(saas_db, u.id) == 257
+    assert pay.status == "partially_refunded"
+
+
+def test_bmc_repeated_partial_refunds_with_a_new_amount_are_processed(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, "bmc-repeat@example.com")
+    send(client, "extra_purchase.created", extra(820, "bmc-repeat@example.com"))
+    assert send(client, "extra_purchase.refunded", {"id": 820, "amount": 5.0, "currency": "USD"}).json()["status"] \
+        == "processed"
+    assert send(client, "extra_purchase.refunded", {"id": 820, "amount": 10.0, "currency": "USD"}).json()["status"] \
+        == "processed"
+    saas_db.expire_all()
+    pay = saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:820").one()
+    assert pay.credits_reversed == 86 and pay.status == "partially_refunded"
+    assert ledger.balance(saas_db, u.id) == 214
+    assert send(client, "extra_purchase.refunded", {"id": 820, "amount": 35.0, "currency": "USD"}).json()["status"] \
+        == "processed"
+    saas_db.expire_all()
+    pay = saas_db.get(Payment, pay.id)
+    assert pay.credits_reversed == 300 and pay.status == "refunded" and ledger.balance(saas_db, u.id) == 0
+
+
+@pytest.mark.parametrize("amount", ["missing", None, "abc", -5.0])
+def test_bmc_refund_without_a_readable_amount_falls_back_to_full_and_logs(client, core, saas_db, bmc, amount):
+    from saas.billing import ledger
+    from saas.models.security import SecurityEvent
+
+    u = make_user(saas_db, "bmc-norefund@example.com")
+    send(client, "extra_purchase.created", extra(819, "bmc-norefund@example.com"))
+    data = {"id": 819}
+    if amount != "missing":
+        data["amount"] = amount
+    assert send(client, "extra_purchase.refunded", data).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    ev = saas_db.query(SecurityEvent).filter_by(kind="refund_amount_unreadable").one()
+    assert ev.detail["provider"] == "bmc" and ev.detail["payment"]
+
+
+def test_bmc_terminal_membership_ignores_late_pause_and_period(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "bmcended@example.com")
+    t0, month = time.time() - 3600, 30 * 86400
+    assert send(client, "membership.started", membership(310, "bmcended@example.com", start=t0)).json()["status"] \
+        == "processed"
+    cancelled = membership(310, "bmcended@example.com", start=t0, status="canceled", cancel_at_end="false")
+    assert send(client, "membership.cancelled", cancelled).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    assert sub.status == "canceled" and saas_db.get(User, u.id).plan_slug == "free"
+    paused = membership(310, "bmcended@example.com", start=t0, status="paused")
+    assert send(client, "membership.paused", paused).json()["status"] == "ignored"
+    later = membership(310, "bmcended@example.com", start=t0 + month)
+    assert send(client, "membership.updated", later).json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free" and ledger.balance(saas_db, u.id) == 150
+
+
+def test_non_ascii_signature_header_is_rejected_not_500(client, core, bmc):
+    r = client.post("/webhooks/bmc", content=b"{}", headers={b"x-signature-sha256": b"\xe9\xe9"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_signature"

@@ -98,7 +98,8 @@ def verify_stripe_signature(payload: bytes, header: Optional[str], secret: str, 
     if tolerance > 0 and abs(now - ts) > tolerance:
         return False
     expected = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("ascii") + payload, hashlib.sha256).hexdigest()
-    return any(hmac.compare_digest(expected, s) for s in sigs)
+    # #103: compare bytes — compare_digest(str, str) raises TypeError on non-ASCII headers.
+    return any(hmac.compare_digest(expected.encode("utf-8"), s.encode("utf-8")) for s in sigs)
 
 
 class StripeProvider:
@@ -174,7 +175,7 @@ def verify_razorpay_signature(payload: bytes, header: Optional[str], secret: str
     if not header or not secret:
         return False
     expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, header.strip())
+    return hmac.compare_digest(expected.encode("utf-8"), header.strip().encode("utf-8"))
 
 
 class RazorpayProvider:
@@ -257,7 +258,7 @@ def verify_bmc_signature(payload: bytes, header: Optional[str], secret: str) -> 
     if not header or not secret:
         return False
     expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, header.strip().lower())
+    return hmac.compare_digest(expected.encode("utf-8"), header.strip().lower().encode("utf-8"))
 
 
 class BmcProvider:
@@ -300,7 +301,7 @@ def verify_standard_webhook(payload: bytes, msg_id: Optional[str], timestamp: Op
     if tolerance > 0 and abs(now - ts) > tolerance:
         return False
     expected = base64.b64encode(hmac.new(key, f"{msg_id}.{ts}.".encode() + payload, hashlib.sha256).digest()).decode()
-    return any(ver == "v1" and hmac.compare_digest(expected, sig)
+    return any(ver == "v1" and hmac.compare_digest(expected.encode("utf-8"), sig.encode("utf-8"))
                for ver, _, sig in (part.partition(",") for part in header.split()))
 
 
