@@ -23,7 +23,7 @@ from ..auth import compat
 from ..auth.errors import ApiError
 from ..common import client_country, utcnow
 from ..config import settings
-from ..models.billing import CreditEntry, Payment, PendingClaim, PromoCode, PromoRedemption, Referral, Subscription
+from ..models.billing import Payment, PendingClaim, PromoCode, PromoRedemption, Referral, Subscription
 from ..models.core import User
 from .catalog import on_sale
 from . import catalog, ledger, providers
@@ -468,6 +468,8 @@ def _grant_subscription_month(db: Session, sub: Subscription, at: datetime, *, p
     credits = sub.monthly_credits or (plan.monthly_credits if plan else 0)
     rollover = plan.rollover_months if plan else 1
     stamp = int(at.timestamp())
+    # #273: a pass grant is keyed by its payment so refunding a slice and rebuying the same date range still grants.
+    key = f"subgrant:{sub.id}:{payment_id}" if (sub.manual_renewal and payment_id) else f"subgrant:{sub.id}:{stamp}"
     # #226: each prepaid 30-day pass delivers its full monthly credits; stacked passes are not
     # auto-renewing rollover, so the rollover cap must not trim already-paid pass credits.
     if not sub.manual_renewal:
@@ -476,7 +478,7 @@ def _grant_subscription_month(db: Session, sub: Subscription, at: datetime, *, p
     entry = None
     if credits > 0:
         entry = ledger.grant(db, sub.user_id, credits, kind="subscription_grant",
-                             idempotency_key=f"subgrant:{sub.id}:{stamp}", payment_id=payment_id, bucket="sub",
+                             idempotency_key=key, payment_id=payment_id, bucket="sub",
                              note=f"{plan.name if plan else sub.plan_slug} monthly credits")
     sub.grants += 1 if entry is not None else 0
     return entry is not None
@@ -561,17 +563,22 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     else:
         existing = existing_payment_for_ref(db, sub.provider, provider_ref)
         if existing is not None:
-            return "duplicate"
-        # #249: a non-first event (update/cycle) must never consume the open initial row; it records
-        # its own mapped-plan row and leaves the initial checkout alone.
-        slug, iv, cur, list_minor = record_item or (sub.plan_slug, sub.interval, sub.currency, sub.amount_minor)
-        payment = Payment(user_id=sub.user_id, provider=sub.provider, kind="plan", item_slug=slug,
-                          interval=iv, currency=cur,
-                          amount_minor=list_minor if collect_minor is None else collect_minor,
-                          list_amount_minor=list_minor, status="pending", provider_order_id=provider_ref,
-                          subscription_id=sub.id, tier=initial.tier if initial else "default")
-        db.add(payment)
-        db.flush()
+            if existing.status not in OPEN_STATUSES or existing.subscription_id != sub.id:
+                return "duplicate"
+            # #274: an earlier mismatched event left this ref's row pending; the authoritative
+            # settlement validates against and settles that row instead of being swallowed.
+            payment = existing
+        else:
+            # #249: a non-first event (update/cycle) must never consume the open initial row; it records
+            # its own mapped-plan row and leaves the initial checkout alone.
+            slug, iv, cur, list_minor = record_item or (sub.plan_slug, sub.interval, sub.currency, sub.amount_minor)
+            payment = Payment(user_id=sub.user_id, provider=sub.provider, kind="plan", item_slug=slug,
+                              interval=iv, currency=cur,
+                              amount_minor=list_minor if collect_minor is None else collect_minor,
+                              list_amount_minor=list_minor, status="pending", provider_order_id=provider_ref,
+                              subscription_id=sub.id, tier=initial.tier if initial else "default")
+            db.add(payment)
+            db.flush()
     if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_ref, allow_zero=True):
         return "rejected"
     if not _mark_paid(db, payment, provider_payment_id or provider_ref):
@@ -708,19 +715,11 @@ def cancel_subscription(db: Session, user: User) -> Subscription:
 
 # ---- refunds & chargebacks ------------------------------------------------------------------------
 
-def _drop_pass_period(db: Session, sub: Subscription, payment: Payment) -> None:
-    """#210: shorten a stacked pass subscription by the refunded pass's 30-day slice."""
+def _drop_pass_period(db: Session, sub: Subscription) -> None:
+    """#210/#273: shorten a stacked pass subscription by the refunded pass's 30-day slice."""
     now = utcnow()
-    days = timedelta(days=catalog.PASS_DAYS)
-    entry = (db.query(CreditEntry)
-             .filter(CreditEntry.payment_id == payment.id, CreditEntry.kind == "subscription_grant")
-             .order_by(CreditEntry.created_at).first())
-    earliest = bool(entry is not None and sub.current_period_start is not None
-                    and entry.idempotency_key == f"subgrant:{sub.id}:{int(sub.current_period_start.timestamp())}")
-    if earliest:
-        sub.current_period_start = sub.current_period_start + days
-    elif sub.current_period_end is not None:
-        new_end = sub.current_period_end - days
+    if sub.current_period_end is not None:
+        new_end = sub.current_period_end - timedelta(days=catalog.PASS_DAYS)
         if new_end <= now:
             end_subscription(db, sub, status="canceled")
             return
@@ -790,7 +789,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
                 end_subscription(db, sub, status="canceled")
             elif not (payment.meta or {}).get("pass_dropped"):
                 # #227: one pass payment owns one slice; a repeated full-refund event must not drop another.
-                _drop_pass_period(db, sub, payment)
+                _drop_pass_period(db, sub)
                 payment.meta = {**(payment.meta or {}), "pass_dropped": True}
     # A-M3 + reviewer MEDIUM: proportional referral clawback on ANY reversal (a 99% refund must
     # not keep 100% of the reward). Cumulative target mirrors credits_reversed; each step's
