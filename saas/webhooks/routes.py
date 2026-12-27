@@ -27,12 +27,16 @@ v1_router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 
 class EndpointIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     url: str = Field(max_length=2000)
     description: Optional[str] = Field(default=None, max_length=200)
     events: Optional[list[str]] = Field(default=None, max_length=20)
 
 
 class EndpointPatch(BaseModel):
+    model_config = {"extra": "forbid"}
+
     url: Optional[str] = Field(default=None, max_length=2000)
     description: Optional[str] = Field(default=None, max_length=200)
     events: Optional[list[str]] = Field(default=None, max_length=20)
@@ -40,10 +44,14 @@ class EndpointPatch(BaseModel):
 
 
 class RotateIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     expire_previous_after_hours: float = Field(default=24, ge=0, le=service.MAX_ROTATION_OVERLAP_HOURS)
 
 
 class TestIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     type: str = Field(default="job.completed", max_length=32)
 
 

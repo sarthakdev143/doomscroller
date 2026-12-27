@@ -21,6 +21,7 @@ import anyio
 from fastapi import FastAPI, HTTPException
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
@@ -39,6 +40,10 @@ from ..jobs import service, storage
 from ..models.core import ApiKey, User
 
 log = logging.getLogger("saas.mcp")
+
+# Unknown tool arguments must fail rather than be silently dropped; the SDK builds every tool's argument model
+# on ArgModelBase.
+ArgModelBase.model_config["extra"] = "forbid"
 
 SCOPE_KEY = "saas.api_key_id"
 MAX_BODY = 1024 * 1024
@@ -251,7 +256,8 @@ def build_server() -> MCPServer:
         "sets aside each further Short's cost before making it; if the balance runs out the job stops there and keeps "
         "the Shorts made, and its notes say so. It is charged for the Shorts it delivers, and nothing if it fails or "
         "is canceled. Returns the job (status 'queued'); poll get_job. Ask the user to confirm the cost range from "
-        "estimate_video first."),
+        "estimate_video first. Pass idempotency_key to make retries return the original job instead of starting a "
+        "second one."),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     async def create_clips(
         ctx: Context,
@@ -286,15 +292,21 @@ def build_server() -> MCPServer:
                         "hook, title, description and hashtags translated, in every frame. Free, like extra frames. A "
                         "language the AI cannot translate for a clip is left out with a job note.",
             max_length=service.MAX_CAPTION_LANGUAGES)] = [],
+        idempotency_key: Annotated[Optional[str], Field(
+            description="Opaque key for safe retries: repeating a call with the same key and request returns the "
+                        "original job without charging again; the same key with a different request fails with "
+                        "idempotency_conflict.", max_length=200)] = None,
     ) -> str:
         options = {"clips": clips, "language": language, "layout": layout, "captions": captions,
                    "caption_style": caption_style, "broll": broll,
                    "memes": memes, "sfx": sfx, "music": music, "max_clip_seconds": max_clip_seconds,
                    "prompt": prompt, "aspect": list(aspect), "caption_languages": list(caption_languages)}
+        idem = (idempotency_key or "").strip() or None
 
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
-            job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id)
+            job = service.create_job(db, user, source_url=url, options=options, via="mcp", api_key_id=key.id,
+                                     idempotency_key=idem)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
@@ -327,7 +339,8 @@ def build_server() -> MCPServer:
         "credits and charges them when the video is made; nothing if it fails (error no_highlights when the videos "
         "hold too few strong moments) or is canceled. Returns the job; poll get_job. Its one clip carries chapters "
         "(start_s, title, source). It has no captions, so no caption_languages (that is a create_clips option). Ask "
-        "the user to confirm the price from estimate_highlights first."),
+        "the user to confirm the price from estimate_highlights first. Pass idempotency_key to make retries return "
+        "the original job instead of starting a second one."),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
     async def create_highlights(
         ctx: Context,
@@ -337,12 +350,18 @@ def build_server() -> MCPServer:
         language: Annotated[service.LanguageCode, Field(description="Spoken language as an ISO 639-1 code; "
                                                                     "auto-detect by default.")] = "auto",
         sfx: Annotated[bool, Field(description="A whoosh on each chapter's transition.")] = True,
+        idempotency_key: Annotated[Optional[str], Field(
+            description="Opaque key for safe retries: repeating a call with the same key and request returns the "
+                        "original job without charging again; the same key with a different request fails with "
+                        "idempotency_conflict.", max_length=200)] = None,
     ) -> str:
         options = {"output": "highlights", "minutes": minutes, "language": language, "sfx": sfx}
+        idem = (idempotency_key or "").strip() or None
 
         def fn(db, user, key):
             _user_limit(user, "job_create", 30, 3600)
-            job = service.create_job(db, user, source_urls=list(urls), options=options, via="mcp", api_key_id=key.id)
+            job = service.create_job(db, user, source_urls=list(urls), options=options, via="mcp", api_key_id=key.id,
+                                     idempotency_key=idem)
             return _job_summary(db, job, clips=False)
         return await _call(ctx, ("jobs:write",), fn)
 
@@ -352,7 +371,8 @@ def build_server() -> MCPServer:
             "with no source video. The AI writes the script and fact-checks every claim; nothing renders and nothing is "
             "charged until the script is confirmed. Returns the job (status queued, then writing, then review); poll "
             "get_job until status is review, then get_motion_script. "
-            f"{service.motion_terms()['rule']}"),
+            f"{service.motion_terms()['rule']} Pass idempotency_key to make retries return the original job instead "
+            "of starting a second one."),
             annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True))
         async def create_motion_video(
             ctx: Context,
@@ -371,13 +391,19 @@ def build_server() -> MCPServer:
             voice: Annotated[Optional[str], Field(description="A voice of the language: " + "; ".join(
                 f"{lang}: {', '.join(v)}" for lang, v in service.motion_voices.LANGUAGES.items())
                 + ". Its first when omitted.", max_length=40)] = None,
+            idempotency_key: Annotated[Optional[str], Field(
+                description="Opaque key for safe retries: repeating a call with the same key and request returns the "
+                            "original job without charging again; the same key with a different request fails with "
+                            "idempotency_conflict.", max_length=200)] = None,
         ) -> str:
             options = {"output": "motion", "prompt": prompt, "template": template, "language": language, "tone": tone,
                        "seconds": seconds, "voice": voice}
+            idem = (idempotency_key or "").strip() or None
 
             def fn(db, user, key):
                 _user_limit(user, "job_create", 30, 3600)
-                job = service.create_job(db, user, options=options, via="mcp", api_key_id=key.id)
+                job = service.create_job(db, user, options=options, via="mcp", api_key_id=key.id,
+                                         idempotency_key=idem)
                 return _job_summary(db, job, clips=False)
             return await _call(ctx, ("jobs:write",), fn)
 

@@ -218,6 +218,8 @@ def free_disk_bytes() -> Optional[int]:
 # ---- create -----------------------------------------------------------------------------------------
 
 class SessionIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     name: str = Field(min_length=1, max_length=400)
     size: int = Field(ge=1)
     part_size: Optional[int] = Field(default=None, ge=1)
@@ -494,6 +496,8 @@ async def _keep_part(db: Session, s: UploadSession, n: int, size: int, digest: s
 # ---- complete / abort ---------------------------------------------------------------------------------
 
 class CompleteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     parts_sha256: Optional[list[str]] = Field(default=None, max_length=MAX_PARTS)
 
 

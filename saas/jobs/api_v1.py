@@ -24,6 +24,8 @@ router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 
 
 class EstimateIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     url: Optional[str] = Field(default=None, max_length=2000)
     clips: service.ClipCount = 3  # a number of Shorts, or "auto": as many as the video holds
     max_clip_seconds: int = Field(default=60, ge=15, le=90)
@@ -50,19 +52,27 @@ class EstimateIn(BaseModel):
 
 class ScriptIn(BaseModel):
     """A motion job's script as the customer edited it: every beat once (by id), and the on-screen heading."""
+    model_config = {"extra": "forbid"}
+
     beats: list[dict] = Field(min_length=1, max_length=40)
     heading: Optional[dict[str, str]] = None
 
 
 class RewriteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     beat: str = Field(min_length=1, max_length=20)
 
 
 class ConfirmIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     accept_flags: bool = False  # the customer saw the facts the check flagged and renders them as they stand
 
 
 class JobIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     source_url: Optional[str] = Field(default=None, max_length=2000)
     upload_id: Optional[str] = Field(default=None, max_length=40)  # POST /api/v1/uploads or .../sessions/{id}/complete
     # Several links make one highlights video (options.output "highlights").
@@ -71,6 +81,8 @@ class JobIn(BaseModel):
 
 
 class ClipPatch(BaseModel):
+    model_config = {"extra": "forbid"}
+
     title: Optional[str] = Field(default=None, max_length=200)
     description: Optional[str] = Field(default=None, max_length=5000)
     hashtags: Optional[list[str]] = Field(default=None, max_length=30)
@@ -202,7 +214,7 @@ def patch_clip(clip_id: str, body: ClipPatch, p: ApiPrincipal = Depends(require_
                db: Session = Depends(get_db)):
     clip = service.update_clip(db, p.user_id, clip_id, title=body.title, description=body.description,
                                hashtags=body.hashtags)
-    return service.clip_view(clip, signed=True)
+    return service.clip_view(clip, signed=p.has("clips:read"))
 
 
 @router.delete("/clips/{clip_id}")
