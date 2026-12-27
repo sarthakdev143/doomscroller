@@ -44,7 +44,7 @@ def verify_client_ip(secret: str, ip: str, sig: str, *, now: Optional[float] = N
     minute = int((time.time() if now is None else now) // 60)
     ok = False
     for m in range(minute - WINDOW_MINUTES, minute + WINDOW_MINUTES + 1):
-        ok |= hmac.compare_digest(client_sig(secret, ip, m), sig.lower())  # check all: no early exit
+        ok |= hmac.compare_digest(client_sig(secret, ip, m).encode("utf-8"), sig.lower().encode("utf-8"))  # check all: no early exit
     return ok
 
 

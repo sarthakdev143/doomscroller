@@ -102,9 +102,11 @@ def create_post(body: PostIn, request: Request, p: ApiPrincipal = Depends(requir
             raise
         # #241: bind this key to the post handed back, so a retry after it leaves the live slot replays it.
         # The stored fingerprint is this request's: a later retry with a different body is a 409.
+        # The live-status predicate lets a cancel/fail between the SELECT above and this UPDATE win.
         try:
             res = db.execute(update(PublishPost)
-                             .where(PublishPost.id == post.id, PublishPost.idempotency_key.is_(None))
+                             .where(PublishPost.id == post.id, PublishPost.idempotency_key.is_(None),
+                                    PublishPost.status.in_(LIVE_POST_STATUSES))
                              .values(idempotency_key=key, request_fingerprint=fingerprint)
                              .execution_options(synchronize_session=False))
         except IntegrityError:

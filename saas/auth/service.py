@@ -8,6 +8,7 @@ is verified, once per inbox (Gmail dots/+tags folded) and once per device finger
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -88,7 +89,10 @@ def find_user_for_google(db: Session, email: str) -> Optional[User]:
         return None
     qualifiers = [u for u in rows if u.email_verified_at is not None
                   or (u.flags or {}).get("provisioned") == "admin"]
-    return qualifiers[0] if len(qualifiers) == 1 else None
+    if len(qualifiers) > 1:
+        # #246: ambiguous active matches must fail closed, never fall through to a fresh account.
+        raise ApiError(400, "account_unavailable", "Account unavailable.")
+    return qualifiers[0] if qualifiers else None
 
 
 def find_non_active_alias(db: Session, email: str) -> Optional[User]:
@@ -563,7 +567,9 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
-_EMAIL_TOKEN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# #244: \w / [^\W\d_] are unicode-aware, so non-ASCII local parts and domains tokenise as one address;
+# ASCII text tokenises exactly as the old [A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,} did.
+_EMAIL_TOKEN = re.compile(r"[\w.%+\-]+@(?:(?:[^\W_]|-)+\.)+[^\W\d_]{2,}")
 
 
 def _scrub_email_text(text: str, canon: str, anon_email: str) -> str:
@@ -615,6 +621,11 @@ def _mentions_email(payload: Any, canon: str) -> bool:
 def _like_escape(value: str) -> str:
     """Escape LIKE wildcards so an address with '_' or '%' only matches itself (#211)."""
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _json_escaped(value: str) -> str:
+    """How a JSON column (ensure_ascii default) stores `value` inside its text (non-ASCII as \\uXXXX)."""
+    return json.dumps(value, ensure_ascii=True)[1:-1]
 
 
 def _jsonable(v: Any) -> Any:
@@ -686,7 +697,7 @@ def delete_account(db: Session, user: User) -> None:
     # SecurityEvent.detail. Escaped LIKE narrows candidates — dot-stripped in SQL for Gmail so alias
     # spellings are not missed — and the token check below is the exact gate that leaves other people's
     # addresses alone (#239).
-    local_pat = _like_escape(canon.partition("@")[0])
+    local_pat = canon.partition("@")[0]
     detail_text = cast(SecurityEvent.detail, String)
     if canon_domain in _GMAIL:
         match_text = func.replace(func.lower(detail_text), ".", "")
@@ -694,8 +705,16 @@ def delete_account(db: Session, user: User) -> None:
     else:
         match_text = func.lower(detail_text)
         dom_pats = list(domain_variants)
-    patterns = [p for dom in dom_pats for p in
-                (f"%{local_pat}@{_like_escape(dom)}%", f"%{local_pat}+%@{_like_escape(dom)}%")]
+    patterns = []
+    for dom in dom_pats:
+        # #244: JSON columns store non-ASCII as \uXXXX escapes, so also match the escaped spelling.
+        forms = [(local_pat, dom)]
+        escaped = (_json_escaped(local_pat), _json_escaped(dom))
+        if escaped != forms[0]:
+            forms.append(escaped)
+        for lf, df in forms:
+            lf, df = _like_escape(lf), _like_escape(df)
+            patterns.extend([f"%{lf}@{df}%", f"%{lf}+%@{df}%"])
     se_rows = (db.query(SecurityEvent)
                .filter(or_(*[match_text.ilike(p, escape="\\") for p in patterns])).all())
     for ev in se_rows:

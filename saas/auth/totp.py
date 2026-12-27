@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import base64
-import hmac
 import secrets
 import time
 from typing import Optional
@@ -22,7 +21,7 @@ from sqlalchemy.orm import Session
 from ..common import utcnow
 from ..config import settings
 from ..models.core import AuthSession, RecoveryCode, TotpSecret, User
-from .crypto import seal, sha256_hex, unseal
+from .crypto import safe_eq, seal, sha256_hex, unseal
 
 _PURPOSE = "totp"
 RECOVERY_COUNT = 10
@@ -69,7 +68,7 @@ def _check(db: Session, row: TotpSecret, code: str, *, at: Optional[float] = Non
     for step in (current - 1, current, current + 1):
         if step <= row.last_step:
             continue
-        if hmac.compare_digest(totp.generate_otp(step), code):
+        if safe_eq(totp.generate_otp(step), code):
             res = db.execute(update(TotpSecret)
                              .where(TotpSecret.user_id == row.user_id, TotpSecret.last_step < step)
                              .values(last_step=step))

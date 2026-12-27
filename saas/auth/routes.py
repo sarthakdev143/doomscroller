@@ -14,7 +14,6 @@ Google-only mode (saas.auth.policy, SAAS_AUTH_GOOGLE_ONLY): every email/password
 from __future__ import annotations
 
 import hashlib
-import hmac
 import html
 import logging
 import time
@@ -31,7 +30,7 @@ from ..config import settings
 from ..db import get_db
 from ..models.core import AuthSession, Identity, User
 from . import compat, google, keys as keys_mod, mailer, passwords, policy, service, sessions, totp
-from .crypto import sign, verify_sig
+from .crypto import safe_eq, sign, verify_sig
 from .deps import require_recent_auth, require_user, require_verified_user
 from .errors import ApiError, ApiRoute
 
@@ -604,7 +603,7 @@ def google_callback(request: Request, state: Optional[str] = None, code: Optiona
         row = google.find_state(db, state)
         # Only the browser that started this attempt (it holds the state cookie) may spend it: a state seen in
         # someone's history must not cancel their sign-in.
-        if row is not None and row.used_at is None and hmac.compare_digest(
+        if row is not None and row.used_at is None and safe_eq(
                 state or "", request.cookies.get(google.STATE_COOKIE) or ""):
             row.used_at = utcnow()
             db.commit()

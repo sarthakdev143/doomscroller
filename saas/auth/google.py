@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import json
 import math
 import time
@@ -26,7 +25,7 @@ from sqlalchemy.orm import Session
 from ..common import utcnow
 from ..config import settings
 from ..models.core import OAuthState
-from .crypto import random_token, sha256_hex
+from .crypto import random_token, safe_eq, sha256_hex
 from .errors import ApiError
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -97,10 +96,10 @@ def consume_state(db: Session, state: Optional[str], cookie_state: Optional[str]
     if row is not None and (row.used_at is not None or row.expires_at <= utcnow()):
         raise ApiError(400, STATE_EXPIRED, "That sign-in attempt expired. Start again.")
     if row is None:
-        if state and cookie_state and hmac.compare_digest(state, cookie_state):
+        if state and cookie_state and safe_eq(state, cookie_state):
             raise ApiError(400, STATE_EXPIRED, "That sign-in attempt expired. Start again.")  # pruned
         raise ApiError(400, STATE_MISMATCH, "That sign-in started somewhere else. Start again here.")
-    if not cookie_state or not hmac.compare_digest(state or "", cookie_state):
+    if not cookie_state or not safe_eq(state or "", cookie_state):
         raise ApiError(400, STATE_MISMATCH, "That sign-in started somewhere else. Start again here.")
     res = db.execute(update(OAuthState).where(OAuthState.id == row.id, OAuthState.used_at.is_(None))
                      .values(used_at=utcnow()))
@@ -157,7 +156,7 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
     iat = claims.get("iat")  # #203/#240: iat is required and a finite real number, like exp; rejects bool/NaN/inf/missing
     if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not math.isfinite(iat) or not iat <= now + 300:
         problems.append("iat")
-    if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
+    if not safe_eq(str(claims.get("nonce", "")), nonce):
         problems.append("nonce")
     sub = claims.get("sub")  # #240: OIDC sub is a non-empty string (never a list/dict/number)
     if not isinstance(sub, str) or not sub:
