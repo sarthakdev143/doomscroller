@@ -3,6 +3,7 @@ secret, the SMTP mail test, and SAAS_TRUST_PROXY=edge (signed client IPs, origin
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import sqlite3
 import time
 from pathlib import Path
@@ -63,6 +64,86 @@ def test_forged_or_stale_client_ip_is_refused(edge):
     del h["X-DS-Client-Sig"]
     assert edge.get("/__test_ip", headers=h).status_code == 403
     assert edge.get("/__test_ip", headers={**signed("203.0.113.7"), "X-DS-Client-IP": "not-an-ip"}).status_code == 403
+
+
+def test_mapped_client_ip_accepts_the_folded_signature_form(edge):
+    """#258: the proxy folds ::ffff:a.b.c.d to the dotted quad and signs that; the gate printed the mapped
+    address in Python's form (::ffff:cb00:7107) and checked only that, so live requests got 403 bad_client_ip.
+    A signature over either text form of the same address must pass, and the downstream client IP is the
+    Python form of the received header whichever form matched."""
+    from saas.auth import edge as edge_mod
+
+    minute = int(time.time() // 60)
+    folded = edge_mod.client_sig(SECRET, "203.0.113.7", minute)
+    mapped = str(ipaddress.ip_address("::ffff:203.0.113.7"))
+    for header in ("::ffff:203.0.113.7", "::FFFF:203.0.113.7", mapped):
+        r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": header,
+                                            "X-DS-Client-Sig": folded})
+        assert r.status_code == 200, header
+        assert r.json() == {"ip": mapped, "leaked": []}, header
+        # the Python-form signature (what an older proxy or the old gate expected) is accepted over the same header
+        r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": header,
+                                            "X-DS-Client-Sig": edge_mod.client_sig(SECRET, mapped, minute)})
+        assert r.status_code == 200 and r.json()["ip"] == mapped, header
+    # the dotted-quad header keeps the dotted-quad downstream identity
+    r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "203.0.113.7",
+                                        "X-DS-Client-Sig": folded})
+    assert r.status_code == 200 and r.json()["ip"] == "203.0.113.7"
+
+
+def test_client_ip_accepts_raw_header_text_signature_and_refuses_others(edge):
+    """The raw received text as signed (e.g. upper-case IPv6 from an older proxy) and the Python canonical
+    form both verify for the same parsed address; a swapped address, other minute or tampered signature does not."""
+    from saas.auth import edge as edge_mod
+
+    minute = int(time.time() // 60)
+    raw = "2001:DB8::1"
+    r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": raw,
+                                        "X-DS-Client-Sig": edge_mod.client_sig(SECRET, raw, minute)})
+    assert r.status_code == 200 and r.json() == {"ip": "2001:db8::1", "leaked": []}
+    h = {"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": raw,
+         "X-DS-Client-Sig": edge_mod.client_sig(SECRET, "2001:db8::1", minute)}
+    assert edge.get("/__test_ip", headers=h).status_code == 200
+    # tampered / wrong minute / swapped address (signature over the folded form, header a different mapped address)
+    folded = edge_mod.client_sig(SECRET, "203.0.113.7", minute)
+    bad = folded[:-1] + ("0" if folded[-1] != "0" else "1")
+    for hdr in (
+        {**h, "X-DS-Client-Sig": bad},
+        {**h, "X-DS-Client-Sig": edge_mod.client_sig(SECRET, raw, minute - 5)},
+        {"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "::ffff:203.0.113.8", "X-DS-Client-Sig": folded},
+        {"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "198.51.100.9", "X-DS-Client-Sig": folded},
+    ):
+        r = edge.get("/__test_ip", headers=hdr)
+        assert r.status_code == 403 and r.json()["error"] == "bad_client_ip", hdr
+
+
+def test_verify_client_ip_unit_candidate_forms():
+    from saas.auth import edge as edge_mod
+
+    now = 1000 * 60 + 30
+    mapped = str(ipaddress.ip_address("::ffff:203.0.113.7"))
+    assert mapped != "203.0.113.7"
+    # accepted forms for each received header: the folded dotted quad, Python's mapped form, and the header as received
+    cases = {
+        "::ffff:203.0.113.7": ("203.0.113.7", mapped, "::ffff:203.0.113.7"),
+        "::FFFF:203.0.113.7": ("203.0.113.7", mapped, "::FFFF:203.0.113.7"),
+        mapped: ("203.0.113.7", mapped),
+        "203.0.113.7": ("203.0.113.7",),
+    }
+    for received, signed_texts in cases.items():
+        for signed_text in signed_texts:
+            sig = edge_mod.client_sig(SECRET, signed_text, 1000)
+            assert edge_mod.verify_client_ip(SECRET, received, sig, now=now), (received, signed_text)
+    # another address spelling (the dotted-mapped text) is not a form of the already-Python-form header
+    other = edge_mod.client_sig(SECRET, "::ffff:203.0.113.7", 1000)
+    assert edge_mod.verify_client_ip(SECRET, mapped, other, now=now) is False
+    sig = edge_mod.client_sig(SECRET, "203.0.113.7", 1000)
+    assert len(sig) == 64
+    for bad in (sig[:-1] + ("0" if sig[-1] != "0" else "1"), sig.upper(), "f" * 64, sig[:-2], ""):
+        expected = bad == sig.upper()
+        assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.7", bad, now=now) is expected, bad
+    assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.7", sig, now=now + 5 * 60) is False
+    assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.8", sig, now=now) is False
 
 
 def test_origin_without_edge_auth_is_refused(edge, core, monkeypatch):
