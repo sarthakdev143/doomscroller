@@ -281,7 +281,9 @@ def test_subscription_view_carries_the_bmc_portal_across_reloads(client, core, s
     assert r.json()["message"] == view["message"]
     saas_db.expire_all()
     after = client.get("/api/billing/subscription").json()
-    assert after["subscription"]["cancel_at_period_end"] is True
+    # #212: cancelling a BMC membership is never flagged locally; BMC keeps billing until cancelled there
+    assert after["subscription"]["status"] == "active"
+    assert after["subscription"]["cancel_at_period_end"] is False
     assert after["portal_url"] == view["portal_url"] and after["message"] == view["message"]
     # a non-BMC subscription gets no portal fields
     from saas.billing import service
@@ -296,6 +298,43 @@ def test_subscription_view_carries_the_bmc_portal_across_reloads(client, core, s
     other = client.get("/api/billing/subscription").json()
     assert other["portal_url"] is None and other["message"] is None
     assert service.public_subscription(None) is None
+
+
+def test_active_bmc_cancel_click_never_traps_the_next_renewal(client, core, saas_db, bmc):
+    """#212: the cancel endpoint gives portal guidance only; it must not flag the BMC sub, so the period-end
+    sweep never ends a membership BMC is still billing and the next paid renewal still fulfils."""
+    from datetime import timedelta
+
+    from saas.billing import ledger, service
+    from saas.common import utcnow
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "bmc-trap@example.com")
+    t0, month = time.time() - 3600, 30 * 86400
+    assert send(client, "membership.started", membership(330, "bmc-trap@example.com", start=t0)
+                ).json()["status"] == "processed"
+    h = login(client, "bmc-trap@example.com")
+    r = client.post("/api/billing/subscription/cancel", headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["portal_url"] == "https://buymeacoffee.com/clipper"
+    assert body["message"] == "Cancel your Buy Me a Coffee membership in the portal to stop future billing."
+    assert body["subscription"]["status"] == "active" and body["subscription"]["cancel_at_period_end"] is False
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).filter_by(provider="bmc").one()
+    assert sub.status == "active" and sub.cancel_at_period_end is False and sub.canceled_at is None
+    # the sweep at period end does not end a membership BMC is still billing
+    assert service.expire_ended_subscriptions(saas_db, utcnow() + timedelta(days=32)) == 0
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+    # BMC's next paid period still fulfils after the cancel click
+    r = send(client, "membership.updated", membership(330, "bmc-trap@example.com", start=t0 + month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+    assert ledger.balance(saas_db, u.id) == 300
 
 
 def test_refund_reverses_credits(client, core, saas_db, bmc):

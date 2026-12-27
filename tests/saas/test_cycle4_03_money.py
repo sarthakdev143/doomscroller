@@ -289,6 +289,7 @@ def test_146_cancel_addresses_every_active_sub_and_routes_bmc_to_portal(client, 
     assert body["message"]
     saas_db.expire_all()
     assert saas_db.get(Subscription, stripe_sub.id).cancel_at_period_end is True
+    assert saas_db.get(Subscription, bmc_sub.id).cancel_at_period_end is False  # #212: portal handles BMC
 
 
 # ---- #147 ------------------------------------------------------------------------------------------

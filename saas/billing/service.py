@@ -625,16 +625,19 @@ def end_subscription(db: Session, sub: Subscription, *, status: str = "canceled"
 
 
 def cancel_subscriptions(db: Session, user: User) -> list[Subscription]:
-    """Cancel every live subscription of the user (BMC memberships are cancelled on BMC's portal instead)."""
+    """Cancel every live subscription of the user. BMC memberships are left untouched: they keep billing
+    until cancelled on BMC's portal, so flagging them locally would end a paid period BMC still renews (#212)."""
     subs = (db.query(Subscription).filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due")))
             .order_by(Subscription.created_at.desc()).all())
     if not subs:
         raise ApiError(404, "not_found", "You don't have an active subscription.")
     for sub in subs:
-        if sub.provider != "bmc" and sub.provider_subscription_id and sub.provider != "dev":
+        if sub.provider == "bmc":
+            continue
+        if sub.provider_subscription_id and sub.provider != "dev":
             providers.get(sub.provider).cancel_subscription(sub.provider_subscription_id)
         sub.cancel_at_period_end = True
-        if sub.provider in ("dev", "bmc"):
+        if sub.provider == "dev":
             sub.canceled_at = sub.canceled_at or utcnow()
     db.flush()
     return subs
