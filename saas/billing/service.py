@@ -552,29 +552,35 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                                      "other_sub": other, "amount_minor": amount_minor})
         return "rejected"  # #146: never activate a second concurrent subscription for one user
     initial = (db.query(Payment).filter(Payment.subscription_id == sub.id).order_by(Payment.created_at).first())
-    if first and initial is not None and initial.status in OPEN_STATUSES:
+    has_baseline = (db.query(Payment.id)
+                    .filter(Payment.subscription_id == sub.id, Payment.kind == "plan",
+                            Payment.status.in_(PAID_STATUSES), Payment.credits > 0).first()) is not None
+    reused_initial = first and initial is not None and initial.status in OPEN_STATUSES
+    if reused_initial:
         payment = initial
     else:
         existing = existing_payment_for_ref(db, sub.provider, provider_ref)
         if existing is not None:
             return "duplicate"
-        if initial is not None and initial.status in OPEN_STATUSES:
-            payment = initial  # renewal event seen before the first one; treat as the first
-        else:
-            slug, iv, cur, list_minor = record_item or (sub.plan_slug, sub.interval, sub.currency, sub.amount_minor)
-            payment = Payment(user_id=sub.user_id, provider=sub.provider, kind="plan", item_slug=slug,
-                              interval=iv, currency=cur,
-                              amount_minor=list_minor if collect_minor is None else collect_minor,
-                              list_amount_minor=list_minor, status="pending", provider_order_id=provider_ref,
-                              subscription_id=sub.id, tier=initial.tier if initial else "default")
-            db.add(payment)
-            db.flush()
+        # #249: a non-first event (update/cycle) must never consume the open initial row; it records
+        # its own mapped-plan row and leaves the initial checkout alone.
+        slug, iv, cur, list_minor = record_item or (sub.plan_slug, sub.interval, sub.currency, sub.amount_minor)
+        payment = Payment(user_id=sub.user_id, provider=sub.provider, kind="plan", item_slug=slug,
+                          interval=iv, currency=cur,
+                          amount_minor=list_minor if collect_minor is None else collect_minor,
+                          list_amount_minor=list_minor, status="pending", provider_order_id=provider_ref,
+                          subscription_id=sub.id, tier=initial.tier if initial else "default")
+        db.add(payment)
+        db.flush()
     if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_ref, allow_zero=True):
         return "rejected"
     if not _mark_paid(db, payment, provider_payment_id or provider_ref):
         return "duplicate"
-    if stale:
-        payment.credits = 0  # #223/#224: nothing was granted from this stale period
+    if stale or (reused_initial and has_baseline
+                 and (sub.plan_slug, sub.interval) != (initial.item_slug, initial.interval)):
+        # #249: the initial invoice landing after a plan-switch paid period already activated/granted
+        # the subscription settles its money on the initial row only (no rewind, no second grant).
+        payment.credits = 0
         db.flush()
         return "processed"
 
