@@ -143,6 +143,7 @@
   font-stretch: 66%;
   line-height: 0.85;
   background: var(--accent);
+  color: var(--accent-ink);
   padding: 0.08em 0.14em 0.02em;
 }
 
@@ -319,6 +320,7 @@
 
 .ways__item:first-child .ways__big {
   background: var(--accent);
+  color: var(--accent-ink);
   display: inline;
   padding: 0 0.15em;
   box-decoration-break: clone;

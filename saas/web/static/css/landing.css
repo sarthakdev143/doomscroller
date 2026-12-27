@@ -138,7 +138,7 @@
   display: block;
   height: 100%;
   width: 0;
-  background: var(--accent);
+  background: var(--cap);
 }
 
 .clip__bar--early {
@@ -164,8 +164,8 @@
 }
 
 .clip__hook span {
-  background: var(--accent);
-  color: #111;
+  background: var(--cap);
+  color: var(--cap-ink);
   padding: 0.16em 0.3em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -236,7 +236,7 @@
 
 /* The renderer grows the current word to 112%; the margin keeps it off its neighbours. */
 .caption-type .is-active {
-  color: var(--accent);
+  color: var(--cap);
   transform: scale(1.12);
   margin-inline: 0.22em;
 }
@@ -296,6 +296,7 @@
 
 .source__facts strong {
   background: var(--accent);
+  color: var(--accent-ink);
   padding: 0.1em 0.3em;
   font-weight: 500;
 }
@@ -343,6 +344,7 @@
   border: 1.5px solid var(--ink);
   border-radius: var(--radius-pill);
   background: var(--accent);
+  color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -414,9 +416,9 @@
 }
 
 .sentence .w.is-active {
-  background: var(--accent);
-  color: var(--ink) !important;
-  box-shadow: 0 0 0 2px var(--accent);
+  background: var(--cap);
+  color: var(--cap-ink) !important;
+  box-shadow: 0 0 0 2px var(--cap);
 }
 
 /* Cut marks: where the clip starts and stops. They can only sit between sentences. */
@@ -436,6 +438,7 @@
   padding: 2px 6px;
   border: 1.5px solid var(--ink);
   background: var(--accent);
+  color: var(--accent-ink);
   font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
@@ -657,6 +660,7 @@
   border: 2px solid var(--ink);
   border-radius: 50%;
   background: var(--accent);
+  color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 500;
