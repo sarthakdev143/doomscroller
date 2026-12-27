@@ -87,7 +87,8 @@ def add_missing_indexes(bind: Engine) -> list[str]:
     CREATE INDEX IF NOT EXISTS, dialect-portable (SQLite + Postgres both support it and
     partial WHERE clauses). Returns names created.
     """
-    from sqlalchemy import inspect, text
+    from sqlalchemy import inspect
+    from sqlalchemy.schema import CreateIndex
 
     created: list[str] = []
     existing_tables = set(inspect(bind).get_table_names())
@@ -98,15 +99,11 @@ def add_missing_indexes(bind: Engine) -> list[str]:
         for index in table.indexes:
             if index.name in have:
                 continue
-            cols = ", ".join(f'"{c.name}"' for c in index.columns)
-            unique = "UNIQUE " if index.unique else ""
-            where = ""
-            if index.dialect_options.get("sqlite_where") is not None or index.dialect_options.get("postgresql_where") is not None:
-                clause = index.dialect_options.get("sqlite_where") or index.dialect_options.get("postgresql_where")
-                where = f" WHERE {clause.compile(dialect=bind.dialect)}"
             try:
+                # SQLAlchemy renders the partial WHERE (literal binds, unqualified columns) for the target dialect;
+                # hand-building it from the clause dropped the WHERE on SQLAlchemy 2.x and created a full unique index.
                 with bind.begin() as conn:
-                    conn.execute(text(f'CREATE {unique}INDEX IF NOT EXISTS "{index.name}" ON "{table.name}" ({cols}){where}'))
+                    conn.execute(CreateIndex(index, if_not_exists=True))
                 created.append(index.name)
             except Exception:
                 # A racing boot created it first, or the live data violates a new unique

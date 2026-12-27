@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from app.growth import brain
 
 from ..auth.errors import ApiError
+from ..billing import ledger
 from ..common import utcnow
 from ..db import SessionLocal
 from ..jobs import schedule
@@ -363,6 +364,14 @@ def _ai_busy() -> bool:
         return False
 
 
+def _credit_fundable(db: Session, user_id: str, credits: int) -> bool:
+    """Whether the current paid balance or free meters could start a job needing `credits`."""
+    if ledger.balance(db, user_id) >= credits:
+        return True
+    free_m, free_s = ledger.free_balance(db, user_id)
+    return free_m >= credits and free_s >= 1
+
+
 def start_job(db: Session, ch: AutopilotChannel, user: User) -> Optional[str]:
     """At most one job a channel at a time, and only while the queue holds less than a day's posts."""
     cap = _cap(ch)
@@ -375,6 +384,8 @@ def start_job(db: Session, ch: AutopilotChannel, user: User) -> Optional[str]:
     v = (db.query(AutopilotVideo).filter(AutopilotVideo.channel_row_id == ch.id, AutopilotVideo.status == "new")
          .order_by(AutopilotVideo.published_at.desc(), AutopilotVideo.created_at.desc()).first())
     if v is None or _ai_busy():
+        return None
+    if v.credits_needed is not None and not _credit_fundable(db, user.id, v.credits_needed):
         return None
     claimed = db.execute(update(AutopilotVideo).where(AutopilotVideo.id == v.id, AutopilotVideo.status == "new")
                          .values(status="starting", updated_at=utcnow()).execution_options(synchronize_session=False))
@@ -395,6 +406,7 @@ def start_job(db: Session, ch: AutopilotChannel, user: User) -> Optional[str]:
         db.refresh(ch)
         if exc.code == "insufficient_credits":
             v.status = "new"
+            v.credits_needed = exc.extra.get("needed")
             _notice(ch, "credits", CREDITS_NOTICE)
         elif exc.code in ("billing_hold", "email_unverified", "account_unavailable"):
             v.status = "new"
@@ -407,7 +419,7 @@ def start_job(db: Session, ch: AutopilotChannel, user: User) -> Optional[str]:
         return None
     db.refresh(v)
     db.refresh(ch)
-    v.status, v.job_id, v.message = "job", job.id, None
+    v.status, v.job_id, v.message, v.credits_needed = "job", job.id, None, None
     _clear(ch, "credits")
     db.commit()
     return job.id

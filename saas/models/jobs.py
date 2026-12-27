@@ -58,6 +58,10 @@ class Job(Base):
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     kind: Mapped[str] = mapped_column(String(12), default="clip", index=True)  # clip | rerender
     clip_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)  # rerender target
+    # #65: on the first job a re-render save queues, its clip group's primary id; NULL on that save's other format
+    # rows. One non-NULL row per active save lets uq_jobs_active_rerender allow several formats from one save while
+    # refusing a second save for the same clip group; nullable so an existing database gains it in place.
+    rerender_claim: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     source_kind: Mapped[str] = mapped_column(String(8))  # url | upload | clip
     source_url: Mapped[Optional[str]] = mapped_column(String(2000), nullable=True)
     upload_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
@@ -115,6 +119,11 @@ Index("ix_jobs_user_created", Job.user_id, Job.created_at)
 # rows have no key; SQLite and Postgres both support partial unique indexes.
 Index("uq_jobs_user_idempotency", Job.user_id, Job.idempotency_key, unique=True,
       sqlite_where=Job.idempotency_key.is_not(None), postgresql_where=Job.idempotency_key.is_not(None))
+# #65: one active re-render save per (user, clip group), even when two requests pass the check together. Only the
+# save's first job carries the group's primary id in rerender_claim (its siblings are NULL and so don't collide).
+Index("uq_jobs_active_rerender", Job.user_id, Job.rerender_claim, unique=True,
+      sqlite_where=(Job.kind == "rerender") & Job.status.in_(ACTIVE_STATUSES) & Job.rerender_claim.is_not(None),
+      postgresql_where=(Job.kind == "rerender") & Job.status.in_(ACTIVE_STATUSES) & Job.rerender_claim.is_not(None))
 
 
 class Clip(Base):
