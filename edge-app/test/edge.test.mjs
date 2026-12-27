@@ -269,10 +269,33 @@ describe("app proxy", () => {
     assert.equal(r.headers.authorization, "Bearer dsk_live_example");
     assert.equal(r.headers["content-type"], "application/octet-stream");
     assert.deepEqual(r.got, { n: whole.length, sha: digest }, "every byte, unchanged");
-    if (r.headers["content-length"] !== undefined) assert.equal(r.headers["content-length"], String(whole.length));
+    assert.equal(r.headers["content-length"], String(whole.length), "the browser's Content-Length reaches the app");
     assert.equal(result.status, 429, "the app's answer, untouched");
     assert.equal(result.headers["retry-after"], "5", "the browser backs off on the app's own Retry-After");
     assert.equal(result.body.error, "too_many_parts");
+  });
+
+  test("a POST upload's Content-Length is forwarded to the app", async () => {
+    const body = Buffer.alloc(1024 * 64, 9);
+    laptop.requests.length = 0;
+    const result = await withTimeout(new Promise((resolve, reject) => {
+      const req = http.request(`${base}/api/uploads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "Content-Length": String(body.length),
+          "CF-Connecting-IP": "203.0.113.7" },
+      }, (res) => {
+        let text = "";
+        res.on("data", (c) => { text += c; });
+        res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(text) }));
+      });
+      req.on("error", reject);
+      req.end(body);
+    }), 15000, "upload with Content-Length");
+    const r = laptop.requests.at(-1);
+    assert.equal(r.method, "POST");
+    assert.equal(r.headers["content-length"], String(body.length));
+    assert.equal(r.body.length, body.length);
+    assert.equal(result.status, 200);
   });
 
   test("passes Range through for video seeking", async () => {

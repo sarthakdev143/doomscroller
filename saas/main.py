@@ -48,6 +48,8 @@ def create_app() -> FastAPI:
     )
 
     # Order matters: the security layer wraps everything, so bans and limits run before any route.
+    # EdgeGate (installed inside mcp_server.mount) must stay outermost, so mcp_server.mount(app) must remain the
+    # last middleware install below; anything installed after it would sit outside the gate (#182).
     from .security import middleware as security_middleware
 
     security_middleware.install(app)

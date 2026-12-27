@@ -133,6 +133,38 @@ def test_key_rotation_revokes_the_old_key_and_keeps_name_scopes_and_ttl(client, 
     assert client.post(f"/api/keys/{old}/rotate").status_code == 401
 
 
+def test_key_rotation_preserves_the_original_expiry(client, core, saas_db):
+    """#188: rotating never extends a key: the replacement carries the old expires_at exactly."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.models.core import ApiKey
+
+    make_user(saas_db, "rotexp@example.com", plan="studio")
+    h = login(client, "rotexp@example.com")
+    created = client.post("/api/keys", json={"name": "short", "expires_in_days": 30}, headers=h).json()
+    old_row = saas_db.get(ApiKey, created["id"])
+    fixed = (utcnow() + timedelta(hours=3)).replace(microsecond=0)
+    old_row.expires_at = fixed
+    saas_db.commit()
+    r = client.post(f"/api/keys/{created['id']}/rotate", headers=h)
+    assert r.status_code == 200, r.text
+    new = r.json()
+    assert new["expires_at"] == fixed.isoformat()
+    saas_db.expire_all()
+    assert saas_db.get(ApiKey, new["id"]).expires_at == fixed
+
+    forever = client.post("/api/keys", json={"name": "forever"}, headers=h).json()
+    assert forever["expires_at"] is None
+    again = client.post(f"/api/keys/{forever['id']}/rotate", headers=h).json()
+    assert again["expires_at"] is None
+
+    expired = client.post("/api/keys", json={"name": "expired", "expires_in_days": 1}, headers=h).json()
+    saas_db.get(ApiKey, expired["id"]).expires_at = utcnow() - timedelta(minutes=1)
+    saas_db.commit()
+    assert client.post(f"/api/keys/{expired['id']}/rotate", headers=h).status_code == 404
+
+
 def test_key_rotation_requires_recent_auth(client, core, saas_db):
     from datetime import timedelta
 

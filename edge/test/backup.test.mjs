@@ -165,6 +165,30 @@ describe("writing a backup", () => {
     assert.ok(Buffer.from(await after.arrayBuffer()).equals(blob.subarray(0, CHUNK)), "the sealed bytes are intact");
   });
 
+  test("received_at is refreshed by each chunk while pending, and never on a completed backup", async () => {
+    const db = await mf.getD1Database("DB", "site");
+    const blob = randomBytes(CHUNK * 2 + 5);
+    assert.equal((await post("/api/backup", meta("hb-1", blob))).status, 201);
+    const old = "2026-01-01T00:00:00.000Z";
+    await db.prepare("UPDATE backups SET received_at = ?1 WHERE id = 'hb-1'").bind(old).run();
+    const first = await put("/api/backup/hb-1/0", blob.subarray(0, CHUNK));
+    assert.equal(first.status, 200);
+    await first.arrayBuffer();
+    const pending = await db.prepare("SELECT received_at, completed_at FROM backups WHERE id = 'hb-1'").first();
+    assert.equal(pending.completed_at, null);
+    assert.ok(pending.received_at > old, `a chunk keeps a pending upload fresh (${pending.received_at})`);
+    assert.equal((await put("/api/backup/hb-1/1", blob.subarray(CHUNK, 2 * CHUNK))).status, 200);
+    assert.equal((await put("/api/backup/hb-1/2", blob.subarray(2 * CHUNK))).status, 200);
+    assert.equal((await post("/api/backup/hb-1/complete", {})).status, 200);
+    const sealedAt = "2026-02-02T00:00:00.000Z";
+    await db.prepare("UPDATE backups SET received_at = ?1 WHERE id = 'hb-1'").bind(sealedAt).run();
+    const again = await put("/api/backup/hb-1/0", blob.subarray(0, CHUNK));
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { ok: true, idx: 0, stored: false });
+    const sealed = await db.prepare("SELECT received_at FROM backups WHERE id = 'hb-1'").first();
+    assert.equal(sealed.received_at, sealedAt, "a completed backup's received_at never changes");
+  });
+
   test("a chunk PUT that loses the race to complete cannot write; the guarded write answers like a late chunk (S4)", async () => {
     const bytes = randomBytes(128);
     const makeContext = (outcome) => {

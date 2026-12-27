@@ -543,9 +543,17 @@ def test_two_concurrent_renders_queue_one_and_refuse_the_other(core, tmp_path, m
         monkeypatch.setattr(settings, "rerender_credit_cost", 2)
         real = editor._save_groups
         barrier = threading.Barrier(2)
+        calls = {}
+        calls_lock = threading.Lock()
 
         def synced_groups(session, user_id):
-            barrier.wait(timeout=10)
+            # Sync only the pre-insert cap check; #184's post-insert recount also calls this helper.
+            tid = threading.get_ident()
+            with calls_lock:
+                n = calls.get(tid, 0)
+                calls[tid] = n + 1
+            if n == 0:
+                barrier.wait(timeout=10)
             return real(session, user_id)
 
         monkeypatch.setattr(editor, "_save_groups", synced_groups)
@@ -586,6 +594,123 @@ def test_two_concurrent_renders_queue_one_and_refuse_the_other(core, tmp_path, m
         try:
             assert check.query(Job).filter(Job.kind == "rerender", Job.user_id == uid).count() == 1
             assert ledger.balance(check, uid) == 8  # one 2-credit hold; the refused save reserved nothing
+        finally:
+            check.close()
+    finally:
+        eng.dispose()
+
+
+def test_two_concurrent_renders_for_different_clips_respect_the_account_cap(core, tmp_path, monkeypatch):
+    """#184: two saves for different clips that both pass the cap pre-check race to insert; one rolls back."""
+    import threading
+    from pathlib import Path
+
+    from sqlalchemy.orm import sessionmaker
+
+    from saas.auth.errors import ApiError
+    from saas.billing import catalog, ledger
+    from saas.common import utcnow
+    from saas.db import Base, _make_engine
+    from saas.jobs import editor
+    from saas.models.core import User
+    from saas.models.jobs import Clip, Job
+
+    settings = core
+    eng = _make_engine(f"sqlite:///{(tmp_path / 'race_cap.db').as_posix()}")
+    Base.metadata.create_all(eng)
+    factory = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
+    db = factory()
+    try:
+        catalog.seed_catalog(db, Path(__file__).with_name("core_catalog.json"))
+        db.commit()
+        u = User(email="racecap@example.com", email_canonical="racecap@example.com", email_verified_at=utcnow(),
+                 status="active", plan_slug="pro", referral_code="racecap1", flags={}, signup_risk={})
+        db.add(u)
+        db.flush()
+        data = Path(settings.data_dir)
+        data.mkdir(parents=True, exist_ok=True)
+        for tag in ("a", "b"):
+            (data / f"race_source_{tag}.mp4").write_bytes(b"x")
+        (data / "race_manifest.json").write_text("{}", encoding="utf-8")
+        first = Job(user_id=u.id, kind="clip", status="done", source_kind="upload")
+        db.add(first)
+        db.flush()
+        target_ids = []
+        for idx, tag in enumerate(("a", "b")):
+            clip = Clip(job_id=first.id, user_id=u.id, idx=idx, path=f"race_clip_{tag}.mp4", title="Race",
+                        manifest_path="race_manifest.json", source_path=f"race_source_{tag}.mp4")
+            db.add(clip)
+            db.flush()
+            target_ids.append(clip.id)
+        # Two other edits are already rendering: the account is one below MAX_ACTIVE_PER_USER.
+        for n in range(editor.MAX_ACTIVE_PER_USER - 1):
+            db.add(Job(user_id=u.id, kind="rerender", clip_id=f"ghost{n}", status="queued", stage="queued",
+                       source_kind="clip", options={"group": f"group-{n}"}))
+        ledger.grant(db, u.id, 10, kind="admin_adjust", idempotency_key="race-cap-seed")
+        db.commit()
+        uid = u.id
+    finally:
+        db.close()
+    try:
+        monkeypatch.setattr(settings, "rerender_free_per_clip", 0)
+        monkeypatch.setattr(settings, "rerender_credit_cost", 2)
+        real = editor._save_groups
+        barrier = threading.Barrier(2)
+        callers = {}
+        calls_lock = threading.Lock()
+
+        def synced_groups(session, user_id):
+            tid = threading.get_ident()
+            with calls_lock:
+                n = callers.get(tid, 0)
+                callers[tid] = n + 1
+            if n == 0:
+                barrier.wait(timeout=10)  # both pass the pre-insert check before either inserts
+            return real(session, user_id)
+
+        monkeypatch.setattr(editor, "_save_groups", synced_groups)
+        results = []
+        lock = threading.Lock()
+
+        def attempt(cid):
+            session = factory()
+            try:
+                user = session.get(User, uid)
+                clip_row = session.get(Clip, cid)
+                try:
+                    queued = editor.queue_rerenders(session, user, clip_row, {}, formats=["9:16"])
+                    out = ("ok", [job.id for _row, job in queued])
+                except ApiError as exc:
+                    session.rollback()
+                    out = ("err", exc.status, exc.code)
+                except Exception as exc:
+                    session.rollback()
+                    out = ("exc", type(exc).__name__, str(exc))
+                with lock:
+                    results.append(out)
+            finally:
+                session.close()
+
+        threads = [threading.Thread(target=attempt, args=(cid,)) for cid in target_ids]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        assert not any(t.is_alive() for t in threads)
+        assert len(results) == 2, results
+        ok = [r for r in results if r[0] == "ok"]
+        refused = [r for r in results if r[0] == "err"]
+        assert len(ok) == 1 and len(ok[0][1]) == 1, results
+        assert len(refused) == 1 and refused[0][1:] == (429, "too_many_rerenders"), results
+        check = factory()
+        try:
+            active = check.query(Job).filter(Job.kind == "rerender", Job.user_id == uid,
+                                             Job.status.in_(editor.ACTIVE_STATUSES)).all()
+            groups = {str((j.options or {}).get("group") or j.clip_id) for j in active}
+            assert len(groups) <= editor.MAX_ACTIVE_PER_USER, groups
+            assert check.query(Job).filter(Job.kind == "rerender", Job.user_id == uid,
+                                          Job.clip_id.in_(target_ids)).count() == 1
+            assert ledger.balance(check, uid) == 8  # one 2-credit hold; the rolled-back save reserved nothing
         finally:
             check.close()
     finally:

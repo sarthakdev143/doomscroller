@@ -234,6 +234,20 @@ def stamp_security_headers(request: Request, response) -> None:
     for name, value in _security_headers(request.url.path, nonce):
         if name not in response.headers:
             response.headers[name] = value
+    # #181: mirror send_wrapper's HTML rules (no-store + CSRF cookie) for error responses that never reach it.
+    if not response.headers.get("content-type", "").startswith("text/html"):
+        return
+    if "cache-control" not in response.headers:
+        response.headers["cache-control"] = "no-store"
+    cookie = request.cookies.get(f"__Host-{CSRF_COOKIE}") or request.cookies.get(CSRF_COOKIE) or ""
+    if _TOKEN_RE.match(cookie):
+        return
+    token = state.get("csrf_token") or secrets.token_urlsafe(24)
+    if settings.is_prod:
+        value = f"__Host-{CSRF_COOKIE}={token}; Path=/; Max-Age=31536000; SameSite=Lax; Secure"
+    else:
+        value = f"{CSRF_COOKIE}={token}; Path=/; Max-Age=31536000; SameSite=Lax"
+    response.headers.append("set-cookie", value)
 
 
 # ---- event dedupe -------------------------------------------------------------------------------

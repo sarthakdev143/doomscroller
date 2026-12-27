@@ -30,6 +30,13 @@ $env:SAAS_MAX_UPLOAD_GB = "5"
 # The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
 # API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
 $appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
+$studioProject = "doomscroller-studio"  # this script deploys only the marketing site (edge/), never the app project
+if ($appProject -ne "doomscroller-app") {
+  throw "edge-app\app-origin.json names '$appProject'; expected doomscroller-app (docs/saas/go-live.md)"
+}
+if ($appProject -eq $studioProject) {
+  throw "Refusing to deploy: edge-app\app-origin.json names the studio project '$appProject' instead of the app"
+}
 $env:SAAS_APP_URL = "https://$appProject.pages.dev"
 $env:SAAS_API_BASE_URL = "$env:SAAS_APP_URL/api/v1"
 # Fill these in when you have them (empty = that script is left out of the pages).
@@ -43,5 +50,21 @@ $env:SAAS_GOOGLE_SITE_VERIFICATION = "pCas-aoLdpoks7V1Z8nkGpDl1DVfrvjf5oYqBFAwfs
 if ($LASTEXITCODE -ne 0) { throw "export failed" }
 
 Set-Location "$root\edge"
-npx --no-install wrangler pages deploy public --project-name doomscroller-studio --branch main --commit-dirty=true
+npx --no-install wrangler pages deploy public --project-name $studioProject --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { throw "deploy failed" }
+
+# Post-deploy smoke (#166): the studio home and the app's liveness + signup pages must all answer 200. A studio
+# deploy aimed at the wrong project once replaced the app origin with the marketing site.
+Set-Location $root
+$smoke = @(
+  @{ Name = "studio home"; Url = "https://$studioProject.pages.dev/" },
+  @{ Name = "app health"; Url = "$env:SAAS_APP_URL/healthz" },
+  @{ Name = "app signup"; Url = "$env:SAAS_APP_URL/signup" }
+)
+foreach ($check in $smoke) {
+  $code = & curl.exe -s -o NUL --max-time 30 -w "%{http_code}" $check.Url
+  if ($code -ne "200") {
+    throw "post-deploy smoke failed: $($check.Name) $($check.Url) answered $code (expected 200)"
+  }
+  Write-Host "smoke ok: $($check.Name) $($check.Url) $code"
+}

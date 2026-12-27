@@ -175,7 +175,13 @@ async function putChunk(request, db, id, idx) {
     "WHERE EXISTS (SELECT 1 FROM backups WHERE id = ?1 AND completed_at IS NULL) " +
     "ON CONFLICT (backup_id, idx) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, data = excluded.data",
   ).bind(id, idx, got, bytes.byteLength, toBase64(bytes)).run();
-  if ((res.meta && res.meta.changes) > 0) return json({ ok: true, idx, stored: true });
+  if ((res.meta && res.meta.changes) > 0) {
+    // #186: keep a pending upload fresh so begin()'s oldest-received_at eviction does not drop it mid-send.
+    // Guarded on completed_at IS NULL so a backup sealed by a racing complete never changes.
+    await db.prepare("UPDATE backups SET received_at = ?1 WHERE id = ?2 AND completed_at IS NULL")
+      .bind(new Date().toISOString(), id).run();
+    return json({ ok: true, idx, stored: true });
+  }
   const now = await find(db, id);
   if (!now) return fail(404, "not_found", "No such backup.");
   if (!now.completed_at) return fail(409, "conflict", "That backup changed while the chunk was being written. Begin the upload again.");

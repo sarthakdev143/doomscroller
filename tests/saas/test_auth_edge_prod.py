@@ -76,6 +76,26 @@ def test_origin_without_edge_auth_is_refused(edge, core, monkeypatch):
     assert edge.get("/__test_ip", headers=signed("203.0.113.7")).status_code == 403
 
 
+def test_edge_denials_carry_security_headers(edge, core, monkeypatch):
+    """#182: EdgeGate is outermost, so its 403s bypass send_wrapper and must stamp the headers themselves."""
+    r = edge.get("/__test_ip")
+    assert r.status_code == 403 and r.json()["error"] == "edge_only"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["cache-control"] == "no-store"
+    assert "strict-transport-security" not in r.headers
+    h = signed("203.0.113.7")
+    h["X-DS-Client-IP"] = "198.51.100.1"
+    r = edge.get("/__test_ip", headers=h)
+    assert r.status_code == 403 and r.json()["error"] == "bad_client_ip"
+    assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-store"
+    monkeypatch.setattr(core, "env", "prod")
+    r = edge.get("/__test_ip")
+    assert r.status_code == 403 and r.headers["strict-transport-security"].startswith("max-age=")
+
+
 def test_the_proxys_country_is_the_one_billing_prices_in(edge):
     """X-DS-Client-Country (edge-app/src/proxy.js, from Cloudflare) becomes the CF-IPCountry billing reads; a
     CF-IPCountry the request carried itself is dropped, so only the signed proxy names the country."""

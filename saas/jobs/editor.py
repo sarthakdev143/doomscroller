@@ -528,6 +528,12 @@ def queue_rerenders(db: Session, user: User, clip: Clip, spec: Any, *, via: str 
                 raise ApiError(402, "insufficient_credits",
                                f"Your free edits for this clip are used up; {what} {total} credit(s) and you have "
                                f"{have}.", needed=total, balance=have) from None
+        # #184: the cap pre-check races between different clips; recount inside the transaction before committing.
+        # On Postgres READ COMMITTED a concurrent uncommitted row stays invisible until commit, same gap as job
+        # creation's post-insert recount; shortcut: needs the deferred per-user row lock (B-M3) when Postgres lands.
+        if len(_save_groups(db, user.id)) > MAX_ACTIVE_PER_USER:
+            db.rollback()
+            raise ApiError(429, "too_many_rerenders", "You have several edits rendering already. Wait for one to finish.")
         db.commit()
     except IntegrityError:
         # #65: a racing save inserted its active re-render first (uq_jobs_active_rerender); roll back before reserving.

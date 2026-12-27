@@ -55,11 +55,12 @@ def client_ip(request: Request) -> str:
             return ip
     elif mode == "forwarded":
         xff = request.headers.get("x-forwarded-for", "")
-        # The right-most entry was appended by our own proxy; earlier ones are client-supplied.
-        parts = [p for p in (s.strip() for s in xff.split(",")) if p]
-        ip = _valid_ip(parts[-1]) if parts else None
-        if ip:
-            return ip
+        # The right-most entry was appended by our own proxy; earlier ones are client-supplied. Walk right-to-left
+        # past junk (e.g. "unknown") to the first valid address; the edge mode never trusts this header (#187).
+        for part in reversed(xff.split(",")):
+            ip = _valid_ip(part.strip())
+            if ip:
+                return ip
     return (request.client.host if request.client else None) or "0.0.0.0"
 
 

@@ -165,6 +165,32 @@ def test_trusted_proxy_uses_rightmost_hop(client, saas_db, settings, monkeypatch
     assert r.status_code == 200
 
 
+def test_trusted_proxy_walks_right_to_left_to_first_valid_hop(client, saas_db, settings, monkeypatch):
+    """#187: trailing junk cannot hide the proxy-appended address; the first valid address from the right wins."""
+    from saas.security import bans
+
+    monkeypatch.setattr(settings, "trust_proxy", "forwarded")
+    bans.add(saas_db, "ip", "203.0.113.7", "test")
+    saas_db.commit()
+    r = client.get("/api/t/config", headers={"X-Forwarded-For": "203.0.113.7, unknown"})
+    assert r.status_code == 403 and r.json()["error"] == "banned"
+    r = client.get("/api/t/config", headers={"X-Forwarded-For": "1.1.1.1, 203.0.113.7, junk"})
+    assert r.status_code == 403 and r.json()["error"] == "banned"
+    r = client.get("/api/t/config", headers={"X-Forwarded-For": "203.0.113.7, 198.51.100.2, junk"})
+    assert r.status_code == 200
+
+
+def test_forwarded_header_with_no_valid_ip_falls_back_to_the_peer(settings, monkeypatch):
+    from starlette.requests import Request
+
+    from saas.common import client_ip
+
+    monkeypatch.setattr(settings, "trust_proxy", "forwarded")
+    req = Request({"type": "http", "method": "GET", "path": "/", "headers": [(b"x-forwarded-for", b"junk, also-junk")],
+                   "client": ("203.0.113.9", 1234), "server": ("testserver", 80), "scheme": "http", "query_string": b""})
+    assert client_ip(req) == "203.0.113.9"
+
+
 def test_cidr_ban_and_static_bypass(client, saas_db, settings, monkeypatch):
     from saas.security import bans
 
@@ -268,6 +294,48 @@ def test_html_responses_are_no_store(client):
     r = client.get("/login")
     assert r.headers["content-type"].startswith("text/html")
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_html_500_matches_send_wrapper_no_store_and_csrf(client, settings, monkeypatch):
+    """#181: an HTML 500 (which bypasses send_wrapper) still gets no-store and the csrf cookie rules."""
+    from fastapi.testclient import TestClient
+
+    @client.app.get("/boom-html")
+    def boom_html():
+        raise RuntimeError("boom")
+
+    @client.app.get("/api/boom-json")
+    def boom_json():
+        raise RuntimeError("boom")
+
+    raw = TestClient(client.app, raise_server_exceptions=False)
+    r = raw.get("/boom-html", headers={"Accept": "text/html"})
+    assert r.status_code == 500 and r.headers["content-type"].startswith("text/html")
+    assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["cache-control"] == "no-store"
+    assert "strict-transport-security" not in r.headers
+    cookie = r.headers.get("set-cookie", "")
+    assert cookie.startswith("csrf=") and "Path=/; Max-Age=31536000; SameSite=Lax" in cookie
+    assert "Secure" not in cookie
+
+    token = "a" * 32
+    r = raw.get("/boom-html", headers={"Accept": "text/html", "Cookie": f"csrf={token}"})
+    assert r.status_code == 500 and "set-cookie" not in r.headers
+
+    monkeypatch.setattr(settings, "env", "prod")
+    raw_prod = TestClient(client.app, raise_server_exceptions=False)
+    r = raw_prod.get("/boom-html", headers={"Accept": "text/html"})
+    assert r.status_code == 500
+    cookie = r.headers.get("set-cookie", "")
+    assert cookie.startswith("__Host-csrf=") and cookie.endswith("SameSite=Lax; Secure")
+    assert r.headers["strict-transport-security"].startswith("max-age=")
+    r = raw_prod.get("/boom-html", headers={"Accept": "text/html", "Cookie": f"__Host-csrf={token}"})
+    assert r.status_code == 500 and "set-cookie" not in r.headers
+
+    r = raw_prod.get("/api/boom-json", headers={"Accept": "text/html"})
+    assert r.status_code == 500 and r.json()["error"] == "server_error"
+    assert "set-cookie" not in r.headers and r.headers["cache-control"] == "no-store"
 
 
 def test_ban_snapshot_keeps_stale_data_and_retries_soon_on_db_error(saas_db, monkeypatch):

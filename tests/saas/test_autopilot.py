@@ -569,8 +569,45 @@ def test_skip_and_edit_a_queued_short(client, core, saas_db, ready, yt):
     r = client.post(f"/api/autopilot/queue/{a['id']}/skip", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "skipped"
     assert client.post(f"/api/autopilot/queue/{a['id']}/skip", headers=h).status_code == 409
+    # #183: a title/description edit after the Short left the queue is refused and does not touch the clip.
+    from saas.models.jobs import Clip
+
+    before = saas_db.get(Clip, a["clip_id"]).title
+    r = client.patch(f"/api/autopilot/queue/{a['id']}", json={"title": "After skip"}, headers=h)
+    assert r.status_code == 409 and r.json()["error"] == "already_started"
+    saas_db.expire_all()
+    assert saas_db.get(Clip, a["clip_id"]).title == before
     tick(saas_db, _later(30))
     assert {i.id: i.slot_at for i in items(saas_db)}[b["id"]] == at  # the customer's time is kept
+
+
+def test_edit_race_rolls_back_the_clip_edit_with_the_lost_slot(client, core, saas_db, ready, yt, monkeypatch):
+    """#183: a clip edit is applied only if the same guarded UPDATE still owns the queued item."""
+    from sqlalchemy import update as sql_update
+
+    from saas.jobs import service as jobs
+    from saas.models.autopilot import AutopilotItem
+
+    _made_shorts(saas_db, yt)
+    h = ready["h"]
+    a = client.get("/api/autopilot/queue", headers=h).json()["items"][0]
+    from saas.models.jobs import Clip
+
+    old = saas_db.get(Clip, a["clip_id"]).title
+    real = jobs.update_clip
+
+    def racing_update(db, user_id, clip_id, **kw):
+        # Another worker takes the slot between edit_item's read and its guarded UPDATE.
+        db.execute(sql_update(AutopilotItem).where(AutopilotItem.id == a["id"]).values(status="skipped"))
+        return real(db, user_id, clip_id, **kw)
+
+    monkeypatch.setattr(jobs, "update_clip", racing_update)
+    at = (datetime.now(timezone.utc) + timedelta(days=2)).replace(microsecond=0).isoformat()
+    for payload in ({"title": "Racy title", "at": at}, {"title": "Racy title"}):
+        r = client.patch(f"/api/autopilot/queue/{a['id']}", json=payload, headers=h)
+        assert r.status_code == 409 and r.json()["error"] == "already_started", r.text
+        saas_db.expire_all()
+        assert saas_db.get(Clip, a["clip_id"]).title == old, "the clip edit rolled back with the lost slot"
 
 
 # ---- the brain --------------------------------------------------------------------------------------------------

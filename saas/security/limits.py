@@ -92,6 +92,10 @@ class Limiter:
                         if k != sk and other.blocked_until <= now:
                             evict = k
                             break
+                if evict is None:
+                    # #185: every other key is blocked. Evict the oldest anyway to keep the map hard-bounded;
+                    # trade-off: an evicted blocked key's local count/block can reset while the DB is down.
+                    evict = next((k for k in self._state if k != sk), None)
                 if evict is not None:
                     del self._state[evict]
         elif st.window_start != ws:

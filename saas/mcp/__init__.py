@@ -17,5 +17,7 @@ def mount(app: FastAPI) -> None:
         from ..auth import crypto
 
         crypto.master_key()  # raises SecretKeyMissing: prod never starts without a persistent SAAS_SECRET_KEY
+    # Install-order trap: add_middleware wraps the app, so EdgeGate must be installed last (outermost) — nothing
+    # may add middleware after this call, or it would run outside the gate and miss the signed client IP (#182).
     edge.install(app)
     mount_mcp(app)

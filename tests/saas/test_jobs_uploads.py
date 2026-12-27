@@ -395,19 +395,66 @@ def test_single_upload_quota_sequential_and_happy_path(client, core, saas_db, pr
     assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
 
 
-@pytest.mark.parametrize("declared", [None, 100])
-def test_absent_or_lying_content_length_is_refused_after_streaming(
-        client, core, saas_db, probe_ok, monkeypatch, declared):
-    """#47 backstop: with no or a lying Content-Length the post-stream quota check still refuses the file."""
+def test_absent_content_length_reserves_before_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#180: a streamed body with no Content-Length (the edge proxy path) still reserves up front."""
     import anyio
 
     from saas.auth.errors import ApiError
     from saas.jobs import uploads
 
-    u = make_user(saas_db, f"lie{declared}@example.com", plan="pro")
+    u = make_user(saas_db, "nolen@example.com", plan="pro")
     monkeypatch.setattr(core, "upload_quota_gb", 500_000 / 1024 ** 3)
     body = _mp_body(MP4[:600_000])
-    req = _StreamRequest(body, content_length=declared)
+    req = _StreamRequest(body, content_length=None)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (413, "upload_quota")
+    assert not req.opened and req.consumed == 0, "refused before the body is read"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_absent_content_length_holds_the_request_cap_while_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#180: a no-length upload reserves the request cap (not the plan's larger file cap) and fits a tight quota."""
+    import anyio
+
+    from saas.jobs import uploads
+
+    u = make_user(saas_db, "nolenok@example.com", plan="pro")
+    monkeypatch.setattr(core, "max_upload_mb", 1)  # prod sets 95: request cap is lower than pro plan's 2048 MB cap
+    monkeypatch.setattr(core, "upload_quota_gb", 2 / 1024)  # 2 MiB fits a 1 MiB reserve, not the 2 GiB plan cap
+    probe_ok["duration_s"] = 100.0
+    cap = 1024 * 1024
+    body = _mp_body(MP4[:300_000])
+    seen = {}
+
+    class First(_StreamRequest):
+        async def stream(self):
+            self.opened = True
+            for i in range(0, len(self._body), 64 * 1024):
+                chunk = self._body[i:i + 64 * 1024]
+                self.consumed += len(chunk)
+                if "held" not in seen:
+                    seen["held"] = uploads._inflight_bytes.get(u.id)
+                yield chunk
+
+    req = First(body, content_length=None)
+    up = anyio.run(uploads.receive, req, saas_db, u)
+    assert up.size_bytes == 300_000
+    assert seen["held"] == cap, "reserved the request cap before the bytes were read"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_lying_content_length_is_still_refused_after_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#47/#180 backstop: a lying Content-Length is still caught by the post-stream quota check."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import uploads
+
+    u = make_user(saas_db, "lie100@example.com", plan="pro")
+    monkeypatch.setattr(core, "upload_quota_gb", 500_000 / 1024 ** 3)
+    body = _mp_body(MP4[:600_000])
+    req = _StreamRequest(body, content_length=100)
     with pytest.raises(ApiError) as exc:
         anyio.run(uploads.receive, req, saas_db, u)
     assert (exc.value.status, exc.value.code) == (413, "upload_quota")

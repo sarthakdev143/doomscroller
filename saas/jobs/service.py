@@ -1097,7 +1097,8 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
 
 
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,
-                description: Optional[str] = None, hashtags: Optional[list[str]] = None) -> Clip:
+                description: Optional[str] = None, hashtags: Optional[list[str]] = None,
+                commit: bool = True) -> Clip:
     clip = get_clip(db, user_id, clip_id)
     # The words are the Short's in its language, whatever its frame: they go to its other frames in that language,
     # never to a translated version (its words are another language's).
@@ -1120,7 +1121,10 @@ def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str]
             row.description = description[:5000]
         if tags is not None:
             row.hashtags = list(tags)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return clip
 
 
