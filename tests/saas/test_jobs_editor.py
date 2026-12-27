@@ -482,3 +482,145 @@ def test_clip_files_are_never_cached_by_the_browser(client, core, saas_db, made)
     assert after["video"].content != before["video"].content and signed.content == after["video"].content
     # A numbered version never changes, so it may be cached.
     assert client.get(f"/api/clips/{clip_id}/versions/1/video").headers["cache-control"] == "private, max-age=3600"
+
+
+# ---- concurrency and live-database migration (#65) ---------------------------------------------------------------
+
+@pytest.mark.parametrize("formats_pair", [(["9:16"], ["9:16"]), (["9:16"], ["1:1"])],
+                         ids=["same-format", "disjoint-formats"])
+def test_two_concurrent_renders_queue_one_and_refuse_the_other(core, tmp_path, monkeypatch, formats_pair):
+    """#65: two saves that both pass the active check race to insert; exactly one queues and reserves credits."""
+    import threading
+    from pathlib import Path
+
+    from sqlalchemy.orm import sessionmaker
+
+    from saas.auth.errors import ApiError
+    from saas.billing import catalog, ledger
+    from saas.common import utcnow
+    from saas.db import Base, _make_engine
+    from saas.jobs import editor
+    from saas.models.core import User
+    from saas.models.jobs import Clip, Job
+
+    settings = core
+    eng = _make_engine(f"sqlite:///{(tmp_path / 'race.db').as_posix()}")
+    Base.metadata.create_all(eng)
+    factory = sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
+    db = factory()
+    try:
+        catalog.seed_catalog(db, Path(__file__).with_name("core_catalog.json"))
+        db.commit()
+        u = User(email="race@example.com", email_canonical="race@example.com", email_verified_at=utcnow(),
+                 status="active", plan_slug="pro", referral_code="race1", flags={}, signup_risk={})
+        db.add(u)
+        db.flush()
+        data = Path(settings.data_dir)
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "race_source.mp4").write_bytes(b"x")
+        (data / "race_manifest.json").write_text("{}", encoding="utf-8")
+        first = Job(user_id=u.id, kind="clip", status="done", source_kind="upload")
+        db.add(first)
+        db.flush()
+        clip = Clip(job_id=first.id, user_id=u.id, idx=0, path="race_clip.mp4", title="Race",
+                    manifest_path="race_manifest.json", source_path="race_source.mp4")
+        db.add(clip)
+        db.flush()
+        db.add(Clip(job_id=first.id, user_id=u.id, idx=1, path="race_clip_sq.mp4", title="Race", aspect="1:1",
+                    primary_id=clip.id, manifest_path="race_manifest.json", source_path="race_source.mp4"))
+        ledger.grant(db, u.id, 10, kind="admin_adjust", idempotency_key="race-seed")
+        db.commit()
+        uid, cid = u.id, clip.id
+    finally:
+        db.close()
+    try:
+        monkeypatch.setattr(settings, "rerender_free_per_clip", 0)
+        monkeypatch.setattr(settings, "rerender_credit_cost", 2)
+        real = editor._save_groups
+        barrier = threading.Barrier(2)
+
+        def synced_groups(session, user_id):
+            barrier.wait(timeout=10)
+            return real(session, user_id)
+
+        monkeypatch.setattr(editor, "_save_groups", synced_groups)
+        results = []
+        lock = threading.Lock()
+
+        def attempt(formats):
+            session = factory()
+            try:
+                user = session.get(User, uid)
+                clip_row = session.get(Clip, cid)
+                try:
+                    queued = editor.queue_rerenders(session, user, clip_row, {}, formats=formats)
+                    out = ("ok", [job.id for _row, job in queued])
+                except ApiError as exc:
+                    session.rollback()
+                    out = ("err", exc.status, exc.code)
+                except Exception as exc:  # a race that fails differently should fail the test with its name
+                    session.rollback()
+                    out = ("exc", type(exc).__name__, str(exc))
+                with lock:
+                    results.append(out)
+            finally:
+                session.close()
+
+        threads = [threading.Thread(target=attempt, args=(formats,)) for formats in formats_pair]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        assert not any(t.is_alive() for t in threads)
+        assert len(results) == 2, results
+        ok = [r for r in results if r[0] == "ok"]
+        refused = [r for r in results if r[0] == "err"]
+        assert len(ok) == 1 and len(ok[0][1]) == 1, results
+        assert len(refused) == 1 and refused[0][1:] == (409, "rerender_in_progress"), results
+        check = factory()
+        try:
+            assert check.query(Job).filter(Job.kind == "rerender", Job.user_id == uid).count() == 1
+            assert ledger.balance(check, uid) == 8  # one 2-credit hold; the refused save reserved nothing
+        finally:
+            check.close()
+    finally:
+        eng.dispose()
+
+
+def test_existing_database_gains_the_active_rerender_index(tmp_path):
+    from sqlalchemy import inspect, text
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    from saas import models  # noqa: F401
+    from saas.common import utcnow
+    from saas.db import Base, _make_engine, add_missing_indexes
+    from saas.models.core import User
+    from saas.models.jobs import Job
+
+    eng = _make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    Base.metadata.create_all(eng)
+    with eng.begin() as conn:
+        conn.execute(text('DROP INDEX "uq_jobs_active_rerender"'))
+    assert "uq_jobs_active_rerender" not in {ix["name"] for ix in inspect(eng).get_indexes("jobs")}
+    assert add_missing_indexes(eng) == ["uq_jobs_active_rerender"]
+    assert "uq_jobs_active_rerender" in {ix["name"] for ix in inspect(eng).get_indexes("jobs")}
+    # Recreated partial, with its predicate compiled into the DDL: a finished save never blocks the next one, NULL
+    # sibling formats don't collide, and a second active save for the same clip group does.
+    with Session(eng) as db:
+        u = User(email="old@example.com", email_canonical="old@example.com", email_verified_at=utcnow(),
+                 status="active", plan_slug="pro", referral_code="old1", flags={}, signup_risk={})
+        db.add(u)
+        db.flush()
+        db.add(Job(user_id=u.id, kind="rerender", clip_id="c1", status="done", source_kind="clip",
+                   rerender_claim="group1"))
+        db.add(Job(user_id=u.id, kind="rerender", clip_id="c1", status="queued", source_kind="clip",
+                   rerender_claim="group1"))
+        db.add(Job(user_id=u.id, kind="rerender", clip_id="c2", status="queued", source_kind="clip"))
+        db.commit()
+        db.add(Job(user_id=u.id, kind="rerender", clip_id="c2", status="queued", source_kind="clip",
+                   rerender_claim="group1"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+    eng.dispose()

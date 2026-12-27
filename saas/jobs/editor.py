@@ -39,6 +39,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.clipper import languages
@@ -499,34 +500,40 @@ def queue_rerenders(db: Session, user: User, clip: Clip, spec: Any, *, via: str 
     feats = catalog.features_for(db, user)
     queued: list[tuple[Clip, Job]] = []
     now = utcnow()
-    for n, row in enumerate(rows):
-        cost = _next_cost(db, row)
-        # Created a microsecond apart, so the worker renders them in order: the format opened in the editor's frame
-        # set first (the first one made), then the others.
-        job = Job(user_id=user.id, kind="rerender", clip_id=row.id, status="queued", stage="queued", progress=0.0,
-                  created_at=now + timedelta(microseconds=n),
-                  source_kind="clip", source_title=row.title, source_duration_s=row.duration_s,
-                  options={"spec": spec, "group": primary.id, "aspect": row.aspect or "9:16"},
-                  priority=int(feats.get("priority", 0)) + 1, watermark=bool(feats.get("watermark", True)), via=via,
-                  credits_reserved=cost, funding="credits" if cost else "included")
-        db.add(job)
-        db.flush()
-        queued.append((row, job))
-    total = sum(job.credits_reserved for _, job in queued)
-    for _, job in queued:
-        if not job.credits_reserved:
-            continue
-        try:
-            ledger.reserve(db, user.id, job.id, job.credits_reserved)
-        except ledger.InsufficientCredits as exc:
-            db.rollback()
-            have = ledger.balance(db, user.id)
-            paid = sum(1 for _, j in queued if j.credits_reserved)
-            what = "another one costs" if len(queued) == 1 else f"rendering {plural(paid, 'format')} costs"
-            raise ApiError(402, "insufficient_credits",
-                           f"Your free edits for this clip are used up; {what} {total} credit(s) and you have "
-                           f"{have}.", needed=total, balance=have) from None
-    db.commit()
+    try:
+        for n, row in enumerate(rows):
+            cost = _next_cost(db, row)
+            # Created a microsecond apart, so the worker renders them in order: the format opened in the editor's frame
+            # set first (the first one made), then the others.
+            job = Job(user_id=user.id, kind="rerender", clip_id=row.id, rerender_claim=primary.id if n == 0 else None,
+                      status="queued", stage="queued", progress=0.0,
+                      created_at=now + timedelta(microseconds=n),
+                      source_kind="clip", source_title=row.title, source_duration_s=row.duration_s,
+                      options={"spec": spec, "group": primary.id, "aspect": row.aspect or "9:16"},
+                      priority=int(feats.get("priority", 0)) + 1, watermark=bool(feats.get("watermark", True)), via=via,
+                      credits_reserved=cost, funding="credits" if cost else "included")
+            db.add(job)
+            db.flush()
+            queued.append((row, job))
+        total = sum(job.credits_reserved for _, job in queued)
+        for _, job in queued:
+            if not job.credits_reserved:
+                continue
+            try:
+                ledger.reserve(db, user.id, job.id, job.credits_reserved)
+            except ledger.InsufficientCredits as exc:
+                db.rollback()
+                have = ledger.balance(db, user.id)
+                paid = sum(1 for _, j in queued if j.credits_reserved)
+                what = "another one costs" if len(queued) == 1 else f"rendering {plural(paid, 'format')} costs"
+                raise ApiError(402, "insufficient_credits",
+                               f"Your free edits for this clip are used up; {what} {total} credit(s) and you have "
+                               f"{have}.", needed=total, balance=have) from None
+        db.commit()
+    except IntegrityError:
+        # #65: a racing save inserted its active re-render first (uq_jobs_active_rerender); roll back before reserving.
+        db.rollback()
+        raise ApiError(409, "rerender_in_progress", "This clip is already being re-rendered. Wait for it to finish.") from None
     return queued
 
 

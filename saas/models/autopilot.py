@@ -73,6 +73,8 @@ class AutopilotVideo(Base):
     status: Mapped[str] = mapped_column(String(12), default="new", index=True)
     job_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     message: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    # #66: credits the last refused attempt needed, so earlier rounds wait without probing yt-dlp again.
+    credits_needed: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 

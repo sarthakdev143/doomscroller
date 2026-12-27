@@ -375,6 +375,27 @@ def _short_hint(free_m: int, free_s: int, credits: int) -> str:
             f"{credits} minutes this video needs to start.")
 
 
+def _least_credits(opts: JobOptions) -> int:
+    """The fewest credits any job with these options can need to start, before its source is probed."""
+    n = max(1, int(settings.finished_minute_multiplier))
+    return n * int(opts.minutes or 5) if opts.output == "highlights" else n
+
+
+def _refuse_unfundable_probe(db: Session, user: User, opts: JobOptions) -> None:
+    """Refuse a URL job whose funding cannot cover even its least quote, before yt-dlp runs (#66)."""
+    need = _least_credits(opts)
+    bal = ledger.balance(db, user.id)
+    if bal >= need:
+        return
+    free_m, free_s = ledger.free_balance(db, user.id)
+    if free_m >= need and free_s >= 1:
+        return
+    raise ApiError(402, "insufficient_credits",
+                   f"This video needs {need} credits to start; you have {bal}."
+                   f"{_short_hint(free_m, free_s, need)}",
+                   needed=need, balance=bal, free_minutes=free_m, free_shorts=free_s)
+
+
 def probe_links(links: list[str]) -> list[dict]:
     """Each link of a highlights job checked and probed as a single link is, in order; the same page twice, or the
     same video re-uploaded (same title and length to the second), is 400 `duplicate_source`."""
@@ -594,6 +615,7 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
     if source_urls is not None and len(source_urls) == 1:
         source_url, source_urls = source_urls[0], None
     if source_urls:
+        _refuse_unfundable_probe(db, user, opts)
         metas = probe_links(list(source_urls))
         duration = round(sum(float(m["duration_s"]) for m in metas), 2)
         job.source_kind = "url"
@@ -604,6 +626,7 @@ def create_job(db: Session, user: User, *, source_url: Optional[str] = None, upl
         job.source_thumbnail = metas[0]["thumbnail"]
     elif source_url:
         safe = ssrf.validate_url(source_url)
+        _refuse_unfundable_probe(db, user, opts)
         meta = probe.ytdlp_metadata(safe)
         duration = meta["duration_s"]
         job.source_kind = "url"

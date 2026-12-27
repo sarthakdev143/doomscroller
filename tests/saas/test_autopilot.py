@@ -357,6 +357,67 @@ def test_a_failed_job_uses_no_credits(client, core, saas_db, ready, yt):
     assert ledger.balance(saas_db, ready["user"].id) == before and items(saas_db) == []
 
 
+def test_a_broke_channel_does_not_probe_ytdlp_or_loop(client, core, saas_db, ready, yt, monkeypatch):
+    """#66: a channel out of minutes refuses before yt-dlp, and repeated rounds do not probe again."""
+    from saas.billing import ledger
+    from saas.jobs import probe
+
+    tick(saas_db)
+    u = saas_db.merge(ready["user"])
+    ledger.debit(saas_db, u.id, ledger.balance(saas_db, u.id), kind="admin_adjust", idempotency_key="drain")
+    saas_db.commit()
+    calls = []
+    answer = probe.ytdlp_metadata
+    monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: (calls.append(url), answer(url))[1])
+    yt.upload("new00000001")
+    for minutes in (16, 17, 18):
+        tick(saas_db, _later(minutes))
+    assert calls == [] and autopilot_jobs(saas_db) == []
+    assert videos(saas_db)["new00000001"].status == "new"
+    row = channel_row(saas_db)
+    assert row.notice_code == "credits" and "out of minutes" in row.notice
+
+    ledger.grant(saas_db, u.id, 100, kind="admin_adjust", idempotency_key="topup")
+    saas_db.commit()
+    tick(saas_db, _later(19))
+    assert len(calls) == 1 and len(autopilot_jobs(saas_db)) == 1
+    assert videos(saas_db)["new00000001"].status == "job" and channel_row(saas_db).notice is None
+
+
+def test_a_channel_short_of_credits_does_not_probe_again_until_topped_up(client, core, saas_db, ready, yt,
+                                                                          sources, monkeypatch):
+    """#66: a quote above the balance keeps the upload waiting without re-probing every minute."""
+    from saas.billing import ledger
+    from saas.jobs import probe
+
+    tick(saas_db)
+    sources["meta"]["duration_s"] = 3600.0  # 60 source minutes -> a 60-credit quote
+    u = saas_db.merge(ready["user"])
+    ledger.debit(saas_db, u.id, ledger.balance(saas_db, u.id) - 10, kind="admin_adjust",
+                 idempotency_key="leave-10")
+    saas_db.commit()
+    calls = []
+    answer = probe.ytdlp_metadata
+    monkeypatch.setattr(probe, "ytdlp_metadata", lambda url: (calls.append(url), answer(url))[1])
+    yt.upload("new00000001")
+    tick(saas_db, _later(16))
+    assert len(calls) == 1 and autopilot_jobs(saas_db) == []
+    assert videos(saas_db)["new00000001"].status == "new" and channel_row(saas_db).notice_code == "credits"
+    for minutes in (17, 18, 19):
+        tick(saas_db, _later(minutes))
+    assert len(calls) == 1 and autopilot_jobs(saas_db) == []
+    assert videos(saas_db)["new00000001"].status == "new"
+    ledger.grant(saas_db, u.id, 20, kind="admin_adjust", idempotency_key="small-topup")
+    saas_db.commit()
+    tick(saas_db, _later(20))
+    assert len(calls) == 1 and autopilot_jobs(saas_db) == []
+    ledger.grant(saas_db, u.id, 30, kind="admin_adjust", idempotency_key="full-topup")
+    saas_db.commit()
+    tick(saas_db, _later(21))
+    assert len(calls) == 2 and len(autopilot_jobs(saas_db)) == 1
+    assert videos(saas_db)["new00000001"].status == "job" and channel_row(saas_db).notice is None
+
+
 # ---- queue and posting ------------------------------------------------------------------------------------------
 
 def _made_shorts(saas_db, yt, start=16):
