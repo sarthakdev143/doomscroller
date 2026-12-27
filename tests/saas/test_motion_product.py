@@ -633,3 +633,131 @@ def test_a_story_job_speaks_english_only():
     assert service.parse_options({**base, "language": "en"}).template == "story"
     with pytest.raises(ApiError):
         service.parse_options({**base, "language": "hi"})
+
+
+# ---------------------------------------------------------------- cycle-3 regressions (#111, #117, #118)
+
+def test_a_cancel_while_the_motion_result_is_saved_still_wins(client, core, saas_db, gha, monkeypatch):
+    """#111: _succeed read cancel_requested from its own stale identity map; cancel during row building was lost."""
+    from saas.billing import ledger
+    from saas.db import SessionLocal
+    from saas.jobs import engine as engine_mod, service, storage
+    from saas.models.jobs import Clip, Job
+    from saas.render.monitor import finalizer
+
+    u, h, job, _w, _e = _reviewed(client, saas_db, "stale-cancel@example.com")
+    service.confirm_script(saas_db, u.id, job["id"], accept_flags=True)
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    row.status, row.stage, row.attempts = "rendering", "rendering", 1
+    saas_db.commit()
+    out_dir = storage.job_dir(u.id, job["id"]) / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    vid = out_dir / "motion.mp4"
+    vid.write_bytes(engine_mod._MOCK_MP4)
+
+    real_held, fired = ledger.held, {"n": 0}
+
+    def held_then_cancel(db, job_id, **kw):
+        if fired["n"] == 0:
+            fired["n"] += 1
+            db2 = SessionLocal()
+            try:
+                service.cancel_job(db2, u.id, job_id)
+            finally:
+                db2.close()
+        return real_held(db, job_id, **kw)
+
+    monkeypatch.setattr(ledger, "held", held_then_cancel)
+    finalizer(SessionLocal)._succeed(job["id"], {"source": {}, "clips": [{"path": str(vid), "duration_s": 40.0}]},
+                                     out_dir)
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    assert fired["n"] == 1 and row.cancel_requested
+    assert row.status == "canceled" and row.credits_charged == 0 and row.credits_reserved == 0
+    assert _balance(saas_db, u) == 50
+    assert saas_db.query(Clip).filter(Clip.job_id == job["id"]).count() == 0
+
+
+def test_a_failed_rewrite_does_not_use_up_the_quota(client, core, saas_db, gha):
+    """#117: a rewrite the AI could not produce still incremented the rewrite counter."""
+    from saas.jobs.engine import MockEngine
+    from saas.models.jobs import Job
+
+    class NoneRewrite(MockEngine):
+        def motion_rewrite(self, **kw):
+            self._motion_step("rewrite")
+            return None
+
+    u, h, job, _w, _e = _reviewed(client, saas_db, "rwfail@example.com")
+    r = client.post(f"/api/jobs/{job['id']}/script/rewrite", json={"beat": "scenes.1"}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    _worker(NoneRewrite())[0].run_one()
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    assert row.status == "review" and row.script["rewrites"] == 0
+    assert "couldn't rewrite" in (row.notes or [""])[0]
+    view = client.get(f"/api/jobs/{job['id']}/script", headers=h).json()
+    assert view["rewrites_left"] == 3 and view["status"] == "review"
+
+
+def test_a_cancel_before_the_motion_handoff_ends_canceled_with_no_dispatch(client, core, saas_db, gha, monkeypatch):
+    """#118: a cancel landing after the claim was ignored: _render_motion handed the script to a runner anyway."""
+    from saas.db import SessionLocal
+    from saas.jobs import service
+    from saas.jobs.worker import Worker
+    from saas.models.jobs import Job
+    from saas.models.render import RenderDispatch
+
+    u, h, job, w, _e = _reviewed(client, saas_db, "prehandoff@example.com")
+    r = client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    orig = Worker._render_motion
+
+    def cancel_first(self, job_id, options, state, watermark, *, local_only):
+        db2 = SessionLocal()
+        try:
+            service.cancel_job(db2, u.id, job_id)
+        finally:
+            db2.close()
+        return orig(self, job_id, options, state, watermark, local_only=local_only)
+
+    monkeypatch.setattr(Worker, "_render_motion", cancel_first)
+    w.run_one()
+    saas_db.expire_all()
+    row = saas_db.get(Job, job["id"])
+    assert row.cancel_requested and row.status == "canceled"
+    assert row.credits_charged == 0 and row.credits_reserved == 0 and _balance(saas_db, u) == 50
+    assert not gha.dispatches
+    assert saas_db.query(RenderDispatch).filter(RenderDispatch.job_id == job["id"]).count() == 0
+
+
+def test_story_edits_reject_what_the_cartoon_cannot_draw(client, core, saas_db, gha):
+    """#116: an undrawable story edit was accepted and failed only at render, after TTS was paid."""
+    from saas.auth.errors import ApiError
+    from saas.jobs import service
+    from saas.models.jobs import Job
+
+    u, _h, job, _w, _e = _reviewed(client, saas_db, "story-edit@example.com")
+    row = saas_db.get(Job, job["id"])
+    story_script = {"title": "T", "template": "story",
+                    "cast": {"roy": {"model": "mpfb:ranger", "size": 1.75, "dim": "h", "look": ""}},
+                    "scenes": [{"kind": "beat", "say": f"Line {i} spoken here now", "place": "lake",
+                                "shots": [{"subject": "roy", "action": "run", "expression": "neutral",
+                                           "camera": "push_in", "size": "medium", "props": ["rod"],
+                                           "place": "lake", "cut_on": "Line"}]} for i in range(4)]}
+    row.script = {"script": story_script, "checked": True, "checks": {}, "confirmed": False, "rewrites": 0,
+                  "post": {"title": "T", "description": "d", "hashtags": []}}
+    saas_db.commit()
+    good = [{"id": f"scenes.{i}", "say": f"Line {i} spoken here now", "place": "lake",
+             "shots": [{"subject": "roy", "action": "run", "expression": "neutral",
+                        "camera": "push_in", "size": "medium", "props": ["rod"],
+                        "place": "lake", "cut_on": "Line"}]} for i in range(4)]
+    view = service.update_script(saas_db, u.id, job["id"], beats=good)
+    assert view["beats"][0]["shots"][0]["action"] == "run"
+    bad = [dict(b, shots=[{"subject": "ghost", "action": "bogus_action_xyz", "expression": "neutral",
+                           "camera": "push_in", "size": "medium", "props": ["office_laptop"],
+                           "place": "office", "cut_on": "Line"}]) for b in good]
+    with pytest.raises(ApiError) as err:
+        service.update_script(saas_db, u.id, job["id"], beats=bad)
+    assert err.value.status == 400 and err.value.code == "invalid_script"

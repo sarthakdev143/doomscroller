@@ -246,6 +246,25 @@ def _bytes_received_now(dispatch_id: str) -> int:
         db.close()
 
 
+def _is_number(value: object) -> bool:
+    return value is None or (isinstance(value, (int, float)) and not isinstance(value, bool))
+
+
+def _strings_in(doc: object, known: dict) -> set:
+    """The staged paths a manifest names anywhere in its JSON (its sidecar assets)."""
+    found: set = set()
+    stack = [doc]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+        elif isinstance(value, str) and value in known:
+            found.add(value)
+    return found
+
+
 # ---- routes -------------------------------------------------------------------------------------
 
 @router.get("/ping")
@@ -407,7 +426,10 @@ async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: i
             return _err(409, "offset_mismatch", "Resume from the byte this server has.", have=have)
         budget = min(total - have, part_cap)
         # B-N3: re-read inside the per-dispatch lock (the auth snapshot goes stale under parallel files).
-        room = render_settings.render_max_job_mb * 1024 * 1024 - _bytes_received_now(ctx.dispatch_id)
+        # Partial files use disk without being charged yet, so count them too or the job cap can be bypassed.
+        out_dir = stage / "out"
+        parts = sum(p.stat().st_size for p in out_dir.rglob("*.part") if p.is_file()) if out_dir.is_dir() else 0
+        room = render_settings.render_max_job_mb * 1024 * 1024 - _bytes_received_now(ctx.dispatch_id) - parts
         if budget > room:
             return _err(413, "job_too_large", "This render has uploaded more than a job may.")
         part.parent.mkdir(parents=True, exist_ok=True)
@@ -435,8 +457,6 @@ async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: i
             await anyio.to_thread.run_sync(f.close)
             if too_big:
                 await anyio.to_thread.run_sync(lambda: os.truncate(part, have))
-                written = 0
-            await anyio.to_thread.run_sync(_add_bytes, ctx.dispatch_id, written)
         if too_big:
             return _err(413, "payload_too_large", "More bytes than offset/total allow.")
         size = have + written
@@ -449,6 +469,7 @@ async def _receive(request: Request, ctx: Ctx, stage: Path, path: str, offset: i
         await anyio.to_thread.run_sync(os.replace, part, final)
         index[rel] = {"size": size, "sha256": digest}
         await anyio.to_thread.run_sync(_write_index, stage, index)
+        await anyio.to_thread.run_sync(_add_bytes, ctx.dispatch_id, size)  # only accepted bytes use the budget
         return {"have": size, "complete": True}
 
 
@@ -478,13 +499,33 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
     result = body.get("result") if isinstance(body.get("result"), dict) else None
     job_row = db.get(Job, job_id)
     most = clip_ceiling(job_row.source_duration_s if job_row is not None else 0)  # the length guard, no plan cap
-    if result is None or not isinstance(result.get("clips"), list) or len(result["clips"]) > most:
-        return _err(400, "bad_result", f"result.clips must be a list of at most {most} clips (one per 30 s of source).")
+    if result is None or not isinstance(result.get("clips"), list) or not 1 <= len(result["clips"]) <= most:
+        return _err(400, "bad_result", f"result.clips must be a list of 1 to {most} clips (one per 30 s of source).")
     if not isinstance(result.get("warnings"), (list, type(None))):
         return _err(400, "bad_result", "warnings must be a list.")
+    src_in = result.get("source")
+    if src_in is not None and (not isinstance(src_in, dict) or not _is_number(src_in.get("duration_s"))):
+        return _err(400, "bad_result", "result.source must be an object with a numeric duration_s.")
+    found = result.get("moments_found")
+    if found is not None and (isinstance(found, bool) or not isinstance(found, int)):
+        return _err(400, "bad_result", "moments_found must be a whole number.")
     for c in result["clips"]:
-        if isinstance(c, dict) and not isinstance(c.get("renditions"), (list, type(None))):
+        if not isinstance(c, dict):
+            return _err(400, "bad_result", "Each clip must be an object.")
+        for key in ("duration_s", "start_s", "end_s", "score", "source_start_s", "source_end_s"):
+            if key in c and not _is_number(c.get(key)):
+                return _err(400, "bad_result", f"clip {key} must be a number.")
+        if not isinstance(c.get("renditions"), (list, type(None))):
             return _err(400, "bad_result", "Each clip's renditions must be a list.")
+        for r in c.get("renditions") or []:
+            if not isinstance(r, dict):
+                return _err(400, "bad_result", "Each rendition must be an object.")
+            for key in ("duration_s", "start_s", "end_s"):
+                if key in r and not _is_number(r.get(key)):
+                    return _err(400, "bad_result", f"rendition {key} must be a number.")
+        for key in _CLIP_FILE_KEYS:
+            if c.get(key) is not None and not isinstance(c.get(key), str):
+                return _err(400, "bad_result", f"clip {key} must be a file path.")
     stage = staging(ctx)
     index = _read_index(stage)
     files_in = body.get("files") or []
@@ -499,8 +540,6 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
             return _err(400, "missing_file", "A listed file was not uploaded completely.", path=str(f.get("path"))[:300])
     clips = []
     for c in result["clips"]:
-        if not isinstance(c, dict):
-            return _err(400, "bad_result", "Each clip must be an object.")
         c = dict(c)
         for key in _CLIP_FILE_KEYS:
             value = c.get(key)
@@ -527,6 +566,27 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
                 frames.append(r)
         c["renditions"] = frames
         clips.append(c)
+
+    # Every staged file must be accounted for by the result or a clip's manifest, or it would be moved into the
+    # job's out folder with no row naming it (and never cleaned up).
+    referenced = {c[key] for c in clips for key in _CLIP_FILE_KEYS if c.get(key)}
+    for c in clips:
+        for r in c.get("renditions") or []:
+            referenced.update(r[key] for key in ("path", "thumbnail_path") if r.get(key))
+        referenced |= _strings_in(c, index)
+    for rel in list(referenced):
+        if (stage / "out" / rel).suffix.lower() == ".json":
+            try:
+                doc = json.loads((stage / "out" / rel).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            referenced |= _strings_in(doc, index)
+    staged = stage / "out"
+    staged_files = {p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()} \
+        if staged.is_dir() else set()
+    leftover = sorted((staged_files | set(index)) - referenced)
+    if leftover:
+        return _err(400, "bad_result", "Every uploaded file must belong to the result.", path=leftover[0][:300])
 
     if not dispatcher._guarded(db, d.id, ("running",), state="finishing"):
         return _err(409, "dispatch_inactive", "This hand-off is no longer live.")

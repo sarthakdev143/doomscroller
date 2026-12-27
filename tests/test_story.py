@@ -169,3 +169,81 @@ def test_strict_clean_rejects_malformed_props_and_unknown_others():
         bad_others = _cartoon_reply()
         bad_others["scenes"][0]["shots"][0]["others"] = raw
         assert story.clean(bad_others, short.CATALOG) is None
+
+
+def test_strict_clean_rejects_every_silent_drop():
+    """#110: strict clean must fail closed on anything it would drop or truncate silently."""
+    short = _cartoon()
+    good = _cartoon_reply()
+    assert story.clean(good, short.CATALOG) is not None
+
+    dup = _cartoon_reply()
+    dup["cast"].append({"id": "roy", "kind": "ranger", "look": "x"})
+    assert story.clean(dup, short.CATALOG) is None
+
+    bad_cast = _cartoon_reply()
+    bad_cast["cast"].append("junk")
+    assert story.clean(bad_cast, short.CATALOG) is None
+
+    bad_kind = _cartoon_reply()
+    bad_kind["scenes"][1]["kind"] = "bogus_kind"
+    assert story.clean(bad_kind, short.CATALOG) is None
+
+    no_say = _cartoon_reply()
+    no_say["scenes"][1]["say"] = ""
+    assert story.clean(no_say, short.CATALOG) is None
+
+    bad_scene = _cartoon_reply()
+    bad_scene["scenes"][1] = "junk"
+    assert story.clean(bad_scene, short.CATALOG) is None
+
+    bad_shot = _cartoon_reply()
+    bad_shot["scenes"][1]["shots"].append("junk")
+    assert story.clean(bad_shot, short.CATALOG) is None
+
+    many_props = _cartoon_reply()
+    many_props["scenes"][0]["shots"][0]["props"] = ["stick", "rod", "mug", "laundry"]
+    assert story.clean(many_props, short.CATALOG) is None
+
+    many_shots = _cartoon_reply()
+    shot = many_shots["scenes"][0]["shots"][0]
+    many_shots["scenes"][0]["shots"] = [shot, shot, shot, shot]
+    assert story.clean(many_shots, short.CATALOG) is None
+
+    many_others = _cartoon_reply()
+    other = {"who": "chief", "action": "point", "expression": "shock"}
+    many_others["scenes"][0]["shots"][0]["others"] = [other, other, other, other]
+    assert story.clean(many_others, short.CATALOG) is None
+
+    for field, raw in (("cast", {}), ("scenes", {})):
+        bad_list = _cartoon_reply()
+        bad_list[field] = raw
+        assert story.clean(bad_list, short.CATALOG) is None
+
+    # the film default keeps its reported closest-match behaviour
+    film = _reply("Film")
+    film["scenes"][0]["shots"][0]["props"] = ["zzzz"]
+    film["scenes"][1]["kind"] = "bogus_kind"
+    got = story.clean(film)
+    assert got is not None and got["scenes"][1]["kind"] == "beat"
+
+
+def test_board_rejects_bool_count_bogus_later_cut_and_duplicate_props():
+    """#115: bool counts, a bogus cut_on on a later shot, and duplicate props/gags are not silently accepted."""
+    short = _cartoon()
+    script = _script()
+
+    assert story.clean_board(_board(_shot(count=True)), script, short.CATALOG) is None
+
+    bad_cut = story.clean_board(_board(_shot(), _shot(cut_on="bogusword")), script, short.CATALOG)
+    assert bad_cut is None
+    first_cut = story.clean_board(_board(_shot(cut_on="bogusword")), script, short.CATALOG)
+    assert first_cut is not None
+    assert first_cut["lines"][0]["phrases"][0]["shots"][0]["cut_on"] == "he"
+
+    dup = story.clean_board(_board(_shot(props=["stick", "stick"], gags=["dust_cloud", "dust_cloud"])), script,
+                            short.CATALOG)
+    assert dup is not None
+    shot = dup["lines"][0]["phrases"][0]["shots"][0]
+    assert shot["props"] == ["stick"] and shot["gags"] == ["dust_cloud"]
+    assert dup["plan_report"] == []

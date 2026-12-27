@@ -461,6 +461,90 @@ def test_a_completion_that_died_is_released(client, core, saas_db, probe_ok, sma
     assert client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h).status_code == 201
 
 
+def test_a_completion_that_died_after_moving_data_restores_the_file(client, core, saas_db, probe_ok, small_parts):
+    """#109: death after moving data.bin to the completion temp lost the upload (500 upload_corrupt)."""
+    from saas.common import utcnow
+    from saas.jobs import chunked, service, storage
+    from saas.models.uploads import UploadSession
+
+    make_user(saas_db, "diedmove@example.com", plan="pro")
+    h = login(client, "diedmove@example.com")
+    data = video(60_000)
+    sid = start(client, h, data).json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        assert put(client, h, sid, n, p).status_code == 200
+    s = saas_db.get(UploadSession, sid)
+    tmp = storage.uploads_dir(s.user_id) / f".{sid}.part"
+    os.replace(chunked.data_path(s), tmp)
+    s.state, s.updated_at = "completing", utcnow() - timedelta(minutes=31)
+    saas_db.commit()
+    r = client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    saas_db.expire_all()
+    assert saas_db.get(UploadSession, sid).state == "complete"
+    assert not tmp.exists()
+
+
+def test_cleanup_restores_a_stale_completion_before_releasing_or_expiring(client, core, saas_db, probe_ok,
+                                                                          small_parts):
+    """#109: cleanup_abandoned also releases stale completions; the moved data must come back (and expire cleanly)."""
+    from saas.common import utcnow
+    from saas.jobs import chunked, service, storage
+    from saas.models.uploads import UploadSession
+
+    u = make_user(saas_db, "diedclean@example.com", plan="pro")
+    h = login(client, "diedclean@example.com")
+    data = video(60_000)
+    sid = start(client, h, data).json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        assert put(client, h, sid, n, p).status_code == 200
+    s = saas_db.get(UploadSession, sid)
+    tmp = storage.uploads_dir(u.id) / f".{sid}.part"
+    os.replace(chunked.data_path(s), tmp)
+    s.state, s.updated_at = "completing", utcnow() - timedelta(hours=1)
+    saas_db.commit()
+    assert service.cleanup_retention(saas_db)["upload_sessions"]["released"] == 1
+    assert saas_db.get(UploadSession, sid).state == "open" and chunked.data_path(s).is_file() and not tmp.exists()
+    assert client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h).status_code == 201
+
+    sid2 = start(client, h, data).json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        assert put(client, h, sid2, n, p).status_code == 200
+    s2 = saas_db.get(UploadSession, sid2)
+    t2 = storage.uploads_dir(u.id) / f".{sid2}.part"
+    os.replace(chunked.data_path(s2), t2)
+    s2.state, s2.updated_at, s2.expires_at = "completing", utcnow() - timedelta(hours=1), utcnow() - timedelta(minutes=1)
+    saas_db.commit()
+    assert service.cleanup_retention(saas_db)["upload_sessions"]["expired"] >= 1
+    saas_db.expire_all()
+    assert saas_db.get(UploadSession, sid2).state == "expired"
+    assert not t2.exists() and not chunked.session_dir(saas_db.get(UploadSession, sid2)).exists()
+
+
+def test_completion_with_genuinely_missing_data_still_fails_and_leaves_no_temp(client, core, saas_db, probe_ok,
+                                                                               small_parts):
+    """#109: no temp to restore is still corruption, not a silent pass."""
+    from saas.common import utcnow
+    from saas.jobs import chunked
+    from saas.models.uploads import UploadSession
+
+    make_user(saas_db, "diedgone@example.com", plan="pro")
+    h = login(client, "diedgone@example.com")
+    data = video(60_000)
+    sid = start(client, h, data).json()["upload_session_id"]
+    for n, p in enumerate(chunks(data)):
+        assert put(client, h, sid, n, p).status_code == 200
+    s = saas_db.get(UploadSession, sid)
+    chunked.data_path(s).unlink()
+    s.state, s.updated_at = "completing", utcnow() - timedelta(minutes=31)
+    saas_db.commit()
+    r = client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+    assert r.status_code == 500 and r.json()["error"] == "upload_corrupt"
+    saas_db.expire_all()
+    s = saas_db.get(UploadSession, sid)
+    assert s.state == "failed" and s.error_code == "upload_corrupt"
+
+
 def test_uploads_are_private_resumable_and_discardable(client, core, saas_db, probe_ok, small_parts):
     make_user(saas_db, "mine@example.com", plan="pro")
     h = login(client, "mine@example.com")

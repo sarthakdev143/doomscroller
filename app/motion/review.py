@@ -57,10 +57,24 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
     if len(edited or []) != len(olds) or set(by_id) != {b["id"] for b in olds}:
         raise ValueError("Send every beat of the script once.")
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
-    if script["template"] in ("story3d", "story"):  # story.clean checked its shot plan when written; edits change words
+    if script["template"] in ("story3d", "story"):  # edits change words; the shot plan stays as reviewed
         out = {**script, "scenes": [{k: v for k, v in m.items() if k != "id"} for m in merged]}
         if not all(scripts._text(s.get("say"), 220) for s in out["scenes"]):
             raise ValueError("Every beat needs its words.")
+        if script["template"] == "story":  # the cartoon draws only its catalog; reject undrawable edits now (#116)
+            from . import story
+            from .cartoon import product
+
+            cast = script.get("cast") if isinstance(script.get("cast"), dict) else {}
+            raw = {**out, "cast": [{"id": cid, "kind": str(v.get("model", "")).removeprefix("mpfb:"),
+                                    "look": v.get("look", "")} for cid, v in cast.items() if isinstance(v, dict)]}
+            cleaned = story.clean(raw, story.cartoon_catalog())
+            if cleaned is None:
+                raise ValueError("The shots must fit what the cartoon can draw.")
+            try:
+                product._require_cartoon_drawable({}, cleaned)
+            except ValueError as exc:
+                raise ValueError(f"The shots must fit what the cartoon can draw: {exc}") from None
         return out, {b["id"]: b["id"] for b in olds}
     head = {k: (heading or {}).get(k, script.get(k)) for k in ("title", "unit") if k in script}
     rest = {k: v for k, v in script.items() if k not in ("schema", "template")}

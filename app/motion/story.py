@@ -117,13 +117,21 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
     people, animals = cat["people"], cat["animals"]
     first_person = next(iter(people))
     cast = {}
+    if strict and not isinstance(reply.get("cast"), list):
+        return None
     for c in reply.get("cast") if isinstance(reply.get("cast"), list) else []:
+        if strict and not isinstance(c, dict):
+            return None
         cid = re.sub(r"[^a-z0-9_]", "", str((c or {}).get("id", "")).lower())[:16] if isinstance(c, dict) else ""
         if not cid or cid in cast:
+            if strict:
+                return None
             continue
         kind = _closest(c.get("kind"), {*people, *animals}, "cast", f"cast {cid}", report,
                         "woman" if "woman" in people else first_person, exact_only=strict)
         if kind is None:
+            if strict:
+                return None
             continue
         dim, size = animals.get(kind, ("h", 1.75 if kind.startswith("man") else 1.66))
         cast[cid] = {"model": kind if kind in animals else f"mpfb:{kind}", "size": size, "dim": dim,
@@ -131,9 +139,15 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
     if not cast:
         return None
     scenes = []
+    if strict and not isinstance(reply.get("scenes"), list):
+        return None
     for i, s in enumerate(reply.get("scenes") if isinstance(reply.get("scenes"), list) else []):
+        if strict and not isinstance(s, dict):
+            return None
         say = scripts._text((s or {}).get("say"), 220) if isinstance(s, dict) else ""
         if not say:
+            if strict:
+                return None
             continue
         places = cat["places"]
         place = _closest(s.get("place"), places, "place", f"scene {i}", report, "room" if "room" in places else
@@ -141,9 +155,16 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
         if strict and place is None:
             return None
         said = {re.sub(r"[^a-z0-9]", "", w.lower()) for w in say.split()}
+        raw_shots = s.get("shots")
+        if strict and not isinstance(raw_shots, list):
+            return None
+        if strict and isinstance(raw_shots, list) and len(raw_shots) > 3:
+            return None
         shots = []
-        for j, sh in enumerate(s.get("shots") if isinstance(s.get("shots"), list) else []):
+        for j, sh in enumerate(raw_shots if isinstance(raw_shots, list) else []):
             if not isinstance(sh, dict):
+                if strict:
+                    return None
                 continue
             where = f"scene {i} shot {j}"
             who = str(sh.get("subject") or "").lower()
@@ -153,6 +174,8 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
             others = []
             raw_others = sh.get("others")
             if strict and "others" in sh and not isinstance(raw_others, list):
+                return None
+            if strict and isinstance(raw_others, list) and len(raw_others) > 3:
                 return None
             for o in raw_others if isinstance(raw_others, list) else []:
                 ow = str((o or {}).get("who") or "").lower() if isinstance(o, dict) else ""
@@ -170,6 +193,8 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
             shot_props = []
             raw_props = sh.get("props")
             if strict and "props" in sh and not isinstance(raw_props, list):
+                return None
+            if strict and isinstance(raw_props, list) and len(raw_props) > (8 if who == film3d.SETUP else 3):
                 return None
             for p in raw_props if isinstance(raw_props, list) else []:
                 if strict and (not isinstance(p, str) or not p.strip()):
@@ -203,6 +228,8 @@ def clean(reply: object, catalog: Optional[dict] = None) -> Optional[dict]:
         if not shots:
             return None
         kind = str(s.get("kind") or "beat").lower()
+        if strict and kind not in KINDS:
+            return None
         scene = {"kind": kind if kind in KINDS else "beat", "say": say, "place": place, "shots": shots[:3]}
         if isinstance(s.get("year"), int) and 1000 <= s["year"] <= 2100:
             scene["year"] = s["year"]
@@ -532,6 +559,13 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                 if who not in acts:
                     report.append({"at": where, "field": "acts", "asked": who, "used": None})
                 strike = re.sub(r"[^a-z0-9]", "", str(sh.get("strike") or "").lower())
+                if cut not in words and j:
+                    report.append({"at": where, "field": "cut_on", "asked": cut, "used": words[0]})
+                count = sh.get("count")
+                if count is not None and (isinstance(count, bool) or not isinstance(count, int)
+                                          or not 0 < count < 1000):
+                    report.append({"at": where, "field": "count", "asked": str(count)[:40], "used": None})
+                    count = None
                 shot = {"cut_on": cut if cut in words and j else words[0],
                         "place": need(sh.get("place"), catalog["places"], "place", where),
                         "subject": who,
@@ -540,7 +574,8 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                         "camera": need(sh.get("camera"), catalog["moves"], "camera", where),
                         "acts": acts,
                         "strike": strike if strike in words else None,
-                        "count": sh["count"] if isinstance(sh.get("count"), int) and 0 < sh["count"] < 1000 else None,
+                        "count": count if isinstance(count, int) and not isinstance(count, bool)
+                        and 0 < count < 1000 else None,
                         "shows": scripts._text(sh.get("shows"), 160)}
                 for key, allowed, label in (("props", catalog["props"], "prop"), ("gags", catalog["gags"], "gag")):
                     shot[key] = []
@@ -552,7 +587,7 @@ def clean_board(reply: object, script: dict, catalog: dict) -> Optional[dict]:
                         continue
                     for x in raw_items:
                         name = need(x, allowed, label, where)
-                        if name:
+                        if name and name not in shot[key]:
                             shot[key].append(name)
                 shots.append(shot)
             if not shots or report:

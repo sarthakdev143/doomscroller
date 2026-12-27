@@ -355,10 +355,10 @@ class Worker:
                     if exc.code == AI_BUSY:
                         raise
                     got = None
-                state["rewrites"] = int(state.get("rewrites") or 0) + 1
                 if got is None:
                     notes = ["Our AI couldn't rewrite that beat. Edit it yourself, or try again."]
                 else:
+                    state["rewrites"] = int(state.get("rewrites") or 0) + 1
                     script, moved, entry = got
                     checks = {moved.get(k, k): v for k, v in (state.get("checks") or {}).items()}
                     state.update(script=script, checks={**checks, moved[beat]: entry})
@@ -384,6 +384,10 @@ class Worker:
                        local_only: bool) -> None:
         """Hand the confirmed script to a GitHub runner. With none to take it, or a hand-off that came back
         (`local_only`), the job waits in the queue for one: a motion video never renders here."""
+        if self._cancel_requested(job_id):
+            self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
+            self._release_inputs(job_id)
+            return
         if not local_only:
             from ..render import dispatcher as render_dispatcher
 
@@ -497,7 +501,7 @@ class Worker:
                                           Clip.deleted_at.is_(None)).one_or_none())
             # The clip may be deleted or the job canceled while the engine ran: neither may settle the new
             # file or leave it behind (no row names it, so retention would never delete it).
-            if clip is None or job.cancel_requested:
+            if clip is None or self._cancel_requested(job_id):
                 db.close()
                 storage.remove_file(storage.relative(vid))
                 if thumb_rel:
@@ -710,7 +714,10 @@ class Worker:
                 notes.insert(0, lead)
             # A cancel that landed during the final render must still win (universe-02 F1): the flag
             # was set while the engine ran; settling here without re-checking charged the user anyway.
-            if job.cancel_requested:
+            # Refresh on this session (a second session would roll back this one's uncommitted hold on a shared
+            # in-memory test connection); this still reads the committed flag downstream of a fresh SELECT.
+            db.refresh(job)
+            if job.cancel_requested or job.status not in RUNNING_STATUSES:
                 db.rollback()
                 db.close()
                 self._finish_without_clips(job_id, "canceled", "canceled", "Canceled. Your credits were returned.",
@@ -868,10 +875,18 @@ class Worker:
         db = self.sessions()
         out = {"requeued": 0, "failed": 0}
         try:
+            from ..models.render import HELD, RenderDispatch
+
             cutoff = utcnow() - timedelta(minutes=settings.job_stuck_minutes)
             stuck = (db.query(Job).filter(Job.status.in_(RUNNING_STATUSES),
                                           or_(Job.heartbeat_at.is_(None), Job.heartbeat_at < cutoff)).limit(100).all())
             for job in stuck:
+                # A hand-off the monitor still holds (a runner is on it, or waiting for a fallback) settles the
+                # job itself; requeuing it here would run a second copy beside the live one. A "local" hand-off
+                # is not held: its worker owns the job heartbeat, so a stale one means that worker died.
+                if db.query(RenderDispatch.id).filter(RenderDispatch.job_id == job.id,
+                                                      RenderDispatch.state.in_(HELD)).first() is not None:
+                    continue
                 failed_now = False
                 old_hb = job.heartbeat_at
                 cond = [Job.id == job.id, Job.status.in_(RUNNING_STATUSES)]
