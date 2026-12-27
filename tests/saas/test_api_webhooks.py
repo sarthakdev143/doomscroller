@@ -494,7 +494,41 @@ def test_proxy_settings_never_route_a_delivery(hooks, listener, monkeypatch):
     assert result.ok and len(listener.requests) == 1
 
 
+# ---- configuration ------------------------------------------------------------------------------------------------
+
+def test_webhook_lease_must_outlive_the_sender_timeout():
+    from pydantic import ValidationError
+
+    from saas.webhooks.config import WebhookSettings
+
+    defaults = WebhookSettings(_env_file=None)
+    assert defaults.lease_seconds > defaults.timeout_s  # defaults stay unchanged and safe
+    with pytest.raises(ValidationError) as exc:
+        WebhookSettings(_env_file=None, lease_seconds=10, timeout_s=10)
+    assert "lease" in str(exc.value).lower() and "timeout" in str(exc.value).lower()
+    with pytest.raises(ValidationError):
+        WebhookSettings(_env_file=None, lease_seconds=12, timeout_s=10)  # too little margin
+    assert WebhookSettings(_env_file=None, lease_seconds=16, timeout_s=10).lease_seconds == 16
+
+
 # ---- tests, the log, resend, rotation ----------------------------------------------------------------------------
+
+def test_delivery_cursor_rejects_bogus_or_foreign_cursor(client, hooks, saas_db, listener):
+    make_user(saas_db, "cur@example.com", plan="studio")
+    h = login(client, "cur@example.com")
+    first = client.post("/api/webhooks", json={"url": listener.url}, headers=h).json()["endpoint"]["id"]
+    second = client.post("/api/webhooks", json={"url": listener.url + "/two"}, headers=h).json()["endpoint"]["id"]
+    other_delivery = client.post(f"/api/webhooks/{second}/test", headers=h).json()["delivery"]["id"]
+
+    def deliveries(endpoint, before):
+        return client.get(f"/api/webhooks/{endpoint}/deliveries?before={before}", headers=h)
+
+    r = deliveries(first, "nope")
+    assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
+    r = deliveries(first, other_delivery)  # another endpoint's delivery is not a cursor here either
+    assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
+    assert deliveries(second, other_delivery).status_code == 200
+
 
 def test_a_test_event_is_sent_now_and_shows_in_the_log(client, hooks, saas_db, listener):
     make_user(saas_db, "t@example.com", plan="studio")

@@ -60,6 +60,47 @@ def test_admin_mutation_needs_csrf_and_is_audited(client, saas_db):
     assert row.actor_email == "owner@example.com" and row.target_id == "198.51.100.200"
 
 
+def test_credit_adjustment_surfaces_the_clamped_shortfall(client, saas_db):
+    from saas.admin import guard
+    from saas.admin import core_adapter
+    from core_fixtures import make_user
+
+    u = make_user(saas_db, "clamp@example.com", credits=10)
+    client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
+    client.cookies.set("sid", "s")
+    client.cookies.set("csrf", "c" * 32)
+    h = {"Origin": "http://testserver", "X-CSRF-Token": "c" * 32}
+    r = client.post(f"/admin/api/users/{u.id}/credits", json={"amount": -9999, "note": "fix"}, headers=h)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["ok"] is True and out["balance"] == 0
+    assert out["requested"] == -9999 and out["applied"] == -10 and out["shortfall"] == 9989
+    assert out["clamped"] is True and "message" in out and "9989" in out["message"]
+    saas_db.expire_all()
+    assert (core_adapter.balance(saas_db, u.id)) == 0
+    r2 = client.post(f"/admin/api/users/{u.id}/credits", json={"amount": 25, "note": "top up"}, headers=h)
+    out2 = r2.json()
+    assert out2["clamped"] is False and out2["shortfall"] == 0 and out2["applied"] == 25
+    assert "message" not in out2
+
+
+def test_admin_user_page_marks_a_mismatched_payment(client, saas_db):
+    from saas.admin import guard
+    from core_fixtures import make_user
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, "mm@example.com")
+    saas_db.add(Payment(user_id=u.id, provider="razorpay", kind="pack", item_slug="pack-60", currency="USD",
+                        amount_minor=900, credits=60, status="pending", provider_order_id="plink_mm",
+                        meta={"mismatch": {"expected": [900, "USD"], "got": [9000, "USD"], "ref": "pay_mm"}}))
+    saas_db.commit()
+    client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
+    r = client.get(f"/admin/users/{u.id}")
+    assert r.status_code == 200
+    assert "amount mismatch" in r.text
+    assert "9000" in r.text and "pay_mm" in r.text
+
+
 @pytest.mark.parametrize("raw,expected", [("=HYPERLINK(\"x\")", "'=HYPERLINK(\"x\")"), ("+1", "'+1"), ("-2+3", "'-2+3"),
                                           ("@SUM(A1)", "'@SUM(A1)"), ("\t=1", "'\t=1"), ("ok@x.com", "ok@x.com"),
                                           (-5, "-5"), ("a\x00b", "ab")])

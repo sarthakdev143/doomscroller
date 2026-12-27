@@ -325,6 +325,23 @@ def test_bmc_page_in_usd_for_a_rupee_catalog(client, core, saas_db, bmc):
     assert rupees.json()["status"] == "rejected"  # not what the BMC page charges
 
 
+def test_checkout_formats_amount_in_the_currency_bmc_actually_charges(client, core, saas_db, bmc):
+    from saas.models.billing import Payment, Price
+
+    pack = saas_db.query(Price).filter_by(item_kind="pack", item_slug="pack-300", currency="USD", tier="default").one()
+    pack.currency, pack.amount_minor = "INR", 34900
+    pack.provider_refs = {"bmc_extra_id": 77, "bmc_amount_minor": 399, "bmc_currency": "USD"}  # BMC asks $3.99
+    saas_db.commit()
+    make_user(saas_db, "fmt@example.com")
+    h = login(client, "fmt@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-300"}, headers=h)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["amount"] == "$3.99"
+    p = saas_db.get(Payment, out["payment_id"])
+    assert (p.currency, p.amount_minor) == ("USD", 399)
+
+
 def test_bmc_charges_one_price_everywhere(client, core, saas_db, bmc, monkeypatch):
     """BMC's page has one fixed price, so regional/PPP tiers and percent codes must not be offered."""
     from saas.billing import ledger

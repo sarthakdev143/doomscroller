@@ -85,6 +85,35 @@ def test_subscription_bucket_spent_first_and_rollover_cap(core, saas_db):
     assert (acct.balance, acct.sub_balance) == (90, 40)  # pack credits never expire
 
 
+def test_entries_rejects_unknown_or_foreign_cursor_and_stays_tie_safe(core, saas_db):
+    from saas.auth.errors import ApiError
+    from saas.billing import ledger
+    from saas.common import utcnow
+
+    u = make_user(saas_db, credits=10)
+    other = make_user(saas_db, credits=10)
+    ledger.grant(saas_db, u.id, 5, kind="purchase", idempotency_key="cur:u")
+    ledger.grant(saas_db, other.id, 5, kind="purchase", idempotency_key="cur:o")
+    saas_db.commit()
+    with pytest.raises(ApiError) as exc:
+        ledger.entries(saas_db, u.id, before="nope")
+    assert exc.value.status == 400 and exc.value.code == "bad_cursor"
+    foreign = ledger.entries(saas_db, other.id)[0].id
+    with pytest.raises(ApiError) as exc:
+        ledger.entries(saas_db, u.id, before=foreign)
+    assert exc.value.status == 400 and exc.value.code == "bad_cursor"
+    rows = ledger.entries(saas_db, u.id)
+    assert len(rows) == 2
+    ts = utcnow()
+    for e in rows:
+        e.created_at = ts
+    saas_db.commit()
+    first = ledger.entries(saas_db, u.id, limit=1)[0]
+    second = ledger.entries(saas_db, u.id, limit=1, before=first.id)
+    assert len(second) == 1 and second[0].id != first.id
+    assert {first.id, second[0].id} == {r.id for r in rows}
+
+
 def test_balance_check_constraint_backstops_the_code(core, saas_db):
     from sqlalchemy import update
 

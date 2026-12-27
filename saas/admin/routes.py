@@ -437,14 +437,19 @@ async def user_credits(user_id: str, request: Request, db: Session = Depends(get
     if core_adapter.get_user(db, user_id) is None:
         return _err(404, "not_found", "No such user.")
     key = str(data.get("idempotency_key") or f"admin:{user_id}:{secrets.token_hex(8)}")[:120]
-    ok = core_adapter.adjust_credits(db, user_id, amount, note=note,
-                                     actor_id=getattr(request.state.admin, "id", None), key=key)
-    if not ok:
+    res = core_adapter.adjust_credits(db, user_id, amount, note=note,
+                                      actor_id=getattr(request.state.admin, "id", None), key=key)
+    if res is None:
         return _err(503, "ledger_unavailable", "The credit ledger is not available.")
     guard.audit(db, request, "user_credits", target_kind="user", target_id=user_id,
-                detail={"amount": amount, "note": note})
+                detail={"amount": amount, "applied": res["applied"], "shortfall": res["shortfall"], "note": note})
     db.commit()
-    return {"ok": True, "balance": core_adapter.balance(db, user_id)}
+    out = {"ok": True, "balance": core_adapter.balance(db, user_id), "requested": res["requested"],
+           "applied": res["applied"], "shortfall": res["shortfall"], "clamped": res["clamped"]}
+    if res["clamped"]:
+        out["message"] = (f"Clamped: applied {res['applied']} of {res['requested']} requested "
+                          f"({res['shortfall']} short of the balance).")
+    return out
 
 
 @router.post("/admin/api/users/{user_id}/billing-hold")

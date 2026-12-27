@@ -282,6 +282,28 @@ def test_tiktok_direct_and_inbox(client, pub, saas_db):
     assert sorted(modes) == ["direct", "inbox"]
 
 
+def test_programmatic_tiktok_direct_is_refused_not_silently_rewritten(client, pub, saas_db):
+    from saas.auth.errors import ApiError
+    from saas.models.core import User
+    from saas.models.publish import PublishPost
+    from saas.publish import service
+
+    u = make_user(saas_db, "ttapi@example.com")
+    clip = make_clip(saas_db, u)
+    h = login(client, "ttapi@example.com")
+    tt = connected(client, "tiktok")
+    for via in ("api", "mcp", "autopilot"):
+        with pytest.raises(ApiError) as exc:
+            service.create_post(saas_db, u, clip_id=clip.id, connection_id=tt["id"], mode="direct", via=via)
+        assert exc.value.status == 400 and exc.value.code == "mode_not_allowed"
+        assert "inbox" in exc.value.message.lower()
+    assert saas_db.query(PublishPost).count() == 0
+    ok = service.create_post(saas_db, saas_db.get(User, u.id), clip_id=clip.id, connection_id=tt["id"],
+                             mode="inbox", via="api")
+    assert ok.mode == "inbox"
+    assert h
+
+
 # ---- the runner's outcomes --------------------------------------------------------------------------------
 
 def _scheduled(client, saas_db, email, platform="youtube", **body):

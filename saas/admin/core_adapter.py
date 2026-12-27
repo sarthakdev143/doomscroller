@@ -130,21 +130,32 @@ def balances(db: Session, ids: list[str]) -> dict[str, int]:
 
 
 def adjust_credits(db: Session, user_id: str, amount: int, *, note: str, actor_id: str | None,
-                   key: str) -> bool:
-    """Admin +/- credits through the core ledger (idempotent on `key`)."""
+                   key: str) -> dict | None:
+    """Admin +/- credits through the core ledger (idempotent on `key`); reports any clamped shortfall."""
     try:
         from ..billing import ledger
     except Exception:
-        return False
+        return None
+    entry = None
     if amount > 0:
-        ledger.grant(db, user_id, amount, kind="admin_adjust", idempotency_key=key, note=note, actor_id=actor_id)
+        entry = ledger.grant(db, user_id, amount, kind="admin_adjust", idempotency_key=key, note=note, actor_id=actor_id)
     elif amount < 0:
         try:
-            ledger.debit(db, user_id, -amount, kind="admin_adjust", idempotency_key=key, note=note,
-                         actor_id=actor_id, clamp=True)
+            entry = ledger.debit(db, user_id, -amount, kind="admin_adjust", idempotency_key=key, note=note,
+                                 actor_id=actor_id, clamp=True)
         except TypeError:
-            ledger.debit(db, user_id, -amount, kind="admin_adjust", idempotency_key=key, note=note)
-    return True
+            entry = ledger.debit(db, user_id, -amount, kind="admin_adjust", idempotency_key=key, note=note)
+    if amount:
+        if entry is None:  # idempotent replay: report what that entry actually applied
+            from ..models.billing import CreditEntry
+
+            entry = (db.query(CreditEntry)
+                     .filter(CreditEntry.idempotency_key == key, CreditEntry.user_id == user_id).one_or_none())
+        if entry is None:
+            return None
+    shortfall = int((entry.meta or {}).get("shortfall", 0)) if (amount < 0 and entry is not None) else 0
+    applied = int(entry.amount) if (amount < 0 and entry is not None) else amount
+    return {"requested": amount, "applied": applied, "shortfall": shortfall, "clamped": shortfall > 0}
 
 
 def revoke_sessions(db: Session, user_id: str, reason: str) -> int | None:

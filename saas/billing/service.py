@@ -179,7 +179,7 @@ def start_checkout(db: Session, user: User, request: Request, *, kind: str, slug
         sub.provider_subscription_id = session.provider_subscription_id
     db.commit()
     return {"redirect_url": session.redirect_url, "payment_id": payment.id, "provider": provider.name,
-            "amount": catalog.format_amount(amount, price.currency)}
+            "amount": catalog.format_amount(amount, charge_currency)}
 
 
 # ---- promo codes ----------------------------------------------------------------------------------

@@ -106,6 +106,7 @@ class DeleteIn(BaseModel):
 class KeyIn(BaseModel):
     name: str = Field(default="API key", max_length=80)
     scopes: Optional[list[str]] = Field(default=None, max_length=10)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=keys_mod.MAX_EXPIRY_DAYS)
 
 
 # ---- helpers --------------------------------------------------------------------------------------
@@ -871,8 +872,24 @@ def create_key(body: KeyIn, request: Request, user: User = Depends(require_verif
     compat.rate_limit(request, "key_create", 10, 3600, key=f"user:{user.id}")
     if not keys_mod.plan_allows_api(db, user):
         raise ApiError(403, "plan_required", "API and MCP access come with any paid plan.")
-    key, raw = keys_mod.create(db, user, body.name, body.scopes)
+    key, raw = keys_mod.create(db, user, body.name, body.scopes, expires_in_days=body.expires_in_days)
     compat.log_event(db, "api_key_created", "info", ip=client_ip(request), user_id=user.id, detail={"key": key.id})
+    db.commit()
+    return {**keys_mod.public(key), "key": raw}
+
+
+@router.post("/api/keys/{key_id}/rotate")
+def rotate_key(key_id: str, request: Request, user: User = Depends(require_verified_user),
+               _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
+    compat.rate_limit(request, "key_rotate", 10, 3600, key=f"user:{user.id}")
+    if not keys_mod.plan_allows_api(db, user):
+        raise ApiError(403, "plan_required", "API and MCP access come with any paid plan.")
+    out = keys_mod.rotate(db, user, key_id)
+    if out is None:
+        raise ApiError(404, "not_found", "Key not found.")
+    key, raw = out
+    compat.log_event(db, "api_key_rotated", "info", ip=client_ip(request), user_id=user.id,
+                     detail={"old": key_id, "key": key.id})
     db.commit()
     return {**keys_mod.public(key), "key": raw}
 
