@@ -92,7 +92,7 @@ async def track(request: Request, db: Session = Depends(get_db)):
         batch = ingest.Batch.model_validate(data)
     except replay.ReplayRejected as exc:
         return _err(exc.status, "bad_payload", f"Unreadable body ({exc.code}).")
-    except (ValueError, ValidationError, UnicodeDecodeError):
+    except (ValueError, ValidationError, UnicodeDecodeError, RecursionError):
         return _err(400, "bad_payload", "Malformed tracking batch.")
     state = consent.state(request)
     if state not in ("granted", "implied"):
@@ -203,11 +203,13 @@ async def csp_report(request: Request, db: Session = Depends(get_db)):
     map to suppress genuine reports."""
     if not consent.analytics_on() or not origin_ok(request, require=True):
         return Response(status_code=204)
+    if consent.state(request) not in ("granted", "implied"):
+        return Response(status_code=204)
     if not limits.hit(request, "csp_report", 30, 60):
         return Response(status_code=204)
     try:
         data = json.loads((await request.body())[:16384] or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return Response(status_code=204)
     reports = data if isinstance(data, list) else [data]
     for rep in reports[:5]:
