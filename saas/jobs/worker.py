@@ -452,7 +452,10 @@ class Worker:
             render_spec = {**spec, "watermark_text": watermark}
             logo_path, custom_memes = brand.engine_assets(
                 db, job.user_id, {"logo": editor.logo_wanted(bundle, spec), "custom_memes": True})
-            db.execute(update(Job).where(Job.id == job_id).values(watermark=bool(watermark)))
+            cond = [Job.id == job_id, Job.status.in_(RUNNING_STATUSES)]
+            if not self.privileged:  # only the worker that owns the claim may write it
+                cond.append(Job.worker_id == self.worker_id)
+            db.execute(update(Job).where(*cond).values(watermark=bool(watermark)))  # #198
             db.commit()
             started = time.monotonic()
         except EngineError as exc:
