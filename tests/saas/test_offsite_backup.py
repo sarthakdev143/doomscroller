@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import logging
 import sqlite3
 import threading
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -419,3 +421,47 @@ def test_restore_detects_a_damaged_chunk(off, saas_db):
     with pytest.raises(off.mod.OffsiteError):
         off.mod.restore(out=off.tmp / "r.db", c=off.mod.creds())
     assert not (off.tmp / "r.db").exists()
+
+
+def _zip(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def _publish(off, c, backup_id: str, bundle: bytes) -> None:
+    """Seal any bundle with the real key and upload it like a (buggy) producer would."""
+    blob = off.mod.seal(bundle, c.key, backup_id)
+    path = off.pending / f"{backup_id}.dsb"
+    path.write_bytes(blob)
+    chunk = 4096
+    meta = {"id": backup_id, "created_at": "2026-12-27T00:00:00Z", "size": len(blob),
+            "sha256": hashlib.sha256(blob).hexdigest(), "chunk_size": chunk,
+            "chunks": -(-len(blob) // chunk), "key_id": off.mod.key_id(c.key), "format": off.mod.FORMAT}
+    off.mod.upload(c, meta, path)
+
+
+def test_restore_reports_malformed_authenticated_bundles_as_offsite_error(off, saas_db):
+    """Issue #107: a validly-sealed bundle with a broken zip/manifest/database is an OffsiteError, never a raw
+    KeyError/BadZipFile/DatabaseError, and never touches the target."""
+    from saas.jobs import offsite
+
+    c = off.mod.creds()
+    garbage = b"this is definitely not a sqlite database"
+    manifest = json.dumps({"db_sha256": hashlib.sha256(garbage).hexdigest(), "tables": {}}).encode()
+    cases = {
+        "saas-badzip": b"PK\x03\x04 definitely not a zip",
+        "saas-nodb": _zip({"manifest.json": manifest}),
+        "saas-nomanifest": _zip({"saas.db": garbage}),
+        "saas-badmanifest": _zip({"manifest.json": b"{not json", "saas.db": garbage}),
+        "saas-garbage": _zip({"manifest.json": manifest, "saas.db": garbage}),
+    }
+    for backup_id, bundle in cases.items():
+        _publish(off, c, backup_id, bundle)
+        out = off.tmp / f"{backup_id}.db"
+        with pytest.raises(offsite.OffsiteError):
+            off.mod.restore(out=out, c=c, backup_id=backup_id)
+        assert not out.exists()
+        assert not list(off.tmp.glob(f"{backup_id}.pre-restore-*"))

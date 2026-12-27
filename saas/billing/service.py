@@ -12,6 +12,7 @@ from __future__ import annotations
 import calendar
 import logging
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import Request
@@ -30,6 +31,17 @@ from . import catalog, ledger, providers
 log = logging.getLogger("saas.billing")
 
 OPEN_STATUSES = ("created", "pending")
+# A payment in one of these states actually granted its credits; anything still open/canceled never did.
+PAID_STATUSES = ("paid", "partially_refunded", "refunded", "disputed")
+# #97: a cancelled/ended subscription is terminal — delayed charge events can never resurrect it.
+TERMINAL_SUBSCRIPTION_STATUSES = ("canceled", "cancelled", "expired", "failed")
+# #98: how long a failed/stale renewal keeps its plan before the sweep ends it. 14 days is the
+# longest common provider dunning window (Stripe Smart Retries up to ~2 weeks), so a payment
+# that is merely late still succeeds inside grace, while a dead subscription cannot keep paid
+# features forever. Passes/cancel_at_period_end still end exactly at period end.
+PAST_DUE_GRACE = timedelta(days=14)
+# #99: a first-purchase-only credit code has no payment, so it consumes first-purchase status via a flag.
+FIRST_PURCHASE_FLAG = "first_purchase_used"
 # A currency whose provider is not live yet (USD until Dodo is configured): the buyer's plain answer.
 COUNTRY_SOON = "Payments for your country open soon."
 
@@ -77,6 +89,10 @@ def _flag(user: User, key: str, value) -> None:
     flags = dict(user.flags or {})
     flags[key] = value
     user.flags = flags
+
+
+def _first_purchase_used(user: User) -> bool:
+    return user.first_paid_at is not None or bool((user.flags or {}).get(FIRST_PURCHASE_FLAG))
 
 
 # ---- checkout -------------------------------------------------------------------------------------
@@ -209,7 +225,7 @@ def _checkout_promo(db: Session, user: User, code: str, kind: str) -> PromoCode:
         raise ApiError(400, "promo_not_applicable", "That code adds credits; redeem it on the billing page instead.")
     if kind != "pack" or promo.applies_to not in ("any", "pack"):
         raise ApiError(400, "promo_not_applicable", "That code only applies to credit packs.")
-    if promo.first_purchase_only and user.first_paid_at is not None:
+    if promo.first_purchase_only and _first_purchase_used(user):
         raise ApiError(400, "promo_not_applicable", "That code is for first purchases only.")
     existing = db.query(PromoRedemption).filter(PromoRedemption.promo_id == promo.id,
                                                 PromoRedemption.user_id == user.id).one_or_none()
@@ -269,7 +285,7 @@ def redeem_credit_promo(db: Session, user: User, code: str) -> dict:
     if promo.kind != "credits" or promo.credits <= 0:
         return {"ok": True, "percent_off": promo.percent_off, "applies_to": promo.applies_to,
                 "message": f"{promo.percent_off}% off applies at checkout."}
-    if promo.first_purchase_only and user.first_paid_at is not None:
+    if promo.first_purchase_only and _first_purchase_used(user):
         raise ApiError(400, "promo_not_applicable", "That code is for new customers only.")
     if db.query(PromoRedemption).filter(PromoRedemption.promo_id == promo.id,
                                         PromoRedemption.user_id == user.id).first() is not None:
@@ -279,29 +295,49 @@ def redeem_credit_promo(db: Session, user: User, code: str) -> dict:
     db.flush()  # unique (promo, user): a racing second redemption fails here
     ledger.grant(db, user.id, promo.credits, kind="promo", idempotency_key=f"promo:{promo.id}:{user.id}",
                  note=f"Promo code {promo.code}")
+    if promo.first_purchase_only:  # #99: a free credit code is still the customer's one first-purchase use
+        _flag(user, FIRST_PURCHASE_FLAG, utcnow().isoformat())
     return {"ok": True, "credits_granted": promo.credits, "balance": ledger.balance(db, user.id)}
 
 
 # ---- fulfilment -----------------------------------------------------------------------------------
 
+def _exact_int(value) -> Optional[int]:
+    """#102: an exact whole amount, or None. Never truncate 900.99 or accept True / non-numeric text."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, Decimal):
+        return int(value) if value.is_finite() and value == value.to_integral_value() else None
+    if isinstance(value, str):
+        try:
+            dec = Decimal(value.strip())
+        except Exception:
+            return None
+        return int(dec) if dec.is_finite() and dec == dec.to_integral_value() else None
+    return None
+
+
 def _amount_ok(db: Session, payment: Payment, amount_minor, currency, *, provider_ref: str) -> bool:
-    try:
-        amount = int(amount_minor)
-    except (TypeError, ValueError):
-        amount = -1
+    amount = _exact_int(amount_minor)
     cur = (currency or "").upper()
-    if amount == payment.amount_minor and cur == payment.currency.upper():
+    if amount is not None and amount == payment.amount_minor and cur == payment.currency.upper():
         return True
+    got = amount if amount is not None else (
+        str(amount_minor)[:64] if not isinstance(amount_minor, (type(None), bool)) else amount_minor)
     user = db.get(User, payment.user_id)
     meta = dict(payment.meta or {})
-    meta["mismatch"] = {"expected": [payment.amount_minor, payment.currency], "got": [amount, cur], "ref": provider_ref}
+    meta["mismatch"] = {"expected": [payment.amount_minor, payment.currency], "got": [got, cur], "ref": provider_ref}
     payment.meta = meta
     if user is not None:
         _flag(user, "payment_mismatch", {"payment": payment.id, "at": utcnow().isoformat()})
     compat.log_event(db, "payment_amount_mismatch", "high", user_id=payment.user_id,
-                     detail={"payment": payment.id, "expected": payment.amount_minor, "got": amount, "currency": cur})
+                     detail={"payment": payment.id, "expected": payment.amount_minor, "got": got, "currency": cur})
     log.error("payment %s amount mismatch: expected %s %s, got %s %s", payment.id, payment.amount_minor,
-              payment.currency, amount, cur)
+              payment.currency, got, cur)
     return False
 
 
@@ -332,6 +368,28 @@ def _after_first_payment(db: Session, user: User, payment: Payment) -> None:
         reward_referral(db, user, payment)
 
 
+def _promo_ineligible_at_fulfilment(db: Session, user: Optional[User], payment: Payment) -> Optional[str]:
+    """#99: why this payment's held promo may no longer apply, or None when it still does."""
+    if not payment.promo_code_id:
+        return None
+    promo = db.get(PromoCode, payment.promo_code_id)
+    now = utcnow()
+    if promo is None or not promo.active:
+        return "promo_inactive"
+    if promo.starts_at and promo.starts_at > now:
+        return "promo_not_started"
+    if promo.expires_at and promo.expires_at <= now:
+        return "promo_expired"
+    if promo.first_purchase_only and user is not None and _first_purchase_used(user):
+        return "first_purchase_used"
+    hold = (db.query(PromoRedemption)
+            .filter(PromoRedemption.promo_id == promo.id, PromoRedemption.user_id == payment.user_id,
+                    PromoRedemption.payment_id == payment.id).one_or_none())
+    if hold is None or hold.status != "pending":
+        return "promo_hold_not_pending"
+    return None
+
+
 def fulfil_one_time(db: Session, payment: Payment, *, amount_minor, currency, provider_payment_id: Optional[str]) -> str:
     """A one-off payment confirmed by the provider: a pack, or a 30-day pass (SAAS_PLAN_BILLING=pass).
     Returns processed | duplicate | rejected."""
@@ -342,9 +400,20 @@ def fulfil_one_time(db: Session, payment: Payment, *, amount_minor, currency, pr
         return "duplicate"
     if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_payment_id or ""):
         return "rejected"
+    user = db.get(User, payment.user_id)
+    ineligible = _promo_ineligible_at_fulfilment(db, user, payment)
+    if ineligible is not None:
+        # #99 money semantics: the provider already took the discounted amount, so crediting the
+        # pack would hand out a discount the customer is no longer entitled to (or twice), and
+        # un-discounting would overcharge them. Fail safe: leave the payment pending and the hold
+        # pending, log it high, and let an operator refund or honour it deliberately.
+        compat.log_event(db, "promo_ineligible_at_fulfilment", "high", user_id=payment.user_id,
+                         detail={"payment": payment.id, "promo": payment.promo_code_id, "reason": ineligible})
+        log.warning("payment %s promo %s ineligible at fulfilment (%s); left pending for review",
+                    payment.id, payment.promo_code_id, ineligible)
+        return "rejected"
     if not _mark_paid(db, payment, provider_payment_id):
         return "duplicate"
-    user = db.get(User, payment.user_id)
     if sub is not None:
         _open_pass_period(db, sub, payment, user)
     else:
@@ -395,6 +464,8 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                                 amount_minor, currency, period_start: Optional[datetime],
                                 period_end: Optional[datetime], first: bool) -> str:
     """A paid subscription period (first or renewal). Returns processed | duplicate | rejected."""
+    if sub.status in TERMINAL_SUBSCRIPTION_STATUSES:
+        return "rejected"  # #97: cancelled/ended is terminal; a late charge must not resurrect it
     user = db.get(User, sub.user_id)
     if user is None:
         return "rejected"
@@ -461,12 +532,26 @@ def grant_due_subscription_credits(db: Session, now: Optional[datetime] = None) 
 
 
 def expire_ended_subscriptions(db: Session, now: Optional[datetime] = None) -> int:
-    """End subscriptions cancelled at period end once that period is over."""
+    """End subscriptions whose paid time is over (#98).
+
+    * cancel_at_period_end (passes and cancelled renewals): end exactly at period end;
+    * past_due / active whose period ended more than PAST_DUE_GRACE ago: end (drops the plan to
+      free). A freshly past_due subscription keeps its plan during grace so a retried payment
+      that succeeds still restores it coherently.
+    """
     now = now or utcnow()
-    due = (db.query(Subscription).filter(Subscription.status.in_(("active", "past_due")),
-                                         Subscription.cancel_at_period_end.is_(True),
-                                         Subscription.current_period_end.is_not(None),
-                                         Subscription.current_period_end <= now).limit(500).all())
+    cutoff = now - PAST_DUE_GRACE
+    due = (db.query(Subscription)
+           .filter(Subscription.status.in_(("active", "past_due")),
+                   or_(
+                       (Subscription.cancel_at_period_end.is_(True))
+                       & Subscription.current_period_end.is_not(None)
+                       & (Subscription.current_period_end <= now),
+                       Subscription.current_period_end.is_not(None) & (Subscription.current_period_end <= cutoff),
+                       (Subscription.status == "past_due") & Subscription.current_period_end.is_(None)
+                       & Subscription.canceled_at.is_not(None) & (Subscription.canceled_at <= cutoff),
+                   ))
+           .limit(500).all())
     for sub in due:
         end_subscription(db, sub)
     return len(due)
@@ -509,7 +594,11 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     flag the user; chargebacks (and refunds with a shortfall) set billing_hold, which blocks new jobs.
     """
     user = db.get(User, payment.user_id)
-    granted = int(payment.credits or 0)
+    # Reviewer HIGH (#99 follow-up): a payment that was never paid (e.g. a promo-rejected pending
+    # payment an operator refunds) granted no credits — refunding it must not debit unrelated
+    # credits, record a shortfall or set billing_hold.
+    paid = payment.status in PAID_STATUSES
+    granted = int(payment.credits or 0) if paid else 0
     if reason == "chargeback" or refunded_minor is None or payment.amount_minor <= 0:
         target = granted
     else:
@@ -518,7 +607,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
         target = (2 * refunded * granted + int(payment.amount_minor)) // (2 * int(payment.amount_minor)) if granted else 0
     delta = target - int(payment.credits_reversed or 0)
     shortfall = 0
-    if delta > 0:
+    if paid and delta > 0:
         entry = ledger.debit(db, payment.user_id, delta, kind="refund", idempotency_key=f"reverse:{payment.id}:{target}",
                              payment_id=payment.id, clamp=True,
                              note="Chargeback: credits reversed" if reason == "chargeback" else "Refund: credits reversed")
@@ -531,7 +620,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
         payment.status = "disputed"
     else:
         payment.status = "refunded" if payment.refunded_minor >= payment.amount_minor else "partially_refunded"
-    if user is not None:
+    if user is not None and paid:
         _flag(user, reason, {"payment": payment.id, "at": utcnow().isoformat(), "shortfall": shortfall, "ref": ref})
         if reason == "chargeback" or shortfall > 0:
             user.billing_hold = True
@@ -541,7 +630,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     fully_reversed = (reason == "chargeback"
                       or refunded_minor is None
                       or (payment.amount_minor > 0 and int(refunded_minor or 0) >= int(payment.amount_minor)))
-    if fully_reversed and payment.kind == "plan":
+    if paid and fully_reversed and payment.kind == "plan":
         # A-M2: a fully refunded/charged-back PLAN payment ends the subscription — otherwise
         # monthly grants keep flowing for money that was given back. Reviewer LOW: passes
         # (kind="pack" with subscription_id, stacked days) must NOT end the whole subscription;

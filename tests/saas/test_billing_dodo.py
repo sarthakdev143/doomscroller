@@ -411,3 +411,64 @@ def test_dodo_map_and_products_dry_run_then_create(client, core, saas_db, dodo, 
     monkeypatch.setattr(core, "dodo_env", "live")  # test-mode products don't exist in live mode
     assert manage.main(["dodo-products"]) == 0
     assert capsys.readouterr().out.count("not mapped") == 18
+
+
+# ---- issue fixes: #97, #101, #103 ---------------------------------------------------------------------
+
+def test_renewal_after_cancellation_is_rejected_not_resurrected(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodolate@example.com")
+    pay = _buy(client, saas_db, dodo, "dodolate@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_late", charge_type="new", start=t0),
+                msg_id="l1").json()["status"] == "processed"
+    assert post(client, _sub_event("subscription.cancelled", "sub_late", "cancelled"), msg_id="l2").json()["status"] \
+        == "processed"
+    stale = _renewed("sub_late", "pay_late2", start=t0 + month, end=t0 + 2 * month)
+    assert post(client, stale, msg_id="l3").json()["status"] == "rejected"
+    on_hold = _sub_event("subscription.on_hold", "sub_late", "on_hold")
+    assert post(client, on_hold, msg_id="l4").json()["status"] == "ignored"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "canceled" and saas_db.get(User, u.id).plan_slug == "free"
+    assert ledger.balance(saas_db, u.id) == 150
+
+
+def test_renewed_first_then_payment_succeeded_records_the_gross_total(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodototal@example.com")
+    pay = _buy(client, saas_db, dodo, "dodototal@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_tot", charge_type="new", start=t0),
+                msg_id="t1").json()["status"] == "processed"
+    renewed = _renewed("sub_tot", "pay_t2", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="t2").json()["status"] == "processed"
+    dodo.sessions["cks_t2"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_t2", sub_ext="sub_tot", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_t2"  # the same renewal arriving as payment.succeeded (1500 + 120 tax)
+    assert post(client, succeeded, msg_id="t3").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    paid = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_t2").one()
+    assert paid.meta.get("dodo_total") == 1620
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_t2",
+                                                   "payment_id": "pay_t2", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="t4").json()["status"] == "processed"
+    saas_db.expire_all()
+    paid = saas_db.get(Payment, paid.id)
+    assert paid.credits_reversed == 75  # 50% of 150 credits on the $16.20 gross charge, not 81 on $15.00
+    assert ledger.balance(saas_db, u.id) == 225
+
+
+def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
+    r = client.post("/webhooks/dodo", content=b"{}", headers={
+        b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
+        b"webhook-signature": b"v1,\xe9\xe9"})
+    assert r.status_code == 400 and r.json()["error"] == "invalid_signature"

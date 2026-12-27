@@ -34,6 +34,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from ..auth import compat
 from ..auth.errors import ApiRoute
 from ..common import utcnow
 from ..config import settings
@@ -55,10 +56,12 @@ MEMBERSHIP = ("membership.started", "membership.updated", "membership.cancelled"
 def to_minor(amount: Any, currency: str) -> Optional[int]:
     try:
         value = Decimal(str(amount))
+        if not value.is_finite():
+            return None
+        factor = 1 if currency.upper() in catalog._ZERO_DECIMAL else 100
+        return int((value * factor).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     except Exception:
         return None
-    factor = 1 if currency.upper() in catalog._ZERO_DECIMAL else 100
-    return int((value * factor).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def to_dt(ts: Any):
@@ -79,6 +82,8 @@ def stable_key(etype: str, data: dict) -> str:
     """What makes this business event unique (BMC's event_id is per delivery attempt)."""
     parts = [etype, str(data.get("id", "")), str(data.get("current_period_start", "")), str(data.get("status", "")),
              str(data.get("refunded", "")), str(data.get("cancel_at_period_end", ""))]
+    if etype in REFUNDS:  # #100 follow-up: a later partial refund changes the amount; it is a new event, not a duplicate
+        parts += [str(data.get("refund_id", "")), str(data.get("amount", ""))]
     raw = "|".join(parts)
     return raw if len(raw) <= 150 else "sha256:" + hashlib.sha256(raw.encode()).hexdigest()
 
@@ -300,6 +305,8 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
     if etype == "membership.paused" or status == "paused":
         if sub is None:
             return "ignored", "unknown membership"
+        if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: pause cannot revive an ended membership
+            return "ignored", "membership already ended"
         sub.status = "past_due"
         return "processed", sub.id
     if status not in ("", "active"):
@@ -325,6 +332,8 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None)
                           detail={"expected": charge_amount, "got": reported, "currency": currency,
                                   "plan": plan.slug, "ref": external})
         return "rejected", external
+    if sub is not None and sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
+        return "rejected", external  # #97: no late renewal/pause on an ended membership (and no row mutation)
     if sub is None:
         user = user or find_verified_user(db, data.get("supporter_email"))
         if user is None:
@@ -359,7 +368,22 @@ def refund(db: Session, etype: str, data: dict) -> tuple[str, str]:
             claim.status, claim.reason = "void", "refunded before it was claimed"
             return "processed", claim.id
         return "ignored", "no matching payment"
-    out = service.reverse_payment(db, payment, reason="refund", refunded_minor=payment.amount_minor,
+    # #100: BMC reports the refunded amount in major units; reverse proportionally like the others.
+    # An absent/unreadable/non-positive amount falls back to a full refund (never a zero reversal).
+    # shortcut: data.amount is assumed to be the cumulative refunded total on the order (the
+    # reverse_payment contract); incremental per-refund deltas or two equal-amount partial refunds
+    # would under-reverse. Upgrade when BMC's live refund payload/refund id is confirmed.
+    raw = data.get("amount")
+    currency = str(data.get("currency") or payment.currency or "USD").upper()
+    refunded_minor = to_minor(raw, currency) if raw is not None and not isinstance(raw, bool) else None
+    if refunded_minor is None or refunded_minor <= 0:
+        compat.log_event(db, "refund_amount_unreadable", "medium", user_id=payment.user_id,
+                         detail={"provider": "bmc", "payment": payment.id, "ref": f"bmc:{data.get('id')}",
+                                 "got": str(raw)[:64]})
+        log.warning("bmc refund %s has no readable amount (%r); reversing the full payment", payment.id, raw)
+        refunded_minor = payment.amount_minor
+    refunded_minor = min(refunded_minor, payment.amount_minor)
+    out = service.reverse_payment(db, payment, reason="refund", refunded_minor=refunded_minor,
                                   ref=f"bmc:{data.get('id')}")
     return "processed", f"{payment.id} reversed {out['reversed']}"
 

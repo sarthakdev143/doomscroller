@@ -821,14 +821,19 @@ def app_running(host: Optional[str] = None, port: Optional[int] = None) -> bool:
 
 
 def _verify_db(path: Path) -> dict[str, int]:
-    con = sqlite3.connect(str(path))
     try:
-        ok = con.execute("PRAGMA integrity_check").fetchone()[0]
-    finally:
-        con.close()
-    if ok != "ok":
-        raise OffsiteError(f"the restored database failed its integrity check: {str(ok)[:120]}")
-    return table_counts(path)
+        con = sqlite3.connect(str(path))
+        try:
+            ok = con.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            con.close()
+        if ok != "ok":
+            raise OffsiteError(f"the restored database failed its integrity check: {str(ok)[:120]}")
+        return table_counts(path)
+    except OffsiteError:
+        raise
+    except sqlite3.Error as exc:  # #107: garbage bytes are not a database — clean refusal, no traceback
+        raise OffsiteError(f"the restored database is not a readable SQLite database ({type(exc).__name__})") from None
 
 
 def _set_aside(path: Path) -> Optional[Path]:
@@ -864,10 +869,23 @@ def restore(*, out: Path, c: Creds, backup_id: Optional[str] = None, replace: bo
         raise OffsiteError(f"{env_out} exists; pass --replace to replace it (the old file is kept beside it)")
     meta, blob = download(c, backup_id, transport=transport)
     plain = unseal(blob, c.key, str(meta["id"]))
-    with zipfile.ZipFile(io.BytesIO(plain)) as zf:
-        manifest = json.loads(zf.read("manifest.json"))
-        db_bytes = zf.read("saas.db")
-        env_bytes = zf.read(ENV_NAME_IN_BUNDLE) if ENV_NAME_IN_BUNDLE in zf.namelist() else None
+    try:
+        with zipfile.ZipFile(io.BytesIO(plain)) as zf:
+            try:
+                manifest_raw = zf.read("manifest.json")
+                db_bytes = zf.read("saas.db")
+            except KeyError as exc:  # #107: authenticated bundle missing a required member
+                raise OffsiteError(f"the backup bundle is missing {exc.args[0]}") from None
+            env_bytes = zf.read(ENV_NAME_IN_BUNDLE) if ENV_NAME_IN_BUNDLE in zf.namelist() else None
+        manifest = json.loads(manifest_raw)
+    except OffsiteError:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, OSError):
+        raise OffsiteError("the backup bundle is not a readable zip archive") from None
+    except (ValueError, UnicodeDecodeError):
+        raise OffsiteError("the backup bundle's manifest is not valid JSON") from None
+    if not isinstance(manifest, dict):
+        raise OffsiteError("the backup bundle's manifest is not valid JSON")
     if hashlib.sha256(db_bytes).hexdigest() != manifest.get("db_sha256"):
         raise OffsiteError("the database inside the backup does not match its manifest")
     out.parent.mkdir(parents=True, exist_ok=True)

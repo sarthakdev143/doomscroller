@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import compat
 from ..auth.errors import ApiRoute
-from ..common import client_ip
+from ..common import client_ip, utcnow
 from ..config import settings
 from ..db import SessionLocal
 from ..models.billing import Payment, Subscription, WebhookEvent
@@ -169,6 +169,8 @@ def _stripe_subscription_updated(db: Session, obj: dict) -> tuple[str, str]:
                                         Subscription.provider_subscription_id == obj.get("id")).one_or_none()
     if sub is None:
         return "ignored", "unknown subscription"
+    if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: never resurrect a deleted subscription
+        return "ignored", "subscription already ended"
     sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end"))
     status = _STRIPE_SUB_STATUS.get(str(obj.get("status")), sub.status)
     if status == "canceled":
@@ -320,7 +322,10 @@ def _rp_subscription_ended(db: Session, payload: dict) -> tuple[str, str]:
     if sub is None:
         return "ignored", "unknown subscription"
     if payload.get("event") == "subscription.halted":
+        if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: halted after cancel stays canceled
+            return "ignored", "subscription already ended"
         sub.status = "past_due"
+        sub.canceled_at = sub.canceled_at or utcnow()  # #98: a never-charged halted sub still ages out after grace
     else:
         service.end_subscription(db, sub)
     return "processed", sub.id
@@ -428,7 +433,10 @@ def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
 def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
                  total=None) -> str:
     """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
-    if _dodo_paid(db, dodo_payment_id) is not None:
+    existing = _dodo_paid(db, dodo_payment_id)
+    if existing is not None:
+        if total is not None:  # #101: a later payment.succeeded carries the tax-inclusive total the renewal lacked
+            existing.meta = {**(existing.meta or {}), "dodo_total": int(total)}
         return "duplicate"
     result = service.record_subscription_payment(
         db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
@@ -493,10 +501,16 @@ def _dodo_subscription_ended(db: Session, data: dict) -> tuple[str, str]:
         return "ignored", "unknown subscription"
     status = data.get("status")
     if status == "on_hold":  # a renewal failed: the plan stops; a later subscription.renewed restores it
+        if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: on_hold cannot revive a cancelled sub
+            return "ignored", "subscription already ended"
         service.end_subscription(db, sub, status="past_due")
     elif status in ("cancelled", "expired", "failed"):
+        if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
+            return "ignored", "subscription already ended"
         service.end_subscription(db, sub)
     elif data.get("cancel_at_next_billing_date"):  # cancelled for the end of the period: it runs until then
+        if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
+            return "ignored", "subscription already ended"
         sub.cancel_at_period_end = True
     else:
         return "ignored", f"status {status}"
