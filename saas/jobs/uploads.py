@@ -227,22 +227,28 @@ def pending_uploads(db: Session, user_id: str) -> int:
                                                    UploadSession.state.in_(LIVE_STATES)).count()
 
 
-def sweep_orphan_parts(user_id: str, *, older_than_s: float = 6 * 3600) -> int:
+def sweep_orphan_parts(db: Session, user_id: str, *, older_than_s: float = 6 * 3600) -> int:
     """B-S16 (2026-12-25 audit): opportunistically delete this user's stale `.part` temps.
 
     The hourly worker sweep (chunked.cleanup_abandoned) is the backstop, but if workers are
     saturated it may not run for long stretches while disk fills. Called from receive(), so
     any upload activity also reaps — bounded to the caller's own folder, files aged out only.
+    A live session's completion temp (`.{session_id}.part`) is never swept on age (#196/#137).
     """
     import time as _time
+
+    from ..models.uploads import LIVE_STATES, UploadSession
 
     folder = storage.uploads_dir(user_id)
     if not folder.is_dir():
         return 0
+    live = {sid for (sid,) in db.query(UploadSession.id).filter(
+        UploadSession.user_id == user_id, UploadSession.state.in_(LIVE_STATES)).all()}
     removed = 0
     for stale in folder.glob(".*.part"):
         try:
-            if stale.is_file() and _time.time() - stale.stat().st_mtime > older_than_s:
+            if stale.is_file() and stale.stem.lstrip(".") not in live and \
+                    _time.time() - stale.stat().st_mtime > older_than_s:
                 stale.unlink()
                 removed += 1
         except OSError:
@@ -251,7 +257,7 @@ def sweep_orphan_parts(user_id: str, *, older_than_s: float = 6 * 3600) -> int:
 
 
 async def receive(request: Request, db: Session, user: User) -> Upload:
-    sweep_orphan_parts(user.id)  # B-S16: cheap, self-healing disk hygiene on the hot path
+    sweep_orphan_parts(db, user.id)  # B-S16: cheap, self-healing disk hygiene on the hot path
     feats = catalog.features_for(db, user)
     cap_mb = min(int(feats.get("max_upload_mb", 500)), settings.max_upload_mb)
     cap_mb = min(cap_mb, plan_cap_mb(feats))  # one request never takes more than a whole file may be
