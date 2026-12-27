@@ -7,9 +7,9 @@ where they finish in TikTok's own app: TikTok's direct-post rules require our po
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from ..auth import compat
 from ..auth.deps import ApiPrincipal, require_api_key
 from ..auth.errors import ApiError, ApiRoute
 from ..db import get_db
-from ..models.publish import PublishConnection
+from ..models.publish import POST_STATUSES, PublishConnection, PublishPost
 from . import service
 
 router = APIRouter(prefix="/api/v1/publish", route_class=ApiRoute)
@@ -53,12 +53,12 @@ def accounts(p: ApiPrincipal = Depends(require_api_key("publish:read")), db: Ses
 
 
 @router.get("/posts")
-def list_posts(clip_id: Optional[str] = None, status: Optional[str] = None, limit: int = 50,
-               before: Optional[str] = None, p: ApiPrincipal = Depends(require_api_key("publish:read")),
-               db: Session = Depends(get_db)):
+def list_posts(clip_id: Optional[str] = None, status: Optional[Literal[POST_STATUSES]] = None,
+               limit: int = Query(default=50, ge=1, le=200), before: Optional[str] = None,
+               p: ApiPrincipal = Depends(require_api_key("publish:read")), db: Session = Depends(get_db)):
     _any(p)
     rows = service.list_posts(db, p.user, clip_id=clip_id, status=status, limit=limit, before=before)
-    return {"posts": [_view(db, r) for r in rows], "next": rows[-1].id if len(rows) == max(1, min(limit, 200)) else None}
+    return {"posts": [_view(db, r) for r in rows], "next": rows[-1].id if len(rows) == limit else None}
 
 
 @router.post("/posts", status_code=201)
@@ -66,9 +66,23 @@ def create_post(body: PostIn, request: Request, p: ApiPrincipal = Depends(requir
                 db: Session = Depends(get_db)):
     _any(p)
     compat.rate_limit(request, "publish_post", 60, 3600, key=f"user:{p.user_id}")
-    post = service.create_post(db, p.user, clip_id=body.clip_id, connection_id=body.account_id, at=body.at,
-                               title=body.title, caption=body.caption, tags=body.tags, options=body.options,
-                               mode="inbox", via="api")
+    from ..jobs.routes import _idempotency_key
+
+    try:
+        post = service.create_post(db, p.user, clip_id=body.clip_id, connection_id=body.account_id, at=body.at,
+                                   title=body.title, caption=body.caption, tags=body.tags, options=body.options,
+                                   mode="inbox", via="api")
+    except ApiError as exc:
+        # A retry carrying an Idempotency-Key after a lost 201: the clip's live post already holds the slot, so
+        # answer with it (as MCP post_clip does) instead of a conflict with no post id.
+        if exc.code != "already_posted" or not _idempotency_key(request):
+            raise
+        post = (db.query(PublishPost)
+                .filter(PublishPost.user_id == p.user_id, PublishPost.clip_id == body.clip_id,
+                        PublishPost.connection_id == body.account_id)
+                .order_by(PublishPost.created_at.desc()).first())
+        if post is None:
+            raise
     return _view(db, post)
 
 

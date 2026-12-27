@@ -5,9 +5,9 @@ Both surfaces share one implementation below, so the app and the API can never d
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from ..auth.errors import ApiError, ApiRoute
 from ..common import client_ip, new_id
 from ..db import get_db
 from ..models.core import User
-from ..models.webhooks import OutboundEvent, WebhookDelivery
+from ..models.webhooks import DELIVERY_STATUSES, OutboundEvent, WebhookDelivery
 from . import dispatcher, service
 from .config import webhook_settings
 
@@ -250,7 +250,8 @@ def v1_test(endpoint_id: str, request: Request, body: Optional[TestIn] = None,
 
 
 @v1_router.get("/webhooks/{endpoint_id}/deliveries")
-def v1_deliveries(endpoint_id: str, limit: int = 20, before: Optional[str] = None, status: Optional[str] = None,
+def v1_deliveries(endpoint_id: str, limit: int = Query(default=20, ge=1, le=100), before: Optional[str] = None,
+                  status: Optional[Literal[DELIVERY_STATUSES]] = None,
                   p: ApiPrincipal = Depends(require_api_key("webhooks:read")), db: Session = Depends(get_db)):
     return do_deliveries(db, p.user, endpoint_id, limit, before, status)
 
