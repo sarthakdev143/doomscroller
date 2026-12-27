@@ -363,8 +363,20 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                           detail={"expected": charge_amount, "got": reported, "currency": currency,
                                   "plan": plan.slug, "ref": external})
         return "rejected", external
+    if sub is not None and service.existing_payment_for_ref(db, "bmc", external) is not None:
+        # #147/#149/#250: same period already recorded is a duplicate (even on an ended membership);
+        # only the cancel flags follow the latest snapshot.
+        sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
+        if not sub.cancel_at_period_end:
+            sub.canceled_at = None
+        stamp(sub)
+        db.flush()
+        return "duplicate", sub.id
     if sub is not None and sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
-        return "rejected", external  # #97: no late renewal/pause on an ended membership (and no row mutation)
+        # #97/#250: no late renewal on an ended membership; keep the captured money operator-visible.
+        service.file_terminal_subscription_reject(db, sub, provider_ref=external, amount_minor=reported,
+                                                  currency=currency or charge_currency)
+        return "rejected", external
     tombstone = None
     if sub is None:
         tombstone = (db.query(PendingClaim)
@@ -402,14 +414,6 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                          Subscription.status.in_(("active", "past_due"))).first())
         if other is not None:
             return "rejected", sub.id  # #146: never migrate/activate a second concurrent subscription
-        if service.existing_payment_for_ref(db, "bmc", external) is not None:
-            # #147/#149: same period is a duplicate; only the cancel flags follow the latest snapshot.
-            sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
-            if not sub.cancel_at_period_end:
-                sub.canceled_at = None
-            stamp(sub)
-            db.flush()
-            return "duplicate", sub.id
     # New period (or first link): migrate the subscription to the mapped plan before recording so the
     # renewal payment and the period grant both use the new plan's amount and credits (#147).
     before = (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor)
@@ -420,7 +424,8 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     result = service.record_subscription_payment(
         db, sub, provider_ref=external, provider_payment_id=external,
         amount_minor=reported, currency=currency or charge_currency,
-        period_start=start, period_end=end, first=sub.status == "incomplete", collected_minor=reported)
+        period_start=start, period_end=end, first=sub.status == "incomplete" and etype != "membership.updated",
+        collected_minor=reported)
     if result == "processed":
         sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
         if not sub.cancel_at_period_end:

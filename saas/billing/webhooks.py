@@ -676,7 +676,7 @@ def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
 
 
 def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
-                 total=None, collected_minor=None, stale: bool = False, record_item=None,
+                 first: bool, total=None, collected_minor=None, stale: bool = False, record_item=None,
                  keep_lifecycle: bool = False) -> str:
     """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
     existing = _dodo_paid(db, dodo_payment_id)
@@ -686,7 +686,7 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
         return "duplicate"
     result = service.record_subscription_payment(
         db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
-        currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete",
+        currency=currency, period_start=start, period_end=end, first=first,
         collected_minor=collected_minor, stale=stale,
         collect_minor=(service._exact_int(amount_minor) if stale else None),
         record_item=record_item if stale else None, keep_lifecycle=keep_lifecycle)
@@ -805,8 +805,9 @@ def _dodo_payment_succeeded(db: Session, data: dict, created=None) -> tuple[str,
             if mapped is not None and str(data.get("currency") or "").upper() == mapped[1].currency.upper():
                 record_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
         result = _dodo_charge(db, sub, str(data.get("payment_id")), amount_minor=amount, currency=data.get("currency"),
-                              start=start, end=end, total=total, collected_minor=amount,
-                              stale=stale, record_item=record_item, keep_lifecycle=snapshot_newer)
+                              start=start, end=end, first=data.get("charge_type") in (None, "new"),
+                              total=total, collected_minor=amount, stale=stale, record_item=record_item,
+                              keep_lifecycle=snapshot_newer)
         if before is not None and result != "processed":
             _restore_plan_state(sub, before)
         if result == "processed" and not stale:
@@ -855,7 +856,7 @@ def _dodo_subscription_renewed(db: Session, data: dict, created=None) -> tuple[s
         record_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
     result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
                           currency=data.get("currency"), start=start, end=end,
-                          collected_minor=data.get("recurring_pre_tax_amount"),
+                          first=False, collected_minor=data.get("recurring_pre_tax_amount"),
                           stale=stale, record_item=record_item, keep_lifecycle=snapshot_newer)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)
