@@ -396,7 +396,8 @@ def test_single_upload_quota_sequential_and_happy_path(client, core, saas_db, pr
 
 
 def test_absent_content_length_over_quota_is_refused_after_streaming(client, core, saas_db, probe_ok, monkeypatch):
-    """#180/#189: with no Content-Length the true size is checked after streaming; the cap is not charged to quota."""
+    """#180/#189/#229: with no Content-Length and quota < cap the stream is cut at the clamped headroom
+    (held==0 included) and translated to upload_quota; the cap is not charged to quota."""
     import anyio
 
     from saas.auth.errors import ApiError
@@ -411,7 +412,9 @@ def test_absent_content_length_over_quota_is_refused_after_streaming(client, cor
     with pytest.raises(ApiError) as exc:
         anyio.run(uploads.receive, req, saas_db, u)
     assert (exc.value.status, exc.value.code) == (413, "upload_quota")
-    assert req.consumed == len(body), "the post-stream check sees the real bytes"
+    # #229: the read aborts within one 64 KiB body chunk of the 500,000 B headroom instead of reading it all.
+    assert req.opened and req.consumed < len(body)
+    assert req.consumed <= 500_000 + 64 * 1024 + 1024
     assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
 
 

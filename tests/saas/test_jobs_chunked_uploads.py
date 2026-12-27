@@ -376,9 +376,14 @@ def test_abandoned_uploads_and_leftovers_are_cleaned_up(client, core, saas_db, p
     orphan.mkdir(parents=True)
     old = time.time() - 2 * 3600
     os.utime(orphan, (old, old))
+    from saas.jobs import uploads
+
     leftover = storage.uploads_dir(u.id) / ".deadbeef.part"
     leftover.write_bytes(b"x")
-    os.utime(leftover, (time.time() - 7 * 3600,) * 2)
+    # #230: at the default 2048 MB single-upload cap a live stream may legally run ~58h, so the sweep
+    # threshold is that deadline + margin; age the leftover past it.
+    aged = time.time() - uploads.part_sweep_age_s() - 60
+    os.utime(leftover, (aged, aged))
 
     out = service.cleanup_retention(saas_db)["upload_sessions"]
     assert out["expired"] == 1 and out["orphans"] == 2
