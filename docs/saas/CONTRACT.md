@@ -244,12 +244,14 @@ notices are still emailed (owner, 2026-12-01).
 - `X-DS-Edge-Auth: <SAAS_EDGE_SECRET>`, compared in constant time;
 - `X-DS-Client-IP: <visitor IP>` (from `CF-Connecting-IP`);
 - `X-DS-Client-Sig: hex(HMAC-SHA256(key=SAAS_EDGE_SECRET, msg="<ip>|<floor(unix_seconds/60)>"))`, accepted
-  for the current minute ±2.
+  for the current minute ±2. `<ip>` is any text form of the same parsed address: Python's canonical
+  `str(ipaddress.ip_address(ip))`, the proxy's folded form for an IPv4-mapped address (`::ffff:a.b.c.d` →
+  `a.b.c.d`), or the header's own text as received (e.g. upper-case IPv6).
 
 Anything else gets 403 (`edge_only`, `bad_client_ip`, or `edge_headers` for duplicated X-DS-* headers),
-so the raw origin URL is useless. An empty secret refuses everything. The verified IP becomes the
-connection address and the X-DS-* headers are removed, so `client_ip()` and every per-IP limit and ban
-see the real visitor. **The proxy must drop any client-sent `X-DS-*` headers before adding its own, and
+so the raw origin URL is useless. An empty secret refuses everything. The Python form of the received
+header becomes the connection address and the X-DS-* headers are removed, so `client_ip()` and every
+per-IP limit and ban see the real visitor (a dotted-quad header stays dotted-quad). **The proxy must drop any client-sent `X-DS-*` headers before adding its own, and
 must also carry `/webhooks/*`** (BMC etc. can then only reach the origin through it).
 
 **Two origins** (order and rollback in docs/saas/go-live.md). The app and the marketing site never share an origin,
@@ -294,7 +296,8 @@ The proxy above is a Worker (`doomscroller-app-edge`; deliberately not the Pages
 Only the app's Pages project reaches it, and it reaches the laptop through a Workers VPC binding. It is the trust boundary:
 it drops client `X-DS-*`, `X-Forwarded-*`, `Forwarded`, `X-Real-IP`, `True-Client-IP` and `CF-*` headers, and any
 `Authorization` that is not `Bearer` (the app accepts nothing else), and signs the visitor's `CF-Connecting-IP`, as it arrives over the binding, in its canonical form
-(`str(ipaddress.ip_address(ip))`; shared vectors in `edge-app/test/vectors.json`). If the laptop is unreachable it answers 503 `studio_offline` (504 `studio_timeout`
+(IPv4-mapped folded to the dotted quad, otherwise `str(ipaddress.ip_address(ip))`; the gate accepts either
+form and the raw header text for the same parsed address; shared vectors in `edge-app/test/vectors.json`). If the laptop is unreachable it answers 503 `studio_offline` (504 `studio_timeout`
 for a GET with no answer in 60 s). That is a branded HTML page for browsers and `{"error", "message"}` for
 `/api`, `/mcp`, `/files` and `/webhooks`. The app's own responses pass through unchanged. The Worker answers
 `POST /webhooks/bmc` itself; the app never sees it. Relay endpoints (`Authorization: Bearer <RELAY_TOKEN>` =

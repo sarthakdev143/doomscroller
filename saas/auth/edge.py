@@ -38,13 +38,36 @@ def client_sig(secret: str, ip: str, minute: int) -> str:
     return hmac.new(secret.encode("utf-8"), f"{ip}|{minute}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def _sig_text_forms(ip: str) -> list[str]:
+    """Every text form of the same address a proxy may have signed (#258): the received text as-is, Python's
+    canonical `str(ipaddress)` form, and the dotted quad for an IPv4-mapped IPv6 address (the Worker folds
+    ::ffff:a.b.c.d to a.b.c.d before signing). All forms parse to the same address, so accepting any of them
+    only forgives spelling, never a different client."""
+    forms = [ip]
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return forms
+    candidates = [str(addr)]
+    mapped = getattr(addr, "ipv4_mapped", None)
+    if mapped is not None:
+        candidates.append(str(mapped))
+    for form in candidates:
+        if form not in forms:
+            forms.append(form)
+    return forms
+
+
 def verify_client_ip(secret: str, ip: str, sig: str, *, now: Optional[float] = None) -> bool:
     if not secret or not ip or not sig or len(sig) != 64:
         return False
+    forms = _sig_text_forms(ip)
     minute = int((time.time() if now is None else now) // 60)
     ok = False
+    given = sig.lower().encode("utf-8")
     for m in range(minute - WINDOW_MINUTES, minute + WINDOW_MINUTES + 1):
-        ok |= hmac.compare_digest(client_sig(secret, ip, m).encode("utf-8"), sig.lower().encode("utf-8"))  # check all: no early exit
+        for form in forms:
+            ok |= hmac.compare_digest(client_sig(secret, form, m).encode("utf-8"), given)  # check all: no early exit
     return ok
 
 
@@ -72,13 +95,14 @@ class EdgeGate:
         if not secret or not hmac.compare_digest(auth, secret.encode("utf-8")):
             await _deny(scope, send, "edge_only", "Use the public site address.")
             return
-        ip = (found.get(H_IP) or [b""])[0].decode("latin-1").strip()
+        raw_ip = (found.get(H_IP) or [b""])[0].decode("latin-1").strip()
         sig = (found.get(H_SIG) or [b""])[0].decode("latin-1").strip()
         try:
-            ip = str(ipaddress.ip_address(ip))
+            # One downstream identity per received header (Python's form), whichever signature form verified.
+            ip = str(ipaddress.ip_address(raw_ip))
         except ValueError:
             ip = ""
-        if not ip or not verify_client_ip(secret, ip, sig):
+        if not ip or not verify_client_ip(secret, raw_ip, sig):
             await _deny(scope, send, "bad_client_ip", "Request refused.")
             return
         country = (found.get(H_COUNTRY) or [b""])[0].decode("latin-1").strip().upper()
