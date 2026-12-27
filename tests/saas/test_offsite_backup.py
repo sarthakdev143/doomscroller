@@ -432,6 +432,97 @@ def test_restore_never_overwrites_and_never_replaces_a_running_apps_db(off, saas
     assert off.mod.table_counts(Path(res["set_aside"]))["users"] == 3, "the old database is kept"
 
 
+def test_restore_rechecks_app_running_immediately_before_swap(off, saas_db, monkeypatch):
+    """#190: the app can start during the download; it is checked again right before the live DB is swapped."""
+    from saas.jobs import backup
+
+    off.mod.run_once(force=True)
+    c = off.mod.creds()
+    live = make_db(off.tmp / "live.db", users=3)
+    monkeypatch.setattr(backup, "sqlite_path", lambda url=None: live.resolve())
+    calls = []
+
+    def app_running(*a, **k):
+        calls.append(1)
+        return len(calls) > 1  # stopped at the early check, started by swap time
+
+    monkeypatch.setattr(off.mod, "app_running", app_running)
+    with pytest.raises(off.mod.OffsiteError, match="app is running"):
+        off.mod.restore(out=live, c=c, replace=True)
+    assert len(calls) == 2
+    assert off.mod.table_counts(live)["users"] == 3
+    assert not list(off.tmp.glob("live.pre-restore-*"))
+    assert not list(off.tmp.glob("*.restore-part"))
+
+
+def test_restore_uses_a_unique_temp_name(off, saas_db, monkeypatch):
+    """#190: two restores into the same folder must not share one predictable .restore-part file."""
+    off.mod.run_once(force=True)
+    c = off.mod.creds()
+    real_verify = off.mod._verify_db
+    seen = []
+
+    def spy(path):
+        seen.extend(p.name for p in path.parent.glob("*.restore-part"))
+        return real_verify(path)
+
+    monkeypatch.setattr(off.mod, "_verify_db", spy)
+    off.mod.restore(out=off.tmp / "r.db", c=c)
+    assert seen and all(n != "r.db.restore-part" for n in seen), seen
+
+
+def test_two_restores_in_the_same_second_keep_both_pre_restore_copies(off, saas_db, monkeypatch):
+    """#190: same-second restores keep distinct pre-restore safety copies instead of overwriting the earlier one."""
+    from datetime import datetime, timezone
+
+    from saas.jobs import backup
+
+    off.mod.run_once(force=True)
+    c = off.mod.creds()
+    live = make_db(off.tmp / "live.db", users=3)
+    monkeypatch.setattr(backup, "sqlite_path", lambda url=None: live.resolve())
+    monkeypatch.setattr(off.mod, "app_running", lambda *a, **k: False)
+    monkeypatch.setattr(off.mod, "_now", lambda: datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc))
+    first = off.mod.restore(out=live, c=c, replace=True)
+    second = off.mod.restore(out=live, c=c, replace=True)
+    assert first["set_aside"] and second["set_aside"]
+    assert first["set_aside"] != second["set_aside"]
+    assert off.mod.table_counts(Path(first["set_aside"]))["users"] == 3, "the original database is still kept"
+    assert off.mod.table_counts(live)["users"] == 30
+
+
+def test_restore_writes_env_atomically_with_unique_same_second_asides(off, saas_db, tmp_path, monkeypatch):
+    """#190: the settings file is replaced from a temp file and same-second restores keep distinct env asides."""
+    from datetime import datetime, timezone
+
+    from saas.jobs import offsite
+
+    c = off.mod.creds()
+    db_bytes = off.source.read_bytes()
+    manifest = json.dumps({"db_sha256": hashlib.sha256(db_bytes).hexdigest(),
+                           "tables": {"users": 30, "payments": 90}}).encode()
+
+    def publish_env(backup_id, env_bytes):
+        bundle = _zip({"manifest.json": manifest, "saas.db": db_bytes, offsite.ENV_NAME_IN_BUNDLE: env_bytes})
+        _publish(off, c, backup_id, bundle)
+
+    monkeypatch.setattr(off.mod, "_now", lambda: datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc))
+    publish_env("saas-env1", b"ENV=one\n")
+    publish_env("saas-env2", b"ENV=two\n")
+    env_out = tmp_path / ".env.saas"
+    env_out.write_bytes(b"OLD=1\n")
+    out = off.tmp / "restored-env.db"
+
+    off.mod.restore(out=out, c=c, backup_id="saas-env1", env_out=env_out, replace=True)
+    assert env_out.read_bytes() == b"ENV=one\n"
+    off.mod.restore(out=out, c=c, backup_id="saas-env2", env_out=env_out, replace=True)
+    assert env_out.read_bytes() == b"ENV=two\n"
+    asides = sorted(tmp_path.glob(".env.saas.pre-restore-*"))
+    assert len(asides) == 2, asides
+    assert sorted(p.read_bytes() for p in asides) == [b"ENV=one\n", b"OLD=1\n"], "the original env safety copy is kept"
+    assert not list(tmp_path.glob(".env.saas.*.tmp*")), "no temp file is left behind"
+
+
 def test_restore_detects_a_damaged_chunk(off, saas_db):
     out = off.mod.run_once(force=True)
     key = next(k for k in off.site.chunks if k[0] == out["id"])

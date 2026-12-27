@@ -262,7 +262,8 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
     # whole multipart body (framing included), an upper bound on the file: reserving it over-counts by a
     # few hundred bytes, never under-counts. Lying length still hits the post-stream checks.
     declared = request.headers.get("content-length")
-    if declared is not None and declared.isdigit():
+    streamed = not (declared is not None and declared.isdigit())
+    if not streamed:
         reserve = int(declared)
         if reserve > cap + _OTHER_PARTS_CAP:  # stream_file refuses this as upload_too_large before reading
             reserve = 0
@@ -284,7 +285,10 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
             raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
         if reserve:
             held = used + _inflight_bytes.get(user.id, 0)
-            if held + reserve > quota:
+            # #189: a no-length upload's real size is only known once it streams, so charge quota only the remaining
+            # headroom (the post-stream check enforces the true size) while the disk floor keeps the full cap reserve.
+            quota_reserve = min(cap, max(0, quota - held)) if streamed else reserve
+            if held + quota_reserve > quota:
                 raise ApiError(413, "upload_quota",
                                f"Your uploads already hold {size_text(held)} of your {size_text(quota)}. "
                                "Start a job with one or delete one first.", used_bytes=held, quota_bytes=quota)

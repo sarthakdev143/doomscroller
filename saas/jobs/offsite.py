@@ -39,6 +39,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import uuid
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -847,7 +848,7 @@ def _set_aside(path: Path) -> Optional[Path]:
             con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             con.close()
-    aside = path.with_name(f"{path.stem}.pre-restore-{_now():%Y%m%d-%H%M%S}{path.suffix}")
+    aside = path.with_name(f"{path.stem}.pre-restore-{_now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}{path.suffix}")
     os.replace(path, aside)
     for suffix in ("-wal", "-shm"):  # a stale WAL would replay onto the restored file
         Path(str(path) + suffix).unlink(missing_ok=True)
@@ -890,12 +891,14 @@ def restore(*, out: Path, c: Creds, backup_id: Optional[str] = None, replace: bo
     if hashlib.sha256(db_bytes).hexdigest() != manifest.get("db_sha256"):
         raise OffsiteError("the database inside the backup does not match its manifest")
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".restore-part")
+    tmp = out.with_name(f"{out.name}.{uuid.uuid4().hex}.restore-part")  # #190: unique per restore, never shared
     tmp.write_bytes(db_bytes)
     try:
         counts = _verify_db(tmp)
         if counts != manifest.get("tables"):
             raise OffsiteError("the restored database's row counts differ from the backup's manifest")
+        if is_live and app_running():  # #190: the app may have started during the download/verify
+            raise OffsiteError("the app is running; stop it first (edge-app\\scripts\\studio-autostart.ps1 stop)")
         aside = _set_aside(out)
         os.replace(tmp, out)
     finally:
@@ -908,8 +911,14 @@ def restore(*, out: Path, c: Creds, backup_id: Optional[str] = None, replace: bo
             result["env_written"] = "not in this backup"
         else:
             env_out = env_out.expanduser().resolve()
-            if env_out.exists():
-                os.replace(env_out, env_out.with_name(f"{env_out.name}.pre-restore-{_now():%Y%m%d-%H%M%S}"))
-            env_out.write_bytes(env_bytes)
+            tmp_env = env_out.with_name(f"{env_out.name}.{uuid.uuid4().hex}.tmp")
+            tmp_env.write_bytes(env_bytes)
+            try:
+                if env_out.exists():
+                    os.replace(env_out, env_out.with_name(
+                        f"{env_out.name}.pre-restore-{_now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"))
+                os.replace(tmp_env, env_out)  # #190: atomic swap, a crash never leaves a truncated env file
+            finally:
+                tmp_env.unlink(missing_ok=True)
             result["env_written"] = str(env_out)
     return result

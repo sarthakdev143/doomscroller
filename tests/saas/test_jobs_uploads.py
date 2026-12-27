@@ -395,20 +395,76 @@ def test_single_upload_quota_sequential_and_happy_path(client, core, saas_db, pr
     assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
 
 
-def test_absent_content_length_reserves_before_streaming(client, core, saas_db, probe_ok, monkeypatch):
-    """#180: a streamed body with no Content-Length (the edge proxy path) still reserves up front."""
+def test_absent_content_length_over_quota_is_refused_after_streaming(client, core, saas_db, probe_ok, monkeypatch):
+    """#180/#189: with no Content-Length the true size is checked after streaming; the cap is not charged to quota."""
     import anyio
 
     from saas.auth.errors import ApiError
-    from saas.jobs import uploads
+    from saas.jobs import chunked, uploads
 
     u = make_user(saas_db, "nolen@example.com", plan="pro")
     monkeypatch.setattr(core, "upload_quota_gb", 500_000 / 1024 ** 3)
+    monkeypatch.setattr(core, "max_upload_mb", 1)
+    monkeypatch.setattr(chunked, "free_disk_bytes", lambda: 100 * chunked.GiB)
     body = _mp_body(MP4[:600_000])
     req = _StreamRequest(body, content_length=None)
     with pytest.raises(ApiError) as exc:
         anyio.run(uploads.receive, req, saas_db, u)
     assert (exc.value.status, exc.value.code) == (413, "upload_quota")
+    assert req.consumed == len(body), "the post-stream check sees the real bytes"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_absent_content_length_tiny_upload_near_quota_is_accepted(client, core, saas_db, probe_ok, monkeypatch):
+    """#189: a small streamed upload with less than cap of quota left still uploads (true size is checked post-stream)."""
+    import anyio
+
+    from saas.jobs import chunked, uploads
+
+    u = make_user(saas_db, "nolenquota@example.com", plan="pro")
+    monkeypatch.setattr(core, "max_upload_mb", 1)  # cap 1 MiB
+    monkeypatch.setattr(core, "upload_quota_gb", 2 / 1024)  # 2 MiB quota, 1.5 MiB already held -> 0.5 MiB left
+    monkeypatch.setattr(chunked, "quota_used", lambda db, uid: 1_500_000)  # held before and after (fits 300 KB)
+    monkeypatch.setattr(chunked, "free_disk_bytes", lambda: 100 * chunked.GiB)
+    probe_ok["duration_s"] = 100.0
+    cap = 1024 * 1024
+    body = _mp_body(MP4[:300_000])
+    seen = {}
+
+    class First(_StreamRequest):
+        async def stream(self):
+            self.opened = True
+            for i in range(0, len(self._body), 64 * 1024):
+                chunk = self._body[i:i + 64 * 1024]
+                self.consumed += len(chunk)
+                if "held" not in seen:
+                    seen["held"] = uploads._inflight_bytes.get(u.id)
+                yield chunk
+
+    req = First(body, content_length=None)
+    up = anyio.run(uploads.receive, req, saas_db, u)
+    assert up.size_bytes == 300_000
+    assert seen["held"] == cap, "the full cap is still reserved while streaming"
+    assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
+
+
+def test_no_length_upload_reserves_full_cap_against_disk_floor(client, core, saas_db, probe_ok, monkeypatch):
+    """#180/#189: near the quota the quota-side reserve clamps, but the disk floor still sees the full request cap."""
+    import anyio
+
+    from saas.auth.errors import ApiError
+    from saas.jobs import chunked, uploads
+
+    u = make_user(saas_db, "nolendisk@example.com", plan="pro")
+    cap = 1024 * 1024
+    monkeypatch.setattr(core, "max_upload_mb", 1)
+    monkeypatch.setattr(core, "upload_quota_gb", 2 / 1024)  # 2 MiB quota, 1.5 MiB held -> quota clamp would be 0.5 MiB
+    monkeypatch.setattr(chunked, "quota_used", lambda db, uid: 1_500_000)
+    monkeypatch.setattr(chunked, "free_disk_bytes", lambda: 5 * chunked.GiB + cap - 1)  # fits 0.5 MiB, not the full cap
+    req = _StreamRequest(_mp_body(MP4[:300_000]), content_length=None)
+    with pytest.raises(ApiError) as exc:
+        anyio.run(uploads.receive, req, saas_db, u)
+    assert (exc.value.status, exc.value.code) == (507, "storage_full")
     assert not req.opened and req.consumed == 0, "refused before the body is read"
     assert u.id not in uploads._inflight and u.id not in uploads._inflight_bytes
 
