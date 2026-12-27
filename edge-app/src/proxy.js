@@ -34,7 +34,7 @@ import { unavailable, wantsJson, json } from "./pages.js";
 // signed X-DS-Client-IP is the only statement about who the visitor is.
 const DROP = new Set(["host", "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-forwarded-port",
   "x-real-ip", "forwarded", "true-client-ip", "connection", "keep-alive", "proxy-connection", "te", "trailer",
-  "upgrade", "proxy-authorization"]);
+  "transfer-encoding", "upgrade", "proxy-authorization"]);
 
 // The app accepts only Bearer credentials (API keys, MCP). Anything else in Authorization is a credential meant for
 // someone else, such as a Basic password a browser keeps sending for a page that asked for one, and the app must

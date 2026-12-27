@@ -13,6 +13,7 @@ import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { canonicalIp, hmacHex, verifyHmacHex } from "../src/crypto.js";
+import { forwardHeaders } from "../src/proxy.js";
 import { BMC_SECRET, EDGE_SECRET, PUBLIC, RELAY_TOKEN, disposeAll, makeMf, migrate } from "./helpers.mjs";
 
 const vectors = JSON.parse(readFileSync(new URL("./vectors.json", import.meta.url), "utf8"));
@@ -88,6 +89,12 @@ describe("vectors shared with the Python app", () => {
 
 // ---- proxy ----------------------------------------------------------------------------------------
 describe("app proxy", () => {
+  test("drops hop-by-hop Transfer-Encoding so a streamed body is not forwarded with a stale frame header", () => {
+    const out = forwardHeaders(new Headers({ "Transfer-Encoding": "chunked", "X-Keep": "1" }));
+    assert.equal(out.get("transfer-encoding"), null);
+    assert.equal(out.get("x-keep"), "1");
+  });
+
   test("injects the edge headers, strips client copies, keeps the request intact", async () => {
     laptop.requests.length = 0;
     const res = await mf.dispatchFetch(`${PUBLIC}/api/jobs/estimate?x=1&y=two`, {
