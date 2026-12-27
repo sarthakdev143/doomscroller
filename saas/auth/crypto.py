@@ -64,10 +64,16 @@ def sign(purpose: str, message: str) -> str:
     return base64.urlsafe_b64encode(mac[:24]).decode("ascii").rstrip("=")
 
 
+def safe_eq(a: str, b: str) -> bool:
+    """Constant-time string equality that never raises on non-ASCII input (#247): bytes compare, so it
+    just reports a mismatch instead of TypeError."""
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
 def verify_sig(purpose: str, message: str, signature: str | None) -> bool:
     if not signature:
         return False
-    return hmac.compare_digest(sign(purpose, message), signature)
+    return safe_eq(sign(purpose, message), signature)
 
 
 def seal(purpose: str, plaintext: str) -> str:

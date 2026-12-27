@@ -15,7 +15,7 @@ from sqlalchemy import and_, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..auth.crypto import random_token, sha256_hex
+from ..auth.crypto import random_token, safe_eq, sha256_hex
 from ..auth.errors import ApiError
 from ..common import new_id, utcnow
 from ..config import settings
@@ -135,14 +135,12 @@ def find_state(db: Session, state: Optional[str]) -> Optional[PublishOAuthState]
 
 def consume_state(db: Session, user: User, platform: str, state: Optional[str],
                   cookie_state: Optional[str]) -> PublishOAuthState:
-    import hmac
-
     row = find_state(db, state)
     if row is None or row.platform != platform:
         raise ApiError(400, "connect_state_mismatch", "That connection started somewhere else. Start again here.")
     if row.used_at is not None or row.expires_at <= utcnow():
         raise ApiError(400, "connect_expired", "That connection attempt expired. Start again.")
-    if not cookie_state or not hmac.compare_digest(state or "", cookie_state):
+    if not cookie_state or not safe_eq(state or "", cookie_state):
         raise ApiError(400, "connect_state_mismatch", "That connection started in another browser. Start again here.")
     if row.user_id != user.id:
         raise ApiError(400, "connect_other_user", "That connection was started by another account. Start again here.")

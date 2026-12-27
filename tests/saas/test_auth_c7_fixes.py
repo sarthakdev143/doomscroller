@@ -84,6 +84,7 @@ def test_suspended_alias_not_hidden_behind_five_unverified_alias_rows(client, co
 
 def test_second_qualifying_active_alias_is_not_hidden_by_limit_5(core, saas_db):
     from saas.auth import service
+    from saas.auth.errors import ApiError
     from saas.models.core import User
 
     for i in range(4):
@@ -91,8 +92,10 @@ def test_second_qualifying_active_alias_is_not_hidden_by_limit_5(core, saas_db):
     make_user(saas_db, "j.doe@gmail.com")
     make_user(saas_db, "jdoe+x@gmail.com")
     assert saas_db.query(User).count() == 6
-    # Two active qualifiers are ambiguous -> None (pre-existing active-only ambiguity behaviour, unchanged).
-    assert service.find_user_for_google(saas_db, "jdoe@gmail.com") is None
+    # #246: two active qualifiers are ambiguous -> fail closed, never None (which meant "create a fresh account").
+    with pytest.raises(ApiError) as exc:
+        service.find_user_for_google(saas_db, "jdoe@gmail.com")
+    assert exc.value.code == "account_unavailable"
 
 
 # ---- #236 non-Gmail +tag Google refusal and password-signup canonical non-active refusal ------------
@@ -337,6 +340,182 @@ def test_delete_scrub_removes_alias_spelled_seen_signals_and_email_bans(core, sa
     assert sorted(s.value for s in saas_db.query(SeenSignal).filter(SeenSignal.kind == "email").all()) == \
         ["other@gmail.com"]
     assert sorted(b.value for b in saas_db.query(Ban).filter(Ban.kind == "email").all()) == ["other@example.com"]
+
+
+# ---- #244 deletion scrub: internationalised (non-ASCII) addresses --------------------------------------
+
+def test_delete_scrub_unicode_local_gmail_addresses(core, saas_db):
+    """#244: a unicode local part (with Gmail dot/+tag/case aliases) is scrubbed from events, claims and bans."""
+    from saas.models.billing import PendingClaim
+    from saas.models.security import Ban, SecurityEvent, SeenSignal
+
+    u = make_user(saas_db, "josé@gmail.com")
+    anon = f"deleted-{u.id}@deleted.invalid"
+    make_user(saas_db, "ajosé@gmail.com")
+    saas_db.add_all([
+        SecurityEvent(kind="u_local", severity="low", detail={
+            "email": "josé@gmail.com", "note": "wrote to j.osé@gmail.com and josé@gmail.com",
+            "other": "keep@example.com", "neighbour": "ajosé@gmail.com"}),
+        SecurityEvent(kind="u_local_key", severity="low", detail={"josé@gmail.com": "seen"}),
+        PendingClaim(provider="bmc", external_id="pay:u_local", email="josé@gmail.com", event_type="one_off",
+                     status="pending", payload={"note": "from j.osé@gmail.com", "email": "josé@gmail.com"}),
+        SeenSignal(kind="email", value="J.OSÉ@GMAIL.COM", subject_kind="visitor", subject_id="v_u_local"),
+        Ban(kind="email", value="J.OSÉ@GMAIL.COM"),
+    ])
+    saas_db.commit()
+    _delete(saas_db, u)
+
+    ev = saas_db.query(SecurityEvent).filter_by(kind="u_local").one()
+    assert ev.detail == {"email": anon, "note": f"wrote to {anon} and {anon}",
+                         "other": "keep@example.com", "neighbour": "ajosé@gmail.com"}
+    key_ev = saas_db.query(SecurityEvent).filter_by(kind="u_local_key").one()
+    assert key_ev.detail == {anon: "seen"}
+    claim = saas_db.query(PendingClaim).filter_by(external_id="pay:u_local").one()
+    assert claim.email == anon and claim.payload == {"note": f"from {anon}", "email": anon}
+    assert saas_db.query(SeenSignal).filter(SeenSignal.kind == "email").count() == 0
+    assert saas_db.query(Ban).filter(Ban.kind == "email").count() == 0
+
+
+def test_delete_scrub_unicode_domain_addresses(core, saas_db):
+    """#244: non-ASCII domains (JSON-escaped in storage) are still selected by the prefilter and scrubbed."""
+    from saas.models.billing import PendingClaim
+    from saas.models.security import Ban, SecurityEvent, SeenSignal
+
+    u = make_user(saas_db, "user@пример.рф")
+    anon = f"deleted-{u.id}@deleted.invalid"
+    make_user(saas_db, "user@дпример.рф")
+    saas_db.add_all([
+        SecurityEvent(kind="u_dom", severity="low", detail={
+            "email": "user@пример.рф", "note": "wrote user+alt@пример.рф and USER@пример.рф",
+            "other": "keep@example.com", "neighbour": "user@дпример.рф"}),
+        SecurityEvent(kind="u_dom_key", severity="low", detail={"user@пример.рф": "seen"}),
+        PendingClaim(provider="bmc", external_id="pay:u_dom", email="user+alt@пример.рф", event_type="one_off",
+                     status="pending", payload={"note": "from user+alt@пример.рф", "email": "user@пример.рф"}),
+        SeenSignal(kind="email", value="user+alt@пример.рф", subject_kind="visitor", subject_id="v_u_dom"),
+        Ban(kind="email", value="user+alt@пример.рф"),
+    ])
+    saas_db.commit()
+    _delete(saas_db, u)
+
+    ev = saas_db.query(SecurityEvent).filter_by(kind="u_dom").one()
+    assert ev.detail == {"email": anon, "note": f"wrote {anon} and {anon}",
+                         "other": "keep@example.com", "neighbour": "user@дпример.рф"}
+    key_ev = saas_db.query(SecurityEvent).filter_by(kind="u_dom_key").one()
+    assert key_ev.detail == {anon: "seen"}
+    claim = saas_db.query(PendingClaim).filter_by(external_id="pay:u_dom").one()
+    assert claim.email == anon and claim.payload == {"note": f"from {anon}", "email": anon}
+    assert saas_db.query(SeenSignal).filter(SeenSignal.kind == "email").count() == 0
+    assert saas_db.query(Ban).filter(Ban.kind == "email").count() == 0
+
+
+# ---- #246 ambiguous active Gmail canonical matches refuse fail-closed -------------------------------
+
+def test_two_active_verified_gmail_aliases_refuse_google_signin_without_creating_account(client, core, monkeypatch, saas_db):
+    from saas.models.core import AuthSession, Identity, User
+
+    a = make_user(saas_db, "j.doe@gmail.com")
+    b = make_user(saas_db, "jdoe+x@gmail.com")
+    r = _google_round_trip(client, monkeypatch, core, email="jdoe@gmail.com", sub="g-dup")
+    assert r.status_code == 303 and r.headers["location"] == "/login?error=account_unavailable", r.headers.get("location")
+    saas_db.expire_all()
+    assert saas_db.query(User).count() == 2
+    assert saas_db.query(Identity).count() == 0 and saas_db.query(AuthSession).count() == 0
+    assert saas_db.get(User, a.id).email_verified_at is not None
+    assert saas_db.get(User, b.id).email_verified_at is not None
+    assert client.get("/api/me").status_code == 401
+
+
+def test_two_provisioned_admin_gmail_rows_refuse_google_signin_without_claiming_either(client, core, monkeypatch, saas_db):
+    from saas.auth import service
+    from saas.models.core import AuthSession, Identity, User
+
+    a, _ = service.provision_admin(saas_db, "j.doe@gmail.com")
+    b, _ = service.provision_admin(saas_db, "jdoe+x@gmail.com")
+    saas_db.commit()
+    r = _google_round_trip(client, monkeypatch, core, email="jdoe@gmail.com", sub="g-admins")
+    assert r.status_code == 303 and r.headers["location"] == "/login?error=account_unavailable", r.headers.get("location")
+    saas_db.expire_all()
+    assert saas_db.query(User).count() == 2
+    assert saas_db.query(Identity).count() == 0 and saas_db.query(AuthSession).count() == 0
+    for uid in (a.id, b.id):
+        row = saas_db.get(User, uid)
+        assert row.email_verified_at is None and row.status == "active"
+    assert client.get("/api/me").status_code == 401
+
+
+# ---- #247 non-ASCII compare_digest inputs are a normal mismatch, never a TypeError/500 ---------------
+
+def test_google_callback_non_ascii_state_is_a_normal_mismatch(client, core, saas_db):
+    from saas.auth import google
+
+    client.cookies.set(google.STATE_COOKIE, "some-cookie", path="/auth/google")
+    r = client.get("/auth/google/callback?state=%C3%A9", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?error=oauth_state_mismatch"), (
+        r.status_code, r.text[:200])
+
+
+def test_google_callback_error_ignores_non_ascii_state_cookie(client, core, monkeypatch, saas_db):
+    from saas.auth import google
+
+    monkeypatch.setattr(core, "google_client_id", CID)
+    monkeypatch.setattr(core, "google_client_secret", "secret")
+    r = client.get("/auth/google/start", follow_redirects=False)
+    assert r.status_code == 303, r.text
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    # Raw latin-1 cookie byte 0xe9 decodes to a non-ASCII str, as a browser/curl could send.
+    r = client.get(f"/auth/google/callback?error=access_denied&state={state}", follow_redirects=False,
+                   headers=[(b"cookie", f"{google.STATE_COOKIE}=\xe9".encode("latin-1"))])
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?error=google_cancelled"), (
+        r.status_code, r.text[:200])
+
+
+def test_validate_id_token_non_ascii_nonce_is_rejected_not_type_error(core, monkeypatch):
+    from saas.auth import google
+    from saas.auth.errors import ApiError
+
+    monkeypatch.setattr(core, "google_client_id", "cid")
+    claims = {"iss": "accounts.google.com", "aud": "cid", "sub": "1", "email": "a@b.com", "email_verified": True,
+              "iat": time.time(), "exp": time.time() + 600, "nonce": "é"}
+    with pytest.raises(ApiError) as exc:
+        google.validate_id_token(_id_token(claims), nonce="server-nonce")
+    assert exc.value.status == 400 and exc.value.code == "oauth_token" and exc.value.extra.get("problems") == ["nonce"]
+
+
+def test_non_ascii_compare_digest_sites_never_raise(core, saas_db, monkeypatch):
+    from datetime import timedelta
+
+    from saas.auth import crypto, edge, google, totp
+    from saas.auth.errors import ApiError
+    from saas.common import utcnow
+    from saas.models.core import TotpSecret
+    from saas.models.publish import PublishOAuthState
+    from saas.publish import service as publish_service
+
+    monkeypatch.setattr(core, "google_client_id", CID)
+    monkeypatch.setattr(core, "google_client_secret", "secret")
+    with pytest.raises(ApiError) as exc:
+        google.consume_state(saas_db, "é", "other")
+    assert exc.value.code == google.STATE_MISMATCH
+    _url, state = google.start(saas_db, next_path="/app", data={})
+    with pytest.raises(ApiError) as exc:
+        google.consume_state(saas_db, state, "é")
+    assert exc.value.code == google.STATE_MISMATCH
+
+    u = make_user(saas_db, "totp-unicode@example.com")
+    totp.begin_setup(saas_db, u)
+    assert totp._check(saas_db, saas_db.get(TotpSecret, u.id), "١٢٣٤٥٦") is False
+
+    assert edge.verify_client_ip("secret", "1.2.3.4", "é" * 64) is False
+    assert crypto.verify_sig("purpose", "message", "é") is False
+
+    now = utcnow()
+    saas_db.add(PublishOAuthState(state_hash=crypto.sha256_hex("st"), user_id=u.id, platform="youtube",
+                                  code_verifier="v", next_path="/app", created_at=now,
+                                  expires_at=now + timedelta(minutes=10)))
+    saas_db.commit()
+    with pytest.raises(ApiError) as exc:
+        publish_service.consume_state(saas_db, u, "youtube", "st", "é")
+    assert exc.value.code == "connect_state_mismatch"
 
 
 # ---- #240 validate_id_token: finite iat and non-empty string sub ------------------------------------

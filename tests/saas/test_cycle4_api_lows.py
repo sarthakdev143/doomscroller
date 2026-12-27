@@ -203,6 +203,41 @@ def test_v1_publish_fallback_binds_key_to_the_keyless_post(client, core, saas_db
     assert conflict.json()["error"] == "idempotency_conflict" and conflict.json()["post_id"] == pid, conflict.text
 
 
+def test_v1_publish_fallback_does_not_bind_key_to_a_post_that_left_the_live_slot(client, core, saas_db, pub):
+    """#241 observation: a cancel landing between the fallback SELECT and its guarded UPDATE wins; the key
+    is not bound to the terminal post and the caller gets the original already_posted conflict."""
+    from sqlalchemy import event, text
+
+    from saas.db import engine
+    from saas.models.publish import PublishPost
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-fallback-race@example.com")
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    plain = client.post("/api/v1/publish/posts", json=body, headers=auth)
+    assert plain.status_code == 201, plain.text
+    pid = plain.json()["id"]
+    hdr = {**auth, "Idempotency-Key": "pub-fallback-race-1"}
+    fired = []
+
+    def cancel_between_select_and_update(conn, cursor, statement, parameters, context, executemany):
+        if not fired and "UPDATE publish_posts" in statement and "SET idempotency_key" in statement:
+            fired.append(statement)
+            conn.execute(text("UPDATE publish_posts SET status='canceled', error_code='canceled' WHERE id=:pid"),
+                         {"pid": pid})
+
+    event.listen(engine, "before_cursor_execute", cancel_between_select_and_update)
+    try:
+        r = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    finally:
+        event.remove(engine, "before_cursor_execute", cancel_between_select_and_update)
+    assert fired, "the race hook never saw the fallback UPDATE"
+    assert r.status_code == 409 and r.json()["error"] == "already_posted", r.text
+    saas_db.expire_all()
+    row = saas_db.get(PublishPost, pid)
+    assert row.idempotency_key is None and row.request_fingerprint is None
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 1
+
+
 def test_v1_publish_fallback_never_returns_a_terminal_keyless_post(client, core, saas_db, pub):
     """#241: the fallback only answers with a live keyless post; a canceled/failed one is not resurrected."""
     from saas.models.publish import PublishPost
