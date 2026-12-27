@@ -384,8 +384,6 @@ def forget_visitor(vid: str, request: Request, db: Session = Depends(get_db)):
     if v is None:
         return _err(404, "not_found", "No such visitor.")
     out = retention.forget_visitor(db, vid)
-    v.stats, v.interests, v.lead_reasons, v.client = {}, None, None, None
-    v.lead_score, v.lead_label = 0, None
     guard.audit(db, request, "visitor_forget", target_kind="visitor", target_id=vid, detail=out)
     db.commit()
     return {"ok": True, **out}

@@ -1,6 +1,7 @@
 """Tracker config/consent, ingest validation and enrichment, identity links and lead scoring."""
 from __future__ import annotations
 
+import gzip
 import json
 import time
 
@@ -103,6 +104,40 @@ def test_bad_consent_choice(client):
     assert client.post("/api/consent", json={"choice": "maybe"}, headers=H).status_code == 400
 
 
+def test_withdrawal_erases_behavioural_profile(client, saas_db, notice):
+    """#79: opting out wipes the visitor's profile, links and seen signals, not just raw rows."""
+    from saas.models.security import SeenSignal
+    from saas.models.tracking import PageView, TrackEvent, TrackSession, Visitor, VisitorLink
+    from saas.tracking import identity
+
+    now = time.time() * 1000
+    events = [{"t": "pageview"}, {"t": "hb", "v": 30000}, {"t": "dwell", "n": "pricing", "v": 70000},
+              {"t": "click", "n": "cta-join", "x": 0.5, "y": 0.2, "s": "hero"},
+              {"t": "focus", "n": "signup", "d": {"f": "email"}}, {"t": "scroll", "v": 90},
+              {"t": "heat", "d": {"p": [[0.1, 0.2], [0.3, 0.4]]}}, {"t": "vital", "n": "LCP", "v": 1234}]
+    client.get("/api/t/config")
+    client.post("/api/t", json=batch(url="/pricing", events=events, now=now, sig={"sw": 1440, "auto": []},
+                                     fp="ef" * 16), headers=H)
+    v = saas_db.execute(select(Visitor)).scalar_one()
+    assert v.fingerprint == "ef" * 16 and v.client and v.stats and v.lead_score > 0
+    assert identity.link(saas_db, v.id, user_id="usr_1") is True
+    saas_db.commit()
+    assert count(saas_db, VisitorLink) == 1 and count(saas_db, SeenSignal) >= 2
+
+    r = client.post("/api/consent", json={"choice": "denied"}, headers=H)
+    assert r.status_code == 200
+    saas_db.expire_all()
+    v = saas_db.execute(select(Visitor)).scalar_one()
+    assert v.consent == "denied"
+    assert v.fingerprint is None and v.client is None and v.stats == {}
+    assert v.lead_score == 0 and v.lead_label is None
+    assert v.lead_reasons is None and v.interests is None and v.risk_flags is None
+    assert v.user_id is None and v.last_ip is None and v.user_agent is None
+    assert v.sessions == 0 and v.pageviews == 0 and v.events == 0 and v.active_ms == 0
+    for model in (TrackEvent, PageView, TrackSession, VisitorLink, SeenSignal):
+        assert count(saas_db, model) == 0, model
+
+
 # ---- ingest validation ---------------------------------------------------------------------------
 def test_requires_our_origin(client, notice):
     assert client.post("/api/t", json=batch(), headers={"User-Agent": CHROME}).status_code == 403
@@ -120,6 +155,15 @@ def test_malformed_batches_rejected(client, notice, body):
 def test_oversized_batch_rejected(client, notice):
     r = client.post("/api/t", content=b"{" + b" " * (65 * 1024) + b"}", headers=H)
     assert r.status_code == 413
+
+
+@pytest.mark.parametrize("deep", [b"[" * 120000 + b"]" * 120000,
+                                  b'{"v":1,"url":' + b"[" * 120000 + b"]" * 120000 + b"}"],
+                         ids=["array", "field"])
+def test_deeply_nested_json_is_bad_payload(client, notice, deep):
+    """#77: a tiny gzip body nested deep enough to blow json.loads' recursion budget is a 400."""
+    r = client.post("/api/t", content=gzip.compress(deep), headers=H)
+    assert r.status_code == 400 and r.json()["error"] == "bad_payload"
 
 
 def test_beacon_text_plain_accepted(client, notice):
@@ -255,7 +299,7 @@ def test_per_visitor_rate_limit(client, notice):
     assert 429 in codes
 
 
-def test_csp_reports_are_logged_once(client, saas_db):
+def test_csp_reports_are_logged_once(client, saas_db, notice):
     from saas.models.security import SecurityEvent
 
     rep = {"csp-report": {"violated-directive": "script-src", "blocked-uri": "https://evil.example/x.js",
@@ -267,6 +311,31 @@ def test_csp_reports_are_logged_once(client, saas_db):
                                                             "Origin": "http://testserver"}).status_code == 204
     evs = saas_db.execute(select(SecurityEvent).where(SecurityEvent.kind == "csp_violation")).scalars().all()
     assert len(evs) == 1 and evs[0].detail["page"] == "/pricing"
+
+
+def test_csp_report_stores_nothing_without_consent(client, saas_db):
+    """#80: pending, GPC-denied and cookie-denied visitors get no event stored; granted does."""
+    from saas.models.security import SecurityEvent
+
+    rep = {"csp-report": {"violated-directive": "img-src", "blocked-uri": "https://evil.example/consent.png",
+                          "document-uri": "http://testserver/consent-gate"}}
+    h = {"Content-Type": "application/csp-report", "Origin": "http://testserver"}
+    assert client.post("/api/t/csp", json=rep, headers=h).status_code == 204  # EU pending by default
+    assert client.post("/api/t/csp", json=rep, headers={**h, "Sec-GPC": "1"}).status_code == 204
+    client.cookies.set("ds_consent", "denied.2026-11")
+    assert client.post("/api/t/csp", json=rep, headers=h).status_code == 204
+    assert count(saas_db, SecurityEvent) == 0
+    client.cookies.set("ds_consent", "granted.2026-11")
+    assert client.post("/api/t/csp", json=rep, headers=h).status_code == 204
+    assert count(saas_db, SecurityEvent) == 1
+
+
+def test_csp_report_deeply_nested_json_ignored(client, saas_db, notice):
+    from saas.models.security import SecurityEvent
+
+    deep = b"[" * 2000 + b"]" * 2000  # valid JSON, deeper than json.loads' recursion budget
+    r = client.post("/api/t/csp", content=deep, headers={"Origin": "http://testserver"})
+    assert r.status_code == 204 and count(saas_db, SecurityEvent) == 0
 
 
 def test_retention_cleanup(saas_db):

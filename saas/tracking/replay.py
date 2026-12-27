@@ -13,6 +13,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import math
 import zlib
 
 from sqlalchemy import func, select
@@ -26,10 +27,19 @@ from .ingest import clean_path
 MAX_INFLATED = 8 * 1024 * 1024
 MAX_EVENTS_PER_CHUNK = 50_000
 MAX_CHUNKS_PER_PAGE = 500
+MAX_EVENT_TS = 2 ** 53 - 1  # highest integer a JS clock/Number can carry exactly
 
 RECORD_JS = "/ts/vendor/rrweb/rrweb-record-2.2.2.min.js"
 PLAYER_JS = "/ts/vendor/rrweb/rrweb-player-2.2.2.min.js"
 PLAYER_CSS = "/ts/vendor/rrweb/rrweb-player-2.2.2.min.css"
+
+
+def _valid_ts(ts) -> bool:
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return False
+    if isinstance(ts, float) and not math.isfinite(ts):
+        return False
+    return 0 <= ts <= MAX_EVENT_TS
 
 
 class ReplayRejected(Exception):
@@ -78,14 +88,14 @@ def _redact_events(events: list) -> list:
 def parse_chunk(raw: bytes) -> tuple[list, int | None, int | None]:
     try:
         events = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         raise ReplayRejected("bad_json") from None
     if not isinstance(events, list) or not events or len(events) > MAX_EVENTS_PER_CHUNK:
         raise ReplayRejected("bad_events")
     stamps = []
     for ev in events:
         if not isinstance(ev, dict) or not isinstance(ev.get("type"), int) \
-                or not isinstance(ev.get("timestamp"), (int, float)):
+                or not _valid_ts(ev.get("timestamp")):
             raise ReplayRejected("bad_events")
         stamps.append(int(ev["timestamp"]))
     return _redact_events(events), min(stamps), max(stamps)

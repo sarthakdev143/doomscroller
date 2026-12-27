@@ -60,6 +60,49 @@ def test_admin_mutation_needs_csrf_and_is_audited(client, saas_db):
     assert row.actor_email == "owner@example.com" and row.target_id == "198.51.100.200"
 
 
+def test_admin_forget_erases_behavioural_profile(client, monkeypatch, saas_db):
+    """#79: admin forget uses the same wipe as consent withdrawal (profile, links, seen signals)."""
+    from sqlalchemy import func, select
+
+    from saas.admin import guard
+    from saas.config import settings
+    from saas.models.security import SeenSignal
+    from saas.models.tracking import Visitor, VisitorLink
+    from saas.tracking import identity
+
+    monkeypatch.setattr(settings, "consent_mode", "notice_only")
+    monkeypatch.setattr(settings, "first_party_analytics", True)
+    client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
+    client.cookies.set("sid", "s")
+    client.cookies.set("csrf", "c" * 32)
+    h = {"Origin": "http://testserver", "X-CSRF-Token": "c" * 32,
+         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+    now = time.time() * 1000
+    r = client.post("/api/t", headers=h, json={
+        "v": 1, "pv": "p_" + "a" * 24, "now": now, "url": "/pricing", "fp": "ef" * 16, "sig": {"sw": 1440},
+        "e": [{"t": "pageview"}, {"t": "dwell", "n": "pricing", "v": 70000},
+              {"t": "click", "n": "cta-join", "x": 0.4, "y": 0.2}, {"t": "scroll", "v": 90}]})
+    assert r.status_code == 202 and r.json()["stored"] == 3
+    v = saas_db.execute(select(Visitor)).scalar_one()
+    assert identity.link(saas_db, v.id, user_id="usr_1") is True
+    saas_db.commit()
+    vid = v.id
+    assert saas_db.execute(select(func.count()).select_from(SeenSignal)).scalar_one() >= 2
+
+    r = client.post(f"/admin/api/visitors/{vid}/forget", headers=h)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["ok"] is True and out["links"] == 1 and out["seen_signals"] >= 2
+    saas_db.expire_all()
+    v = saas_db.get(Visitor, vid)
+    assert v.fingerprint is None and v.client is None and v.stats == {}
+    assert v.lead_score == 0 and v.lead_label is None and v.lead_reasons is None
+    assert v.interests is None and v.risk_flags is None and v.user_id is None
+    for model in (VisitorLink, SeenSignal):
+        assert saas_db.execute(select(func.count()).select_from(model)).scalar_one() == 0
+
+
 def test_credit_adjustment_surfaces_the_clamped_shortfall(client, saas_db):
     from saas.admin import guard
     from saas.admin import core_adapter

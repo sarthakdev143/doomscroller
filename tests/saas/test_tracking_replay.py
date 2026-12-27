@@ -108,6 +108,34 @@ def test_malformed_chunks_rejected(client, saas_db, payload):
     assert r.status_code == 400 and chunks(saas_db) == 0
 
 
+def test_deeply_nested_chunk_is_bad_json(client, saas_db):
+    """#77: deep JSON inside a replay chunk is a 400, not a RecursionError 500."""
+    client.post("/api/consent", json={"choice": "granted"}, headers=H)
+    start_page(client)
+    r = client.post(f"/api/t/replay?pv={PV}&seq=0",
+                    content=gzip.compress(b"[" * 120000 + b"]" * 120000), headers=H)
+    assert r.status_code == 400 and r.json()["error"] == "bad_json"
+    assert chunks(saas_db) == 0
+
+
+@pytest.mark.parametrize("payload", [
+    b'[{"type":3,"timestamp":Infinity,"data":{}}]',
+    b'[{"type":3,"timestamp":NaN,"data":{}}]',
+    json.dumps([{"type": 3, "timestamp": 10 ** 30, "data": {}}]).encode(),
+    json.dumps([{"type": 3, "timestamp": True, "data": {}}]).encode(),
+    json.dumps([{"type": 3, "timestamp": -999999999999, "data": {}}]).encode(),
+    json.dumps([{"type": 3, "timestamp": -0.5, "data": {}}]).encode(),
+    json.dumps([{"type": 3, "timestamp": 1.9e18, "data": {}}]).encode(),
+], ids=["infinity", "nan", "10e30", "bool", "negative", "negative_float", "float_huge"])
+def test_bad_timestamps_rejected(client, saas_db, payload):
+    """#78: non-finite, bool, negative and out-of-range rrweb timestamps are 400 bad_events."""
+    client.post("/api/consent", json={"choice": "granted"}, headers=H)
+    start_page(client)
+    r = client.post(f"/api/t/replay?pv={PV}&seq=0", content=payload, headers=H)
+    assert r.status_code == 400 and r.json()["error"] == "bad_events"
+    assert chunks(saas_db) == 0
+
+
 def test_unknown_page_rejected(client, saas_db):
     client.post("/api/consent", json={"choice": "granted"}, headers=H)
     r = client.post(f"/api/t/replay?pv=p_{'d' * 24}&seq=0", content=json.dumps(rr_events()).encode(), headers=H)
