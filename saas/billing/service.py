@@ -23,7 +23,7 @@ from ..auth import compat
 from ..auth.errors import ApiError
 from ..common import client_country, utcnow
 from ..config import settings
-from ..models.billing import Payment, PromoCode, PromoRedemption, Referral, Subscription
+from ..models.billing import CreditEntry, Payment, PendingClaim, PromoCode, PromoRedemption, Referral, Subscription
 from ..models.core import User
 from .catalog import on_sale
 from . import catalog, ledger, providers
@@ -487,7 +487,8 @@ def existing_payment_for_ref(db: Session, provider: str, provider_ref: str) -> O
 
 def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref: str, provider_payment_id: Optional[str],
                                 amount_minor, currency, period_start: Optional[datetime],
-                                period_end: Optional[datetime], first: bool, collected_minor=None) -> str:
+                                period_end: Optional[datetime], first: bool, collected_minor=None,
+                                collect_minor: Optional[int] = None) -> str:
     """A paid subscription period (first or renewal). Returns processed | duplicate | rejected."""
     if sub.status in TERMINAL_SUBSCRIPTION_STATUSES:
         return "rejected"  # #97: cancelled/ended is terminal; a late charge must not resurrect it
@@ -498,6 +499,20 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
              .filter(Subscription.user_id == sub.user_id, Subscription.id != sub.id,
                      Subscription.status.in_(("active", "past_due"))).first())
     if other is not None:
+        # #206: captured money on a second subscription must stay operator-visible, never silently dropped.
+        ext = f"subdup:{provider_ref}"[:160]
+        if db.query(PendingClaim.id).filter(PendingClaim.provider == sub.provider,
+                                            PendingClaim.external_id == ext).first() is None:
+            db.add(PendingClaim(provider=sub.provider, external_id=ext,
+                                email=str(user.email or "").strip().lower()[:320],
+                                event_type="subscription_payment_rejected",
+                                payload={"sub_id": sub.id, "provider_subscription_id": sub.provider_subscription_id,
+                                         "provider_ref": provider_ref, "amount_minor": amount_minor,
+                                         "currency": currency},
+                                status="unmatched", reason="duplicate_active_subscription"))
+            compat.log_event(db, "payment_rejected_duplicate_subscription", "high", user_id=sub.user_id,
+                             detail={"provider": sub.provider, "sub": sub.id, "ref": provider_ref,
+                                     "other_sub": other, "amount_minor": amount_minor})
         return "rejected"  # #146: never activate a second concurrent subscription for one user
     initial = (db.query(Payment).filter(Payment.subscription_id == sub.id).order_by(Payment.created_at).first())
     if first and initial is not None and initial.status in OPEN_STATUSES:
@@ -510,7 +525,8 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
             payment = initial  # renewal event seen before the first one; treat as the first
         else:
             payment = Payment(user_id=sub.user_id, provider=sub.provider, kind="plan", item_slug=sub.plan_slug,
-                              interval=sub.interval, currency=sub.currency, amount_minor=sub.amount_minor,
+                              interval=sub.interval, currency=sub.currency,
+                              amount_minor=sub.amount_minor if collect_minor is None else collect_minor,
                               list_amount_minor=sub.amount_minor, status="pending", provider_order_id=provider_ref,
                               subscription_id=sub.id, tier=initial.tier if initial else "default")
             db.add(payment)
@@ -630,6 +646,27 @@ def cancel_subscription(db: Session, user: User) -> Subscription:
 
 # ---- refunds & chargebacks ------------------------------------------------------------------------
 
+def _drop_pass_period(db: Session, sub: Subscription, payment: Payment) -> None:
+    """#210: shorten a stacked pass subscription by the refunded pass's 30-day slice."""
+    now = utcnow()
+    days = timedelta(days=catalog.PASS_DAYS)
+    entry = (db.query(CreditEntry)
+             .filter(CreditEntry.payment_id == payment.id, CreditEntry.kind == "subscription_grant")
+             .order_by(CreditEntry.created_at).first())
+    earliest = bool(entry is not None and sub.current_period_start is not None
+                    and entry.idempotency_key == f"subgrant:{sub.id}:{int(sub.current_period_start.timestamp())}")
+    if earliest:
+        sub.current_period_start = sub.current_period_start + days
+    elif sub.current_period_end is not None:
+        new_end = sub.current_period_end - days
+        if new_end <= now:
+            end_subscription(db, sub, status="canceled")
+            return
+        sub.current_period_end = new_end
+    sub.cancel_at_period_end = True
+    sub.canceled_at = sub.canceled_at or now
+
+
 def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_minor: Optional[int] = None,
                     ref: str = "") -> dict:
     """Take back the credits a refunded or disputed payment granted.
@@ -676,13 +713,21 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
                       or (payment.amount_minor > 0 and int(refunded_minor or 0) >= int(payment.amount_minor)))
     if paid and fully_reversed and payment.kind == "plan":
         # A-M2: a fully refunded/charged-back PLAN payment ends the subscription — otherwise
-        # monthly grants keep flowing for money that was given back. Reviewer LOW: passes
-        # (kind="pack" with subscription_id, stacked days) must NOT end the whole subscription;
-        # refunding one pass forfeits only what reverse_payment already clawed above.
-        if payment.subscription_id:
-            sub = db.get(Subscription, payment.subscription_id)
-            if sub is not None and sub.status in ("active", "past_due"):
+        # monthly grants keep flowing for money that was given back. #210: passes (manual_renewal,
+        # kind="plan") stack 30-day periods on one subscription; refunding one pass drops only
+        # that pass's period and keeps the other paid passes live.
+        sub = db.get(Subscription, payment.subscription_id) if payment.subscription_id else None
+        if sub is not None and sub.status in ("active", "past_due"):
+            remaining = 0
+            if sub.manual_renewal:
+                remaining = (db.query(Payment.id)
+                             .filter(Payment.subscription_id == sub.id, Payment.id != payment.id,
+                                     Payment.kind == "plan", Payment.status.in_(("paid", "partially_refunded")))
+                             .count())
+            if remaining == 0:
                 end_subscription(db, sub, status="canceled")
+            else:
+                _drop_pass_period(db, sub, payment)
     # A-M3 + reviewer MEDIUM: proportional referral clawback on ANY reversal (a 99% refund must
     # not keep 100% of the reward). Cumulative target mirrors credits_reversed; each step's
     # ledger key is idempotent, and the referral voids only at full reversal.

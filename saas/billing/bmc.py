@@ -310,13 +310,21 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     if etype == "membership.cancelled" or status == "canceled":
         if sub is None:
             # #149: remember the cancellation so a later `started` for this membership can't grant a period.
+            # #208: cancel_at_period_end with time left honours the paid period instead of blocking it.
             tombstone = f"cancel:{ext_sub}"
-            if db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
-                                                PendingClaim.external_id == tombstone).first() is None:
+            at_period_end = truthy(data.get("cancel_at_period_end", "true")) and end is not None and end > utcnow()
+            existing = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
+                                                     PendingClaim.external_id == tombstone).one_or_none()
+            if existing is None:
                 db.add(PendingClaim(provider="bmc", external_id=tombstone,
                                     email=str(data.get("supporter_email") or "").strip().lower()[:320],
                                     event_type=etype, payload=data, status="unmatched",
-                                    reason="cancelled_before_started"))
+                                    reason="cancel_at_period_end" if at_period_end else "cancelled_before_started"))
+            elif not at_period_end and existing.reason == "cancel_at_period_end":
+                old_created = to_dt((existing.payload or {}).get("_created")) \
+                    if isinstance(existing.payload, dict) else None
+                if old_created is None or created_dt is None or created_dt >= old_created:
+                    existing.reason = "cancelled_before_started"  # a newer immediate cancel overrides end-of-period
             return "processed", tombstone
         sub.cancel_at_period_end = True
         sub.canceled_at = sub.canceled_at or utcnow()
@@ -357,11 +365,12 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
         return "rejected", external
     if sub is not None and sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
         return "rejected", external  # #97: no late renewal/pause on an ended membership (and no row mutation)
+    tombstone = None
     if sub is None:
-        tombstone = db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
-                                                     PendingClaim.external_id == f"cancel:{ext_sub}",
-                                                     PendingClaim.status == "unmatched").first()
-        if tombstone is not None:
+        tombstone = (db.query(PendingClaim)
+                     .filter(PendingClaim.provider == "bmc", PendingClaim.external_id == f"cancel:{ext_sub}",
+                             PendingClaim.status == "unmatched").one_or_none())
+        if tombstone is not None and tombstone.reason != "cancel_at_period_end":
             return "rejected", "membership cancelled before start"  # #149: no grant for a cancelled membership
         user = user or find_verified_user(db, data.get("supporter_email"))
         if user is None:
@@ -416,6 +425,14 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
         sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
         if not sub.cancel_at_period_end:
             sub.canceled_at = None
+        if tombstone is not None:  # #208: the earlier cancel_at_period_end applies to the started period
+            sub.cancel_at_period_end = True
+            sub.canceled_at = sub.canceled_at or utcnow()
+            cancel_created = to_dt((tombstone.payload or {}).get("_created")) \
+                if isinstance(tombstone.payload, dict) else None
+            if cancel_created is not None and (sub.last_event_at is None or cancel_created > sub.last_event_at):
+                sub.last_event_at = cancel_created
+            tombstone.status, tombstone.claimed_by, tombstone.claimed_at = "claimed", sub.user_id, utcnow()
         stamp(sub)
         db.flush()
     elif result == "duplicate":

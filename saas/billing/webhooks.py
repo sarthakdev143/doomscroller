@@ -17,6 +17,7 @@ from typing import Any, Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -153,7 +154,12 @@ def _stripe_invoice_subscription(obj: dict) -> tuple[Optional[str], dict]:
 
 def _stripe_invoice_period(obj: dict):
     for line in _get(obj, "lines", "data") or []:
-        period = line.get("period") if isinstance(line, dict) else None
+        if not isinstance(line, dict):
+            continue
+        line_amount = service._exact_int(line.get("amount"))
+        if line_amount is not None and line_amount < 0:
+            continue  # #205: the period comes from the new-plan line, not an old-plan credit line
+        period = line.get("period")
         if isinstance(period, dict) and period.get("start") and period.get("end"):
             return from_unix(period["start"]), from_unix(period["end"])
     return from_unix(obj.get("period_start")), from_unix(obj.get("period_end"))
@@ -167,11 +173,27 @@ def _restore_plan_state(sub: Subscription, state: tuple) -> None:
     (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor) = state
 
 
+def _migrate_plan(sub: Subscription, plan, price) -> None:
+    sub.plan_slug = plan.slug
+    sub.monthly_credits = plan.monthly_credits
+    sub.interval = price.interval
+    sub.currency = price.currency
+    sub.amount_minor = price.amount_minor
+
+
+def _stamp_sub(sub: Subscription, created) -> None:
+    if created is not None and (sub.last_event_at is None or created > sub.last_event_at):
+        sub.last_event_at = created
+
+
 def _stripe_invoice_plan_price(obj: dict) -> tuple[Optional[int], Optional[str]]:
     """(unit amount, interval) of the first priced invoice line, for a subscription_update plan switch."""
     for line in _get(obj, "lines", "data") or []:
         if not isinstance(line, dict):
             continue
+        line_amount = service._exact_int(line.get("amount"))
+        if line_amount is not None and line_amount < 0:
+            continue  # #205: skip negative proration credit lines (unused time on the old plan)
         price = line.get("price") if isinstance(line.get("price"), dict) else {}
         recurring = price.get("recurring") if isinstance(price.get("recurring"), dict) else {}
         amount = price.get("unit_amount") if price.get("unit_amount") is not None else line.get("amount")
@@ -181,7 +203,7 @@ def _stripe_invoice_plan_price(obj: dict) -> tuple[Optional[int], Optional[str]]
     return None, None
 
 
-def _stripe_invoice_paid(db: Session, obj: dict) -> tuple[str, str]:
+def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str]:
     reason = obj.get("billing_reason")
     if reason not in ("subscription_create", "subscription_cycle", "subscription_update"):
         return "ignored", f"billing_reason {reason}"
@@ -202,36 +224,69 @@ def _stripe_invoice_paid(db: Session, obj: dict) -> tuple[str, str]:
                     sub.provider_subscription_id = ext_id
     if sub is None:
         raise RetryLater("subscription not linked yet")
+    # #209 review: a delayed older invoice still records money/credits, but never rewrites the newer
+    # status/cancel snapshot or rewinds a newer period.
+    stale = created is not None and sub.last_event_at is not None and created < sub.last_event_at
+    keep_status = sub.status if stale else None
+    keep_flags = (sub.cancel_at_period_end, sub.canceled_at) if stale else None
+    keep_period = (sub.current_period_start, sub.current_period_end) if stale else None
+    before = None
+    prorated_paid = None
     if reason == "subscription_update" and sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
         # #147: the provider confirmed a plan switch; map the invoice line's price to a catalog plan and
         # validate the collected amount BEFORE migrating or recording anything (a wrong amount mutates nothing).
+        # #205: Stripe prorates a mid-cycle switch, so the collected amount is >0 and <= the new plan's price.
         unit, interval = _stripe_invoice_plan_price(obj)
         mapped = catalog.plan_for_price(db, unit, obj.get("currency"), interval or sub.interval)
         paid = service._exact_int(obj.get("amount_paid"))
-        if mapped is None or paid != mapped[1].amount_minor \
-                or str(obj.get("currency") or "").upper() != mapped[1].currency.upper():
+        currency = str(obj.get("currency") or "").upper()
+        if mapped is None or paid is None or obj.get("status") not in (None, "paid") \
+                or currency != mapped[1].currency.upper() or paid <= 0 or paid > mapped[1].amount_minor:
             compat.log_event(db, "plan_change_unmapped", "high",
                              detail={"provider": "stripe", "sub": sub.id, "unit": unit,
                                      "amount_paid": obj.get("amount_paid"), "currency": obj.get("currency")})
             if linked:
                 sub.provider_subscription_id = None  # a rejected switch links nothing
             return "rejected", "no matching plan price"
-        plan, price = mapped
         before = _plan_state(sub)
-        sub.plan_slug = plan.slug
-        sub.monthly_credits = plan.monthly_credits
-        sub.interval = price.interval
-        sub.currency = price.currency
-        sub.amount_minor = price.amount_minor
-    else:
-        before = None
+        _migrate_plan(sub, mapped[0], mapped[1])
+        if paid != mapped[1].amount_minor:
+            prorated_paid = paid
+    elif reason == "subscription_cycle" and sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
+        # #205: a later full-price cycle at a different known plan (the switch's update was lost or
+        # rejected) migrates the subscription instead of rejecting every invoice against the stale price.
+        unit, interval = _stripe_invoice_plan_price(obj)
+        mapped = catalog.plan_for_price(db, unit, obj.get("currency"), interval or sub.interval)
+        paid = service._exact_int(obj.get("amount_paid"))
+        if mapped is not None and paid == mapped[1].amount_minor \
+                and str(obj.get("currency") or "").upper() == mapped[1].currency.upper() \
+                and (mapped[1].amount_minor != sub.amount_minor or mapped[0].slug != sub.plan_slug):
+            before = _plan_state(sub)
+            _migrate_plan(sub, mapped[0], mapped[1])
     start, end = _stripe_invoice_period(obj)
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(obj.get("id")), provider_payment_id=str(obj.get("id")),
         amount_minor=obj.get("amount_paid"), currency=obj.get("currency"), period_start=start, period_end=end,
-        first=(reason == "subscription_create"), collected_minor=obj.get("amount_paid"))
+        first=(reason == "subscription_create"), collected_minor=obj.get("amount_paid"),
+        collect_minor=prorated_paid)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)  # a rejected switch never leaves the sub half-migrated
+    if result == "processed":
+        if stale:
+            if keep_status != "incomplete":
+                sub.status = keep_status
+            sub.cancel_at_period_end, sub.canceled_at = keep_flags
+            if keep_period[1] is not None and end is not None and end < keep_period[1]:
+                sub.current_period_start, sub.current_period_end = keep_period
+        # #207: keep the PaymentIntent on subscription invoice payments (session id stays provider_order_id).
+        pi = obj.get("payment_intent")
+        if isinstance(pi, dict):
+            pi = pi.get("id")
+        if pi:
+            paid_row = service.existing_payment_for_ref(db, "stripe", str(obj.get("id")))
+            if paid_row is not None:
+                paid_row.meta = {**(paid_row.meta or {}), "stripe_payment_intent": str(pi)}
+        _stamp_sub(sub, created)
     return result, sub.id
 
 
@@ -239,28 +294,35 @@ _STRIPE_SUB_STATUS = {"active": "active", "trialing": "active", "past_due": "pas
                       "canceled": "canceled", "incomplete_expired": "canceled", "incomplete": "incomplete"}
 
 
-def _stripe_subscription_updated(db: Session, obj: dict) -> tuple[str, str]:
+def _stripe_subscription_updated(db: Session, obj: dict, created=None) -> tuple[str, str]:
     sub = db.query(Subscription).filter(Subscription.provider == "stripe",
                                         Subscription.provider_subscription_id == obj.get("id")).one_or_none()
     if sub is None:
         return "ignored", "unknown subscription"
     if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: never resurrect a deleted subscription
         return "ignored", "subscription already ended"
+    # #209/#149: signed event `created` orders lifecycle snapshots; an older one never mutates the sub.
+    if created is not None and sub.last_event_at is not None and created < sub.last_event_at:
+        return "ignored", "stale event"
     sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end"))
     status = _STRIPE_SUB_STATUS.get(str(obj.get("status")), sub.status)
     if status == "canceled":
         service.end_subscription(db, sub)
     elif sub.status != "incomplete":  # only a paid invoice activates an incomplete subscription
         sub.status = status
+    _stamp_sub(sub, created)
     return "processed", sub.id
 
 
-def _stripe_subscription_deleted(db: Session, obj: dict) -> tuple[str, str]:
+def _stripe_subscription_deleted(db: Session, obj: dict, created=None) -> tuple[str, str]:
     sub = db.query(Subscription).filter(Subscription.provider == "stripe",
                                         Subscription.provider_subscription_id == obj.get("id")).one_or_none()
     if sub is None:
         return "ignored", "unknown subscription"
+    if created is not None and sub.last_event_at is not None and created < sub.last_event_at:
+        return "ignored", "stale event"
     service.end_subscription(db, sub)
+    _stamp_sub(sub, created)
     return "processed", sub.id
 
 
@@ -272,6 +334,12 @@ def _stripe_find_payment_for_charge(db: Session, charge: dict) -> Optional[Payme
         p = db.query(Payment).filter(Payment.provider == "stripe", Payment.provider_payment_id == str(pi)).first()
         if p is not None:
             return p
+        # #207: subscription invoice payments keep the PaymentIntent in meta (invoice id is provider_payment_id).
+        p = (db.query(Payment)
+             .filter(Payment.provider == "stripe",
+                     Payment.meta["stripe_payment_intent"].as_string() == str(pi)).first())
+        if p is not None:
+            return p
     pid = _get(charge, "metadata", "payment_id")
     if pid:
         p = db.get(Payment, str(pid))
@@ -281,7 +349,12 @@ def _stripe_find_payment_for_charge(db: Session, charge: dict) -> Optional[Payme
     if isinstance(inv, dict):
         inv = inv.get("id")
     if inv:
-        return db.query(Payment).filter(Payment.provider == "stripe", Payment.provider_order_id == str(inv)).first()
+        # #207: the first subscription invoice payment keeps provider_order_id = checkout session id
+        # and stores the invoice id as provider_payment_id; renewals store it as provider_order_id.
+        return (db.query(Payment)
+                .filter(Payment.provider == "stripe",
+                        or_(Payment.provider_order_id == str(inv), Payment.provider_payment_id == str(inv)))
+                .first())
     return None
 
 
@@ -321,9 +394,13 @@ _STRIPE: dict[str, Handler] = {
 
 
 def _stripe_handler(event: dict) -> Optional[Handler]:
-    fn = _STRIPE.get(str(event.get("type")))
+    etype = str(event.get("type"))
+    fn = _STRIPE.get(etype)
     if fn is None:
         return None
+    if etype in ("invoice.paid", "customer.subscription.updated", "customer.subscription.deleted"):
+        created = from_unix(event.get("created"))
+        return lambda db, payload: fn(db, _get(payload, "data", "object") or {}, created=created)
     return lambda db, payload: fn(db, _get(payload, "data", "object") or {})
 
 
@@ -547,6 +624,23 @@ def _dodo_total_and_tax(data: dict) -> tuple[Optional[int], Optional[int]]:
     return total_int, pre_tax
 
 
+def _dodo_recorded_pretax(db: Session, sub: Subscription, total: int) -> Optional[int]:
+    """#205: Dodo omitted `tax`; derive the pre-tax amount from the tax rate recorded on earlier payments."""
+    rows = (db.query(Payment)
+            .filter(Payment.provider == "dodo", Payment.subscription_id == sub.id,
+                    Payment.status.in_(service.PAID_STATUSES))
+            .order_by(Payment.created_at.desc()).all())
+    for row in rows:
+        recorded_total = service._exact_int((row.meta or {}).get("dodo_total"))
+        if recorded_total and recorded_total > 0 and row.amount_minor and row.amount_minor > 0 \
+                and recorded_total > row.amount_minor:
+            # Round half-up: the recorded gross was itself rounded to minor units (e.g. 81 on 1500
+            # taxes a 3900 price as 4111, which does not divide exactly back to 3900).
+            q, rem = divmod(total * row.amount_minor, recorded_total)
+            return q + (1 if 2 * rem >= recorded_total else 0)
+    return None
+
+
 def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
     if data.get("status") not in (None, "succeeded") or not data.get("payment_id"):
         return "ignored", "not succeeded"
@@ -569,10 +663,17 @@ def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
         amount = pre_tax
         if amount is None and total is not None:
             # #152: Dodo omitted `tax`; trust our recorded price when the gross covers it, else compare the
-            # gross as pre-tax so the mismatch is refused and flagged. A plan change has no recorded price
-            # for the new plan yet, so only the gross itself can prove which plan was paid.
-            amount = total if data.get("charge_type") == "plan_change" \
-                else (sub.amount_minor if total >= sub.amount_minor else total)
+            # gross as pre-tax so the mismatch is refused and flagged. #205: a plan change has no recorded
+            # price for the new plan yet — derive pre-tax from the tax rate recorded on earlier payments,
+            # and fall back to the gross itself (which only matches a zero-tax catalog price).
+            if data.get("charge_type") == "plan_change":
+                derived = _dodo_recorded_pretax(db, sub, total)
+                amount = total
+                if derived is not None and catalog.plan_for_price(
+                        db, derived, data.get("currency"), sub.interval) is not None:
+                    amount = derived  # only trust the recorded rate when it lands on a catalog price
+            else:
+                amount = sub.amount_minor if total >= sub.amount_minor else total
         before = None
         if data.get("charge_type") == "plan_change" and _dodo_paid(db, str(data.get("payment_id"))) is None:
             if linked:
@@ -628,10 +729,21 @@ def _dodo_subscription_renewed(db: Session, data: dict) -> tuple[str, str]:
         raise RetryLater("subscription not known yet")
     if not data.get("payment_id"):
         return "ignored", "no payment in event"
+    before = None
+    if sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
+        # #205: a renewal at a different known plan's full pre-tax price (the plan_change was lost) migrates.
+        amount = service._exact_int(data.get("recurring_pre_tax_amount"))
+        mapped = catalog.plan_for_price(db, amount, data.get("currency"), sub.interval)
+        if mapped is not None and str(data.get("currency") or "").upper() == mapped[1].currency.upper() \
+                and (mapped[1].amount_minor != sub.amount_minor or mapped[0].slug != sub.plan_slug):
+            before = _plan_state(sub)
+            _migrate_plan(sub, mapped[0], mapped[1])
     result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
                           currency=data.get("currency"), start=_iso(data.get("previous_billing_date")),
                           end=_iso(data.get("next_billing_date")),
                           collected_minor=data.get("recurring_pre_tax_amount"))
+    if before is not None and result != "processed":
+        _restore_plan_state(sub, before)
     return result, sub.id
 
 
