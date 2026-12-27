@@ -907,7 +907,8 @@ def confirm_script(db: Session, user_id: str, job_id: str, *, accept_flags: bool
     return job
 
 
-def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api_key_id: Optional[str] = None) -> Job:
+def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api_key_id: Optional[str] = None,
+                  idempotency_key: Optional[str] = None) -> Job:
     """A finished motion job's script again, as a new job in review: edit it and render it, paying only that render
     (no AI call: its checks come with it)."""
     require_motion()
@@ -917,7 +918,8 @@ def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api
         raise ApiError(409, "not_finished", "Only a finished job's script can be made again.")
     opts = parse_options(src.options)
     return _create_motion(db, user, opts, via=via, api_key_id=api_key_id,
-                          script={k: v for k, v in data.items() if k not in ("confirmed", "rewrite")})
+                          script={k: v for k, v in data.items() if k not in ("confirmed", "rewrite")},
+                          idempotency_key=idempotency_key)
 
 
 # ---- read -----------------------------------------------------------------------------------------

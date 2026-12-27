@@ -25,7 +25,7 @@ from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 from starlette.requests import Request
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
@@ -151,8 +151,7 @@ async def _call(ctx: Context, scopes: tuple[str, ...], fn: Callable[[Any, User, 
             return _dump(fn(db, user, key))
         except ApiError as exc:
             db.rollback()
-            raise ToolError(_dump({"error": exc.code, "message": exc.message,
-                                   **{k: v for k, v in exc.extra.items() if k != "supported"}}))
+            raise ToolError(_dump({"error": exc.code, "message": exc.message, **exc.extra}))
         except HTTPException as exc:  # the rate limiter's 429
             db.rollback()
             detail = exc.detail if isinstance(exc.detail, dict) else {"error": "request_failed", "message": str(exc.detail)}
@@ -163,9 +162,31 @@ async def _call(ctx: Context, scopes: tuple[str, ...], fn: Callable[[Any, User, 
     return await anyio.to_thread.run_sync(work)
 
 
+class _ClipsServer(MCPServer):
+    """Argument-validation failures (the SDK's pydantic prose with errors.pydantic.dev links) in the same JSON
+    envelope as tool errors, so agents see one error shape; valid calls are untouched."""
+
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            if not isinstance(exc.__cause__, ValidationError):
+                raise
+            fields = []
+            for err in exc.__cause__.errors()[:20]:
+                loc = ".".join(str(p) for p in err.get("loc", ()))
+                fields.append({"field": loc, "message": str(err.get("msg", "invalid"))[:200]})
+            first = fields[0] if fields else {"field": "", "message": "invalid"}
+            raise ToolError(_dump({"error": "invalid_arguments",
+                                   "message": f"{first['field'] or 'arguments'}: {first['message']}",
+                                   "fields": fields})) from exc
+
+
 def _user_limit(user: User, bucket: str, limit: int, window_s: int) -> None:
     """The same per-user limits the web API and /api/v1 apply (an estimate or a job start spawns yt-dlp on the
     owner's machine, so the per-key request limit alone, times ten keys, is far too loose)."""
+    # #62 (kept): estimate_video/estimate_highlights stay on jobs:read; the shared per-user api_estimate_per_hour
+    # cap bounds probe capacity (see also the REST estimate route comment).
     compat.rate_limit(None, bucket, limit, window_s, key=f"user:{user.id}")
 
 
@@ -213,7 +234,7 @@ def build_server() -> MCPServer:
 
     motion = MOTION_INSTRUCTIONS if service.motion_enabled() else ""
     instructions = INSTRUCTIONS + motion + (mcp_tools.INSTRUCTIONS if publish_service.any_flag_on() else "")
-    server = MCPServer(settings.brand_name.lower().replace(" ", "-") + "-clips", title=f"{settings.brand_name} Clips",
+    server = _ClipsServer(settings.brand_name.lower().replace(" ", "-") + "-clips", title=f"{settings.brand_name} Clips",
                        instructions=instructions, version="1.0.0", website_url=settings.public_url)
     read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 

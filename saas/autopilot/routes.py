@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from ..auth import compat
@@ -81,6 +81,8 @@ def post_now(item_id: str, user: User = Depends(require_user), db: Session = Dep
 
 # ---- /api/v1 ----------------------------------------------------------------------------------------------------
 
+# #64 (kept): Autopilot reads stay on jobs:read (their own channel names and queue titles, like jobs/clips);
+# clip links need a session cookie, and tightening to an opt-in scope would break default keys already issued.
 @v1_router.get("/autopilot")
 def v1_overview(request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
                 db: Session = Depends(get_db)):
@@ -100,6 +102,6 @@ def v1_update_channel(channel_id: str, body: ChannelPatch, p: ApiPrincipal = Dep
 
 
 @v1_router.get("/autopilot/queue")
-def v1_queue(channel_id: Optional[str] = None, limit: int = 100,
+def v1_queue(channel_id: Optional[str] = None, limit: int = Query(default=100, ge=1, le=200),
              p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
     return service.queue(db, p.user, channel_row_id=channel_id, limit=limit)

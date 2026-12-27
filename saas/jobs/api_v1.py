@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from ..auth.errors import ApiRoute
 from ..billing import catalog, ledger
 from ..config import settings
 from ..db import get_db
+from ..models.jobs import JOB_STATUSES
 from . import service, storage
 
 router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
@@ -98,6 +99,8 @@ def balance(p: ApiPrincipal = Depends(require_api_key("billing:read")), db: Sess
 @router.post("/estimate")
 def estimate(body: EstimateIn, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
              db: Session = Depends(get_db)):
+    # #62 (kept): estimates stay on jobs:read -- read-only, free and called before creates; the shared per-user
+    # api_estimate_per_hour cap, 4 probe slots and SSRF/netguard guard bound a read key's probe blast radius.
     compat.rate_limit(request, "estimate", settings.api_estimate_per_hour, 3600, key=f"user:{p.user_id}")
     return body.estimate(db, p.user)
 
@@ -115,12 +118,12 @@ def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_
 
 
 @router.get("/jobs")
-def list_jobs(status: Optional[str] = None, limit: int = 20, before: Optional[str] = None,
-              p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
-    cap = max(1, min(limit, 100))
-    rows = service.list_jobs(db, p.user_id, status=status, limit=cap + 1, before=before)
-    has_more = len(rows) > cap
-    rows = rows[:cap]
+def list_jobs(status: Optional[Literal[JOB_STATUSES]] = None, limit: int = Query(default=20, ge=1, le=100),
+              before: Optional[str] = None, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
+              db: Session = Depends(get_db)):
+    rows = service.list_jobs(db, p.user_id, status=status, limit=limit + 1, before=before)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     return {"jobs": [service.job_view(db, j, include_clips=False) for j in rows],
             "next": rows[-1].id if has_more else None}
 
@@ -171,17 +174,20 @@ def confirm(job_id: str, body: ConfirmIn, p: ApiPrincipal = Depends(require_api_
 def remake(job_id: str, request: Request, p: ApiPrincipal = Depends(require_api_key("jobs:write")),
            db: Session = Depends(get_db)):
     compat.rate_limit(request, "job_create", 30, 3600, key=f"user:{p.user_id}")
-    return service.job_view(db, service.remake_motion(db, p.user, job_id, via="api", api_key_id=p.key.id),
+    from .routes import _idempotency_key
+
+    return service.job_view(db, service.remake_motion(db, p.user, job_id, via="api", api_key_id=p.key.id,
+                                                      idempotency_key=_idempotency_key(request)),
                             signed=True, include_clips=False)
 
 
 @router.get("/clips")
-def list_clips(job_id: Optional[str] = None, limit: int = 50, before: Optional[str] = None,
-               p: ApiPrincipal = Depends(require_api_key("clips:read")), db: Session = Depends(get_db)):
-    cap = max(1, min(limit, 200))
-    rows = service.list_clips(db, p.user_id, job_id=job_id, limit=cap + 1, before=before)
-    has_more = len(rows) > cap
-    rows = rows[:cap]
+def list_clips(job_id: Optional[str] = None, limit: int = Query(default=50, ge=1, le=200),
+               before: Optional[str] = None, p: ApiPrincipal = Depends(require_api_key("clips:read")),
+               db: Session = Depends(get_db)):
+    rows = service.list_clips(db, p.user_id, job_id=job_id, limit=limit + 1, before=before)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     return {"clips": [service.clip_view(c, signed=True) for c in rows],
             "next": rows[-1].id if has_more else None}
 

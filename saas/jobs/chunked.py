@@ -710,6 +710,7 @@ def delete_route(session_id: str, user: User = Depends(require_user), db: Sessio
 
 v1_router = APIRouter(prefix="/api/v1", route_class=ApiRoute)
 _write = require_api_key("jobs:write")
+_read = require_api_key("jobs:read")
 
 
 @v1_router.post("/uploads", status_code=201)
@@ -739,12 +740,12 @@ def v1_create(body: SessionIn, request: Request, p: ApiPrincipal = Depends(_writ
 
 
 @v1_router.get("/uploads/sessions")
-def v1_list(p: ApiPrincipal = Depends(_write), db: Session = Depends(get_db)):
+def v1_list(p: ApiPrincipal = Depends(_read), db: Session = Depends(get_db)):
     return {"sessions": [view(db, s) for s in list_open(db, p.user_id)]}
 
 
 @v1_router.get("/uploads/sessions/{session_id}")
-def v1_get(session_id: str, p: ApiPrincipal = Depends(_write), db: Session = Depends(get_db)):
+def v1_get(session_id: str, p: ApiPrincipal = Depends(_read), db: Session = Depends(get_db)):
     s = _get(db, p.user_id, session_id)
     out = view(db, s)
     if s.state == "complete" and s.upload_id:
