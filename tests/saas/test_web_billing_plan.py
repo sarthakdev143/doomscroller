@@ -20,7 +20,7 @@ NODE = shutil.which("node")
 
 SPEC = r'''
 import assert from "node:assert/strict";
-import { planLine } from "./billing-plan.js";
+import { planLine, portalCopy } from "./billing-plan.js";
 
 const end = "30 Sep 2026";
 const grace = "14 Oct 2026";
@@ -109,6 +109,31 @@ assert.equal(r.cancel, true); assert.equal(r.help, false);
 r = planLine({ ...base, provider: "bmc", status: "canceled" }, { end });
 assert.equal(r.text, "Your plan has ended. You keep the minutes already added.");
 
+// #243: the BMC portal box follows the same membership states as planLine (never tells a past-due member
+// to cancel, never tells an already-cancelled member to cancel again).
+const hidden = { show: false, message: "", label: "" };
+assert.deepEqual(portalCopy(null), hidden);
+assert.deepEqual(portalCopy(undefined), hidden);
+assert.deepEqual(portalCopy({ ...base }), hidden);  // non-BMC: no portal
+assert.deepEqual(portalCopy({ ...base, provider: "bmc" }), {
+  show: true, message: "Cancel your Buy Me a Coffee membership in the portal to stop future billing.",
+  label: "Cancel at Buy Me a Coffee" });
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due" }, { grace }), {
+  show: true, message: `Update your payment at Buy Me a Coffee before ${grace} to keep your plan.`,
+  label: "Update payment at Buy Me a Coffee" });
+// no grace date: the copy still points at BMC without inventing a date
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due" }), {
+  show: true, message: "Update your payment at Buy Me a Coffee to keep your plan.",
+  label: "Update payment at Buy Me a Coffee" });
+// past_due is said first, matching planLine's branch order
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "past_due", cancel_at_period_end: true }, { grace }),
+  portalCopy({ ...base, provider: "bmc", status: "past_due" }, { grace }));
+// already cancelled at BMC: planLine already says so, so the box stays hidden
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", cancel_at_period_end: true }, { end }), hidden);
+// ended/incomplete BMC memberships have nothing to manage in the portal box
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "canceled" }, { end }), hidden);
+assert.deepEqual(portalCopy({ ...base, provider: "bmc", status: "incomplete" }, { end }), hidden);
+
 console.log("ok");
 '''
 
@@ -137,18 +162,26 @@ def test_app_billing_uses_the_plan_line_and_grace_date():
 def test_app_billing_offers_the_bmc_portal_instead_of_faking_a_cancel():
     """#191: a BMC cancel response carries portal_url + message; the page shows them and never toasts success.
 
-    The GET subscription response carries the same portal fields, so a reload keeps the portal link (#191 review)."""
+    The GET subscription response carries the same portal fields, so a reload keeps the portal link (#191 review).
+    #243: the box copy (message, link label, hidden for an already-cancelled BMC membership) comes from the pure
+    portalCopy helper on the subscription state, so it never contradicts planLine; the server message stays in the
+    API for other clients."""
     js = (JS / "app-billing.js").read_text(encoding="utf-8")
     html = (TEMPLATES / "billing.html").read_text(encoding="utf-8")
     assert re.search(
         r'if \(res\.portal_url\) \{[\s\S]*?portal = portalOf\(res\)[\s\S]*?\} else \{[\s\S]*?toast\("Your plan ends at the end of this period\."\)',
         js), "portal_url branch must show the portal and the success toast must stay on the non-BMC branch"
-    assert "function portalOf(res)" in js and "res.portal_url" in js and "res.message" in js
+    assert "function portalOf(res)" in js and "res.portal_url" in js
     assert "portal = sub.status === \"fulfilled\" ? portalOf(sub.value) : null" in js
-    assert "if (portal && subscription)" in js  # an active BMC load from GET shows the portal box
+    # an active BMC load from GET shows the portal box (#243: copy is resolved only when both are present)
+    assert "portal && subscription ? portalCopy(subscription" in js
     assert "[data-bill-portal]" in js and "[data-bill-portal-link]" in js and "[data-bill-portal-message]" in js
     assert "link.href = portal.url" in js or ".href = portal.url" in js
+    # #243: state-derived copy drives the message, the link label and whether the box shows at all
+    assert "portalCopy" in js and "portalCopy(subscription" in js
+    assert "link.textContent = copy.label" in js
+    assert "copy.show" in js and "box.hidden = true" in js
     assert 'data-bill-portal hidden' in html
     assert 'data-bill-portal-link' in html and 'data-track="billing-cancel-portal"' in html
     assert 'target="_blank"' in html and 'rel="noopener"' in html
-    assert "Cancel at Buy Me a Coffee" in html
+    assert "Cancel at Buy Me a Coffee" in html  # default label before JS sets it per state
