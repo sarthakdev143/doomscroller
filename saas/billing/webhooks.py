@@ -1,4 +1,4 @@
-﻿"""Stripe, Razorpay and Dodo webhooks: signature-verified over the raw body, idempotent on the event id.
+"""Stripe, Razorpay and Dodo webhooks: signature-verified over the raw body, idempotent on the event id.
 
 Flow per delivery: verify the signature (Stripe and Dodo also check its timestamp, a 5-minute replay window)
 -> refuse if this (provider, event id) was already processed -> run the handler, record the event

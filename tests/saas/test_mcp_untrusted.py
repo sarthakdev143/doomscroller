@@ -1,4 +1,4 @@
-﻿"""MCP tool text a customer can write is wrapped as data, and the envelope cannot be closed from inside it."""
+"""MCP tool text a customer can write is wrapped as data, and the envelope cannot be closed from inside it."""
 from __future__ import annotations
 
 from saas.mcp.server import _plain, _script_summary, _untrusted
