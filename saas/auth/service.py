@@ -568,19 +568,25 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
-# #244/#251/#253: free-text address token. Local = ASCII atext plus dots plus any non-ASCII character
-# (unicode letters, combining marks, emoji); domain = unicode word/hyphen labels ending in a letter.
-# A maximal match can glue prose to the address (CJK on either side, leading punctuation), so the
-# canonical gate in _email_spans trims only boundary characters that cannot continue a validator-
-# accepted address, and decides the rest.
+# #244/#251/#253/#259-#261: free-text address token. Local = ASCII atext plus dots plus any non-ASCII
+# character (unicode letters, combining marks, emoji); domain = unicode word/hyphen labels ending in a
+# letter or punycode (xn--) TLD. A maximal match can glue prose (CJK on either side, key=value / URL
+# prefixes) or the next address across a second '@', so _email_spans resolves matches through
+# canonical gates and retries bounded sub-spans at separator/glue boundaries.
 # Quantifiers are bounded (RFC local 254 / label 63 / labels 126) so the regex scan stays linear on
 # long adversarial runs such as "x@" + "a" * 100000 instead of backtracking quadratically.
 _EMAIL_TOKEN = re.compile(
     r"[A-Za-z0-9_!#$%&'*+/=?^`{|}~.\-\u0080-\U0010FFFF]{1,254}@"
-    r"(?:(?:[^\W_]|[\u0300-\u036F]|-){1,63}\.){1,126}[^\W\d_]{2,63}")
+    r"(?:(?:[^\W_]|[\u0300-\u036F]|-){1,63}\.){1,126}"
+    r"(?:[xX][nN]--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,63})")
 _MAX_TRIM = 254  # max local part length; covers any glued prose inside a legal local-part window
 _MAX_EMAIL_SPAN = 600  # 254 local + @ + 253 domain + 63 trailing TLD letters consumed by prose
 _LEAD_TRIM_ASCII = frozenset("!#$&'*/=?^`{|}~")  # atext specials the pre-#244 ASCII local class broke on
+# #259: key=value / query / URL-path separators a maximal span absorbs into its local part. Not '+',
+# '.', '-', '_', '!', "'" or '*' (alias/local-part chars: other mailboxes must stay byte-identical).
+_SPLIT_AFTER = frozenset("=/?#&")
+_MAX_RETRY = 8  # bounded regex retries per failed maximal span (#261)
+_MAX_DOMAIN_CUTS = 64  # #261: non-ASCII glue eaten inside a TLD (regex TLD max 63 chars)
 
 
 def _canon_domain(domain: str) -> str:
@@ -613,6 +619,47 @@ def _canonical_token(token: str) -> str:
     return f"{_canon_local(local, domain == 'gmail.com')}@{domain}"
 
 
+def _domain_end(text: str, at: int, e: int, target_domain: str) -> Optional[int]:
+    """End of the domain inside text[at + 1:e] whose canonical form is target_domain, trimming glued
+    trailing non-ASCII prose and cutting non-ASCII glue swallowed into a TLD (#251/#261)."""
+    j, n = e, 0
+    while True:
+        if _canon_domain(text[at + 1:j]) == target_domain:
+            return j
+        if n >= _MAX_TRIM or j <= at + 1 or ord(text[j - 1]) < 0x80:
+            break
+        j -= 1
+        n += 1
+    cuts = 0
+    for k in range(e - 1, at + 1, -1):
+        if ord(text[k]) >= 0x80:
+            if _canon_domain(text[at + 1:k]) == target_domain:
+                return k
+            cuts += 1
+            if cuts >= _MAX_DOMAIN_CUTS:
+                break
+    return None
+
+
+def _resolve_span(text: str, s: int, e: int, target_local: str, target_domain: str,
+                  gmail: bool) -> Optional[tuple[int, int]]:
+    """(start, end) of the target inbox inside one regex match, or None when its canonical gate fails."""
+    at = text.find("@", s, e)
+    if at < 0:
+        return None
+    j = _domain_end(text, at, e, target_domain)
+    if j is None:
+        return None
+    left = [s]
+    while len(left) <= _MAX_TRIM and left[-1] < at - 1:
+        c = text[left[-1]]
+        if c not in _LEAD_TRIM_ASCII and ord(c) < 0x80:
+            break
+        left.append(left[-1] + 1)
+    i = next((i for i in left if _canon_local(text[i:at], gmail) == target_local), None)
+    return None if i is None else (i, j)
+
+
 def _email_spans(text: str, canon: str):
     """Yield (start, end) spans in `text` of address spellings whose canonical inbox is `canon`.
     One iterator serves the mention gate, the scrubber and dict-key path so they always agree."""
@@ -627,27 +674,36 @@ def _email_spans(text: str, canon: str):
         if e - s > _MAX_EMAIL_SPAN:
             pos = e
             continue
-        at = text.find("@", s, e)
-        left = [s]
-        while len(left) <= _MAX_TRIM and left[-1] < at - 1:
-            c = text[left[-1]]
-            if c not in _LEAD_TRIM_ASCII and ord(c) < 0x80:
-                break
-            left.append(left[-1] + 1)
-        right = [e]
-        while len(right) <= _MAX_TRIM and right[-1] > at + 1:
-            if ord(text[right[-1] - 1]) < 0x80:
-                break
-            right.append(right[-1] - 1)
-        # Local and domain canonicalise independently: test each trim list once, not their product.
-        j = next((j for j in right if _canon_domain(text[at + 1:j]) == target_domain), None)
-        i = next((i for i in left if _canon_local(text[i:at], gmail) == target_local), None) \
-            if j is not None else None
-        if i is None:
-            pos = e
+        hit = _resolve_span(text, s, e, target_local, target_domain, gmail)
+        if hit is not None:
+            yield hit
+            pos = hit[1]
             continue
-        yield i, j
-        pos = j
+        # #259/#261: the maximal token may glue a key/URL prefix or swallow the next address's local
+        # through a second '@'. Retry bounded regex matches at separator / non-ASCII boundaries inside.
+        hit = None
+        starts = 0
+        for k in range(e - 1, s, -1):
+            ch = text[k - 1]
+            if ch not in _SPLIT_AFTER and ord(ch) < 0x80:
+                continue
+            starts += 1
+            if starts > _MAX_RETRY:
+                break
+            m2 = _EMAIL_TOKEN.match(text, k)
+            if m2 is None:
+                continue
+            s2, e2 = m2.span()
+            if e2 - s2 > _MAX_EMAIL_SPAN:
+                continue
+            hit = _resolve_span(text, s2, e2, target_local, target_domain, gmail)
+            if hit is not None:
+                break
+        if hit is not None:
+            yield hit
+            pos = hit[1]
+        else:
+            pos = e
 
 
 def _scrub_email_text(text: str, canon: str, anon_email: str) -> str:
