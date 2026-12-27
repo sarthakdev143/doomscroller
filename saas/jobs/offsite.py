@@ -729,8 +729,9 @@ def status(db) -> dict:
 
 
 def recovery_kit(db) -> str:
-    """The text the owner keeps off the laptop. Records that it was downloaded (for the card), never the contents."""
-    c = creds(generate_key=True)
+    """The text the owner keeps off the laptop. Records that it was downloaded (for the card), never the contents.
+    Never mints a backup key: a GET must not write settings; the server or a backup run creates one."""
+    c = creds()
     why = problem(c)
     if why:
         raise OffsiteError(f"off-site backups are off: {why}")

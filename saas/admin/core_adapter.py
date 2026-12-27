@@ -91,8 +91,9 @@ def list_users(db: Session, *, q: str = "", status: str = "", plan: str = "", li
         return None
     stmt = select(U)
     if q:
-        like = f"%{q.lower()[:100]}%"
-        stmt = stmt.where(or_(func.lower(U.email).like(like), U.id == q))
+        esc = q.lower()[:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{esc}%"
+        stmt = stmt.where(or_(func.lower(U.email).like(like, escape="\\"), U.id == q))
     if status and hasattr(U, "status"):
         stmt = stmt.where(U.status == status)
     if plan and hasattr(U, "plan_slug"):
@@ -137,6 +138,7 @@ def adjust_credits(db: Session, user_id: str, amount: int, *, note: str, actor_i
     except Exception:
         return None
     entry = None
+    replayed = False
     if amount > 0:
         entry = ledger.grant(db, user_id, amount, kind="admin_adjust", idempotency_key=key, note=note, actor_id=actor_id)
     elif amount < 0:
@@ -147,6 +149,7 @@ def adjust_credits(db: Session, user_id: str, amount: int, *, note: str, actor_i
             entry = ledger.debit(db, user_id, -amount, kind="admin_adjust", idempotency_key=key, note=note)
     if amount:
         if entry is None:  # idempotent replay: report what that entry actually applied
+            replayed = True
             from ..models.billing import CreditEntry
 
             entry = (db.query(CreditEntry)
@@ -154,8 +157,9 @@ def adjust_credits(db: Session, user_id: str, amount: int, *, note: str, actor_i
         if entry is None:
             return None
     shortfall = int((entry.meta or {}).get("shortfall", 0)) if (amount < 0 and entry is not None) else 0
-    applied = int(entry.amount) if (amount < 0 and entry is not None) else amount
-    return {"requested": amount, "applied": applied, "shortfall": shortfall, "clamped": shortfall > 0}
+    applied = int(entry.amount) if entry is not None else amount
+    return {"requested": amount, "applied": applied, "shortfall": shortfall, "clamped": shortfall > 0,
+            "replayed": replayed}
 
 
 def revoke_sessions(db: Session, user_id: str, reason: str) -> int | None:

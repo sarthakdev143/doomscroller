@@ -21,7 +21,7 @@ import logging
 import math
 import threading
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Iterator, Optional
 from zoneinfo import ZoneInfo
 
@@ -85,8 +85,12 @@ def _items(db: Session, ch: AutopilotChannel, *statuses: str) -> list[AutopilotI
 
 
 def _cap(ch: AutopilotChannel) -> int:
-    known = (ch.brain or {}).get("cap")
-    return min(ch.daily_posts, int(known)) if known is not None else ch.daily_posts
+    brain_state = ch.brain if isinstance(ch.brain, dict) else {}
+    try:
+        cap = int(brain_state.get("cap"))
+    except (TypeError, ValueError, OverflowError):
+        return ch.daily_posts
+    return min(ch.daily_posts, cap) if cap >= 0 else ch.daily_posts
 
 
 # ---- 0. the plan still allows it ------------------------------------------------------------------------------
@@ -225,16 +229,24 @@ def think(db: Session, ch: AutopilotChannel, now: datetime, tz: ZoneInfo) -> Non
     judged = _judged(db, ch, now)
     verdict = brain.assess_health([Result(i.posted_at, int(i.views)) for i, _ in judged], ch.daily_posts,
                                   ch.resumed_at)
-    before = (ch.brain or {}).get("state")
+    before = ch.brain.get("state") if isinstance(ch.brain, dict) else None
     ch.brain = {**verdict, "checked_at": now.isoformat()}
     if verdict["state"] == "flatlined" and before != "flatlined":
         _notice(ch, "flatlined", "Views flatlined: " + verdict["reason"] + " Autopilot paused posting; your Shorts stay "
                                  "in the queue. Press Resume when you want it to try again.")
     elif verdict["state"] != "flatlined":
         _clear(ch, "flatlined")
-    memory = ch.memory or {}
-    last = memory.get("at")
-    if len(judged) >= MEMORY_MIN and (not last or now - datetime.fromisoformat(last) >= MEMORY_EVERY):
+    memory = ch.memory if isinstance(ch.memory, dict) else {}
+    last = None
+    if isinstance(memory.get("at"), str):
+        try:
+            last = datetime.fromisoformat(memory["at"])
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError):
+            last = None
+    check_now = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    if len(judged) >= MEMORY_MIN and (last is None or check_now - last >= MEMORY_EVERY):
         ch.memory = remember(judged, tz, now)
 
 
@@ -277,8 +289,15 @@ def plan(db: Session, ch: AutopilotChannel, tz: ZoneInfo, now: datetime) -> None
     """Every queued Short the customer didn't time gets the next free posting time, at most the brain's cap a day and
     its gap apart. A posting time the memory benched is skipped while others remain. Cap 0 (paused): no times."""
     cap = _cap(ch)
-    gap = timedelta(minutes=int((ch.brain or {}).get("gap_minutes") or 0))
-    benched = set((ch.memory or {}).get("benched_times") or ())
+    brain_state = ch.brain if isinstance(ch.brain, dict) else {}
+    try:
+        gap = timedelta(minutes=max(0, int(brain_state.get("gap_minutes") or 0)))
+    except (TypeError, ValueError, OverflowError):
+        gap = timedelta(0)
+    memory = ch.memory if isinstance(ch.memory, dict) else {}
+    raw_benched = memory.get("benched_times")
+    benched = {t for t in raw_benched if isinstance(t, str)} \
+        if isinstance(raw_benched, (list, tuple, set)) else set()
     times = [t for t in sorted(ch.post_times or []) if t not in benched] or sorted(ch.post_times or [])
     items = _items(db, ch)
     if cap <= 0:  # paused: nothing the brain timed goes out
