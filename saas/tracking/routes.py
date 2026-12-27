@@ -154,6 +154,10 @@ async def set_consent(request: Request, db: Session = Depends(get_db)):
         return _err(400, "bad_choice", "choice must be 'granted' or 'denied'.")
 
     vid = identity.visitor_id(request)
+    if not vid:
+        # Analytics off: visitor_id() is None, but a withdrawal must still erase the old vid's profile.
+        raw_vid = request.cookies.get(identity.COOKIE)
+        vid = raw_vid if identity.valid(raw_vid) else None
     body: dict = {"ok": True, "consent": choice}
     set_vid = clear_vid = False
 
@@ -192,6 +196,7 @@ async def set_consent(request: Request, db: Session = Depends(get_db)):
 
 _csp_seen: dict[str, float] = {}
 _csp_lock = threading.Lock()
+_CSP_MAX_KEYS = 5000
 
 
 @router.post("/api/t/csp", status_code=204)
@@ -227,8 +232,9 @@ async def csp_report(request: Request, db: Session = Depends(get_db)):
             if _csp_seen.get(key, 0) > now - 3600:
                 continue
             _csp_seen[key] = now
-            if len(_csp_seen) > 5000:
-                _csp_seen.clear()
+            if len(_csp_seen) > _CSP_MAX_KEYS:
+                # Insertion order == age order: drop the oldest hour-old key instead of wiping all.
+                _csp_seen.pop(next(iter(_csp_seen)), None)
         # Reviewer MEDIUM #6: this handler never commits its session; own-transaction commit.
         await anyio.to_thread.run_sync(lambda: events.log(
             db, "csp_violation", "low", detail={"directive": directive, "blocked": blocked, "page": page},

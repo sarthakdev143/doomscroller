@@ -138,3 +138,22 @@ def test_hit_is_non_raising(saas_db):
     limits.reset_state()
     assert limits.hit(None, "nr", 1, 60, key="k") is True
     assert limits.hit(None, "nr", 1, 60, key="k") is False
+
+
+def test_eviction_keeps_blocked_key_when_db_down(saas_db, monkeypatch):
+    """#92: _MAX_KEYS eviction must not drop a key that is currently blocked."""
+    from saas.security import dbutil, limits
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(dbutil, "add_to_counter", boom)
+    monkeypatch.setattr(dbutil, "read_counter", boom)
+    monkeypatch.setattr(limits, "_MAX_KEYS", 4)
+    lim = limits.Limiter()
+    t = 1_800_000_000.0
+    assert [lim.hit("d", "victim", 2, 60, now=t)[0] for _ in range(4)] == [True, True, False, False]
+    for i in range(8):
+        lim.hit("d", f"other{i}", 100, 60, now=t)
+    assert lim.hit("d", "victim", 2, 60, now=t)[0] is False
+    assert ("d", "victim", 60) in lim._state

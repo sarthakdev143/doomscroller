@@ -60,6 +60,9 @@ def gpc(request: Request) -> bool:
 
 
 def state(request: Request, country: str | None = None) -> str:
+    # A stored choice (granted or denied) beats a live Sec-GPC header so a GPC browser can still accept
+    # on our banner. The cookie is unsigned, so this cannot tell a stale cookie from a fresh accept;
+    # HMAC-signing it is the owner-decision follow-up (#90).
     choice = cookie_choice(request)
     if choice:
         return choice

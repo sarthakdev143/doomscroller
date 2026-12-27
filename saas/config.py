@@ -220,7 +220,7 @@ class SaasSettings(BaseSettings):
     tracking_allowed_origins: str = ""  # extra beacon origins (comma-separated); public_url's always counts
     event_retention_days: int = 90  # raw tracker events
     replay_retention_days: int = 30
-    replay_max_session_mb: int = 20  # compressed replay bytes kept per session
+    replay_max_session_mb: int = 20  # compressed replay bytes kept per session and per visitor
     admin_ip_allowlist: str = ""  # comma-separated IPs/CIDRs; empty = any IP (admin still needs role+TOTP)
     # CSP. Self-hosted assets + Turnstile are always allowed; add hosts here instead of editing code.
     csp_extra_script_src: str = ""

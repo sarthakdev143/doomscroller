@@ -18,6 +18,8 @@ _CTA_RE = re.compile(r"(join|signup|sign-up|sign_up|register|start|get-started|t
                      r"subscribe|upgrade|plan|pricing|cta|purchase|pay)", re.I)
 _PRICING_RE = re.compile(r"(pric|plan|tier|credit|billing|pack|cost|compare)", re.I)
 _DEV_RE = re.compile(r"(developer|docs|api|mcp|sdk|webhook|integration|automation|cli)", re.I)
+_PRICING_PREFIX = re.compile(r"^/pricing")
+_ANY = re.compile(r".", re.S)
 _COMPETITOR_RE = re.compile(r"(opus ?clip|opusclip|vizard|klap|submagic|2short|munch|vidyo|descript|"
                             r"captions\.ai|kapwing|veed|invideo|quso|ssemble|alternative|\bvs\b|versus|"
                             r"pricing|price|cheap|cheaper|best .*clip)", re.I)
@@ -45,7 +47,8 @@ _TOPICS = [
 
 
 def _sum_matching(d: dict | None, rx: re.Pattern) -> float:
-    return float(sum(v for k, v in (d or {}).items() if isinstance(v, (int, float)) and rx.search(str(k))))
+    items = d.items() if isinstance(d, dict) else ()
+    return float(sum(v for k, v in items if isinstance(v, (int, float)) and rx.search(str(k))))
 
 
 def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot: bool = False,
@@ -71,7 +74,8 @@ def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot
     page_ms = s.get("page_ms") or {}
     sections = s.get("sections") or {}
 
-    pricing_views = int(sum(v for k, v in paths.items() if k.startswith("/pricing")))
+    # Every stats sum ignores non-numeric values: corrupt/legacy stats must degrade, never raise.
+    pricing_views = int(_sum_matching(paths, _PRICING_PREFIX))
     # Time on /pricing and dwell on pricing sections overlap when the sections live on /pricing, so
     # take the larger rather than the sum.
     pricing_ms = max(_sum_matching({k: v for k, v in page_ms.items() if k.startswith("/pricing")}, re.compile(".")),
@@ -90,18 +94,19 @@ def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot
 
     if active_ms >= 120_000:
         add(6, f"{int(active_ms / 60000)} min engaged")
-    landing_scroll = max([v for k, v in (s.get("scroll") or {}).items() if k in ("/", "")] or [0])
+    landing_scroll = max([v for k, v in (s.get("scroll") or {}).items()
+                          if k in ("/", "") and isinstance(v, (int, float))] or [0])
     if landing_scroll >= 75:
         add(5, f"read {int(landing_scroll)}% of the landing page")
 
     cta = s.get("cta") or {}
-    cta_intent = int(sum(v for k, v in cta.items() if _CTA_RE.search(k)))
-    cta_other = int(sum(v for k, v in cta.items() if not _CTA_RE.search(k)))
+    cta_intent = int(_sum_matching(cta, _CTA_RE))
+    cta_other = int(_sum_matching(cta, _ANY)) - cta_intent
     if cta_intent:
         add(min(18, 6 * cta_intent), f"clicked a call to action {cta_intent}x")
     if cta_other:
         add(min(4, cta_other), "clicked around")
-    hovers = int(sum(v for k, v in (s.get("hover") or {}).items() if _CTA_RE.search(k)))
+    hovers = int(_sum_matching(s.get("hover") or {}, _CTA_RE))
     if hovers:
         add(min(6, 2 * hovers), "hovered on buy/join buttons")
 
@@ -111,7 +116,7 @@ def compute(stats: dict | None, *, sessions: int = 0, active_ms: int = 0, is_bot
     elif forms.get("start"):
         add(8, "started filling a form")
 
-    dev_views = int(sum(v for k, v in paths.items() if _DEV_RE.search(k)))
+    dev_views = int(_sum_matching(paths, _DEV_RE))
     dev_ms = max(_sum_matching({k: v for k, v in page_ms.items() if _DEV_RE.search(k)}, re.compile(".")),
                  _sum_matching(sections, _DEV_RE))
     if dev_views:

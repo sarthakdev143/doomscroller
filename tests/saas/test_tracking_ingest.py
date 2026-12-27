@@ -358,3 +358,206 @@ def test_retention_cleanup(saas_db):
     saas_db.commit()
     assert out["events"] == 1 and out["replay_chunks"] == 1
     assert count(saas_db, TrackEvent) == 1
+
+
+# ---- cycle3 tracking lows #82-#91 ----------------------------------------------------------------
+def test_withdrawal_while_analytics_off_still_erases(client, saas_db, settings, monkeypatch):
+    """#82: denial must erase even when analytics are switched off (visitor_id() is None)."""
+    from saas.common import utcnow
+    from saas.models.tracking import TrackEvent, Visitor
+
+    monkeypatch.setattr(settings, "first_party_analytics", False)
+    vid = "v_" + "7" * 32
+    saas_db.add(Visitor(id=vid, created_at=utcnow(), last_seen_at=utcnow(), stats={"paths": {"/": 1}},
+                        sessions=1, pageviews=1, events=1, active_ms=0, consent="granted", lead_score=30,
+                        fingerprint="ef" * 16, client={"sw": 1440}))
+    saas_db.add(TrackEvent(visitor_id=vid, session_id="ts_x", ts=utcnow(), type="click", path="/"))
+    saas_db.commit()
+    client.cookies.set("vid", vid)
+    r = client.post("/api/consent", json={"choice": "denied"}, headers=H)
+    assert r.status_code == 200 and r.json()["consent"] == "denied"
+    assert "vid=" in r.headers.get("set-cookie", "")
+    saas_db.expire_all()
+    v = saas_db.get(Visitor, vid)
+    assert v.consent == "denied" and v.stats == {} and v.lead_score == 0
+    assert v.fingerprint is None and v.client is None
+    assert count(saas_db, TrackEvent) == 0
+
+
+def test_grant_while_analytics_off_creates_no_visitor(client, saas_db, settings, monkeypatch):
+    from saas.models.tracking import Visitor
+
+    monkeypatch.setattr(settings, "first_party_analytics", False)
+    r = client.post("/api/consent", json={"choice": "granted"}, headers=H)
+    assert r.status_code == 200 and r.json()["consent"] == "granted"
+    assert count(saas_db, Visitor) == 0
+
+
+def test_csp_dedupe_bounded_without_global_clear(client, saas_db, notice, monkeypatch):
+    """#83: crossing the dedupe cap evicts the oldest key, it does not wipe every key."""
+    from saas.models.security import SecurityEvent
+    from saas.tracking import routes
+
+    monkeypatch.setattr(routes, "_CSP_MAX_KEYS", 2)
+    routes._csp_seen.clear()
+    h = {"Content-Type": "application/csp-report", "Origin": "http://testserver"}
+
+    def rep(tag):
+        return {"csp-report": {"violated-directive": "script-src", "blocked-uri": f"https://evil.example/{tag}.js",
+                               "document-uri": "http://testserver/pricing"}}
+
+    try:
+        for tag in ("a", "b", "c"):
+            assert client.post("/api/t/csp", json=rep(tag), headers=h).status_code == 204
+        n = count(saas_db, SecurityEvent)
+        assert n == 3 and len(routes._csp_seen) <= 2
+        # "a" was evicted so it reports again; "b" and "c" are still deduped.
+        assert client.post("/api/t/csp", json=rep("b"), headers=h).status_code == 204
+        assert client.post("/api/t/csp", json=rep("a"), headers=h).status_code == 204
+        assert count(saas_db, SecurityEvent) == n + 1
+    finally:
+        routes._csp_seen.clear()
+
+
+def test_bot_flag_sticky_across_plain_sig_batch(client, saas_db, notice):
+    """#84: a later batch without sig.auto must not shed the visitor's bot flag."""
+    from saas.models.tracking import Visitor
+
+    client.post("/api/t", json=batch(sig={"auto": ["webdriver"]}), headers=H)
+    v = saas_db.execute(select(Visitor)).scalar_one()
+    assert v.is_bot and "webdriver" in v.bot_reasons
+    client.post("/api/t", json=batch(events=[{"t": "click", "n": "x"}], sig={"sw": 1440}), headers=H)
+    saas_db.expire_all()
+    v = saas_db.get(Visitor, v.id)
+    assert v.is_bot and "webdriver" in (v.bot_reasons or [])
+    assert v.client and v.client.get("sw") == 1440 and v.client.get("auto") == ["webdriver"]
+
+
+def test_props_list_values_are_scalar_capped(client, saas_db, notice):
+    """#86: list props (fields/p) are scalar-capped primitives, never nested dicts or long strings."""
+    from saas.models.tracking import TrackEvent
+
+    evil = {"t": "custom", "n": "x", "d": {
+        "fields": [{"password": "hunter2EXPOSED"}] + ["y" * 600] * 25,
+        "p": [[0.5, 0.5], {"raw": "z" * 600}, ["w" * 600, 1]],
+        "good_field": "kept"}}
+    r = client.post("/api/t", json=batch(events=[evil]), headers=H)
+    assert r.status_code == 202
+    ev = saas_db.execute(select(TrackEvent).where(TrackEvent.type == "custom")).scalar_one()
+    blob = json.dumps(ev.props)
+    assert "hunter2EXPOSED" not in blob and "z" * 600 not in blob and "w" * 600 not in blob
+    assert ev.props["fields"] and len(ev.props["fields"]) <= 20
+    assert all(isinstance(x, str) and len(x) <= 120 for x in ev.props["fields"])
+    assert ev.props["p"] == [[0.5, 0.5]]
+    assert ev.props["good_field"] == "kept"
+
+
+@pytest.mark.parametrize("bad", [{"t": "click", "n": "buy", "v": "abc"}, {"t": "click", "d": [1, 2]},
+                                 {"t": "click", "ts": "x"}, "junk", 42])
+def test_one_malformed_event_is_skipped_not_the_batch(client, saas_db, notice, bad):
+    """#87: per-event validation; a bad field drops that event only."""
+    from saas.models.tracking import TrackEvent
+
+    events = [{"t": "pageview"}, bad, {"t": "click", "n": "ok"}]
+    r = client.post("/api/t", json=batch(events=events), headers=H)
+    assert r.status_code == 202 and r.json()["stored"] == 2
+    assert count(saas_db, TrackEvent) == 2
+
+
+def test_scroll_cap_does_not_create_skipped_key(client, saas_db, notice):
+    """#88: the over-cap scroll guard must not add the path it meant to skip."""
+    from saas.common import utcnow
+    from saas.models.tracking import Visitor
+
+    vid = "v_" + "5" * 32
+    scroll = {f"/p{i}": 10 for i in range(60)}
+    saas_db.add(Visitor(id=vid, created_at=utcnow(), last_seen_at=utcnow(), stats={"scroll": scroll, "paths": {}},
+                        sessions=0, pageviews=0, events=0, active_ms=0, consent="implied"))
+    saas_db.commit()
+    client.cookies.set("vid", vid)
+    r = client.post("/api/t", json=batch(events=[{"t": "scroll", "v": 50}], url="/new-page"), headers=H)
+    assert r.status_code == 202
+    saas_db.expire_all()
+    v = saas_db.get(Visitor, vid)
+    assert len(v.stats["scroll"]) == 60 and "/new-page" not in v.stats["scroll"]
+    client.post("/api/t", json=batch(events=[{"t": "scroll", "v": 70}], url="/p0"), headers=H)
+    saas_db.expire_all()
+    assert saas_db.get(Visitor, vid).stats["scroll"]["/p0"] == 70
+
+
+@pytest.mark.parametrize("stats", [
+    {"paths": {"/pricing": "lots"}}, {"cta": {"buy-now": "x"}}, {"hover": {"buy-join": "x"}},
+    {"scroll": {"/": "high"}}, {"paths": {"/pricing": None}}, {"sections": {"pricing": "x"}},
+    {"page_ms": {"/pricing": "x"}}, {"paths": {"/pricing": "2"}}, {"cta": {"buy": None}},
+])
+def test_scoring_degrades_on_corrupt_stats(stats):
+    """#88: non-numeric stats values must not raise (a poisoned visitor would 500 forever)."""
+    from saas.tracking import scoring
+
+    score, label, reasons, ints = scoring.compute(stats)
+    assert isinstance(score, int) and 0 <= score <= 100 and isinstance(label, str)
+    assert isinstance(reasons, list) and isinstance(ints, list)
+
+
+def test_clean_path_redacts_dotted_and_encoded_tokens():
+    """#91: tokenish dotted filenames and percent-encoded segments are redacted; normal paths unchanged."""
+    from saas.tracking.ingest import clean_path
+
+    assert clean_path("/files/AbC12345678901234567890.pdf") == "/files/:token"
+    assert clean_path("/files/" + "%41" * 24) == "/files/:token"
+    assert clean_path("/files/" + "%41" * 24 + "%2Epdf") == "/files/:token"
+    for normal in ("/pricing", "/login", "/blog", "/files/report.pdf", "/files/guide-2026.pdf", "/a/b-c"):
+        assert clean_path(normal) == normal
+
+
+def test_referrer_path_is_redacted_and_normal_kept():
+    """#91: external referrer paths go through the same secret-path redaction."""
+    from saas.tracking.ingest import referrer_of
+
+    url, host = referrer_of("https://example.com/reset/AbC12345678901234567890secret?x=1", set())
+    assert url == "https://example.com/reset/:token" and host == "example.com"
+    url, host = referrer_of("https://news.ycombinator.com/item?id=1", set())
+    assert url == "https://news.ycombinator.com/item" and host == "news.ycombinator.com"
+
+
+def test_retention_keeps_flag_for_surviving_chunk_and_cascades_orphans(saas_db):
+    """#89: replay flags follow chunk existence; cleanup removes FK-less orphans."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.models.tracking import (PageView, TrackEvent, TrackSession, Visitor, VisitorLink)
+    from saas.tracking import retention
+
+    now = utcnow()
+    db = saas_db
+    db.add(Visitor(id="v_" + "0" * 32, created_at=now - timedelta(days=500),
+                   last_seen_at=now - timedelta(days=401), stats={}, consent="implied"))
+    db.add(VisitorLink(visitor_id="v_" + "0" * 32, user_id="usr_9", created_at=now - timedelta(days=500)))
+    db.add(TrackSession(id="ts_old", visitor_id="v_x", started_at=now - timedelta(days=100),
+                        last_seen_at=now - timedelta(days=100)))
+    db.add(TrackSession(id="ts_live", visitor_id="v_x", started_at=now, last_seen_at=now, has_replay=True))
+    db.add(PageView(id="p_oldpv", visitor_id="v_x", session_id="ts_old", started_at=now - timedelta(days=40),
+                    last_seen_at=now - timedelta(days=40), has_replay=True))
+    db.add(PageView(id="p_newpv", visitor_id="v_x", session_id="ts_old", started_at=now, last_seen_at=now))
+    # fresh chunk whose pageview (and session) is older than the replay cutoff: flag must stay
+    db.add(PageView(id="p_freshpv", visitor_id="v_x", session_id="ts_live", started_at=now - timedelta(days=40),
+                    last_seen_at=now, has_replay=True))
+    from saas.models.tracking import ReplayChunk
+    db.add(ReplayChunk(visitor_id="v_x", session_id="ts_live", page_id="p_freshpv", seq=0, data=b"x",
+                       created_at=now))
+    # event pointing at a pageview that retention deletes by age
+    db.add(TrackEvent(visitor_id="v_x", session_id="ts_live", page_id="p_oldpv", ts=now, type="click"))
+    db.commit()
+
+    out = retention.cleanup(db)
+    db.commit()
+    assert out["events"] >= 1 and out["pageviews"] >= 1
+    # surviving chunk keeps its flags
+    assert db.get(PageView, "p_freshpv").has_replay is True
+    assert db.get(TrackSession, "ts_live").has_replay is True
+    # orphans removed: pageview of deleted old session, event of deleted pageview, link of deleted visitor
+    assert db.get(PageView, "p_newpv") is None and db.get(PageView, "p_oldpv") is None
+    assert db.get(TrackSession, "ts_old") is None
+    assert db.get(Visitor, "v_" + "0" * 32) is None
+    assert count(db, VisitorLink) == 0
+    assert db.execute(select(TrackEvent).where(TrackEvent.page_id == "p_oldpv")).first() is None

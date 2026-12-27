@@ -47,13 +47,14 @@ def invalidate() -> None:
     _snap.loaded_at = 0.0
 
 
-def _load(db: Session | None = None) -> _Snapshot:
+def _load(db: Session | None = None) -> _Snapshot | None:
     from ..db import SessionLocal
 
     snap = _Snapshot(loaded_at=time.time())
     own = db is None
-    session = SessionLocal() if own else db
+    session = None
     try:
+        session = SessionLocal() if own else db
         now = utcnow()
         rows = session.execute(
             select(Ban.kind, Ban.value).where(Ban.active.is_(True),
@@ -61,9 +62,9 @@ def _load(db: Session | None = None) -> _Snapshot:
         ).all()
     except Exception as exc:
         log.debug("ban cache load failed: %s", exc)
-        rows = []
+        return None  # keep the last good snapshot; snapshot() retries soon
     finally:
-        if own:
+        if own and session is not None:
             session.close()
     for kind, value in rows:
         if kind == "ip":
@@ -84,7 +85,12 @@ def snapshot(db: Session | None = None) -> _Snapshot:
     if time.time() - _snap.loaded_at > _TTL:
         with _lock:
             if time.time() - _snap.loaded_at > _TTL:
-                _snap = _load(db)
+                fresh = _load(db)
+                if fresh is None:
+                    # DB trouble: keep the stale snapshot and retry in 1s instead of stamping it fresh for 30s.
+                    _snap.loaded_at = time.time() - _TTL + 1.0
+                else:
+                    _snap = fresh
     return _snap
 
 

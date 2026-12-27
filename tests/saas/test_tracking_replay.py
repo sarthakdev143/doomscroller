@@ -177,3 +177,45 @@ def test_sampling_is_deterministic():
     assert replay.sampled(vid, 0.5) == replay.sampled(vid, 0.5)
     hits = sum(replay.sampled(f"v_{i:032x}", 0.3) for i in range(2000))
     assert 450 < hits < 750
+
+
+def test_chunk_that_would_overshoot_cap_is_rejected(client, saas_db, settings):
+    """#85: a chunk that pushes the session over the cap is refused, not accepted whole."""
+    from saas.models.tracking import ReplayChunk, TrackSession
+
+    client.post("/api/consent", json={"choice": "granted"}, headers=H)
+    start_page(client)
+    sess = saas_db.execute(select(TrackSession)).scalar_one()
+    cap = settings.replay_max_session_mb * 1024 * 1024
+    sess.replay_bytes = cap - 10
+    saas_db.commit()
+    r = client.post(f"/api/t/replay?pv={PV}&seq=0", content=json.dumps(rr_events()).encode(), headers=H)
+    assert r.status_code == 413 and r.json()["error"] == "session_full"
+    saas_db.expire_all()
+    assert saas_db.get(TrackSession, sess.id).replay_bytes == cap - 10
+    assert chunks(saas_db) == 0
+
+
+def test_campaign_rotation_does_not_mint_a_fresh_replay_cap(client, saas_db, settings):
+    """#85: rotating utm/referrer starts a new session but the visitor's replay budget is shared."""
+    from saas.models.tracking import PageView, ReplayChunk, TrackSession
+
+    client.post("/api/consent", json={"choice": "granted"}, headers=H)
+    start_page(client)
+    sess = saas_db.execute(select(TrackSession)).scalar_one()
+    vid = sess.visitor_id
+    cap = settings.replay_max_session_mb * 1024 * 1024
+    saas_db.add(ReplayChunk(visitor_id=vid, session_id=sess.id, page_id=PV, seq=90, data=b"x",
+                            size_raw=1, size_gz=cap - 10, n_events=1, first_ts=0, last_ts=0))
+    saas_db.commit()
+    PV2 = "p_" + "e" * 24
+    r = client.post("/api/t", json={"v": 1, "pv": PV2, "now": time.time() * 1000, "url": "/?utm_source=alpha",
+                                    "ref": "https://example.com/x", "e": [{"t": "pageview"}]}, headers=H)
+    assert r.status_code == 202
+    sess2 = saas_db.execute(select(TrackSession).where(TrackSession.id != sess.id)).scalar_one()
+    assert saas_db.get(PageView, PV2).session_id == sess2.id
+    r = client.post(f"/api/t/replay?pv={PV2}&seq=0", content=json.dumps(rr_events()).encode(), headers=H)
+    assert r.status_code == 413 and r.json()["error"] == "session_full"
+    assert chunks(saas_db) == 1
+    saas_db.expire_all()
+    assert saas_db.get(TrackSession, sess2.id).replay_bytes == 0

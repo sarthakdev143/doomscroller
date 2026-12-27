@@ -72,7 +72,7 @@ class Limiter:
         weight = max(0.0, (window_s - elapsed) / window_s)
         return st.prev * weight + st.cur_db + st.pending
 
-    def _get_state(self, sk: tuple[str, str, int], ws: int, window_s: int
+    def _get_state(self, sk: tuple[str, str, int], ws: int, window_s: int, now: float
                    ) -> tuple[_KeyState, tuple[int, int] | None]:
         """State for the current window, plus (old_window, pending) still owed to the DB, if any."""
         st = self._state.get(sk)
@@ -81,7 +81,19 @@ class Limiter:
             st = _KeyState(window_start=ws)
             self._state[sk] = st
             if len(self._state) > _MAX_KEYS:
-                self._state.popitem(last=False)
+                # Never evict a key that is currently blocked (it would reset the limit while the DB is down).
+                evict = None
+                for k, other in self._state.items():
+                    if k != sk and other.blocked_until <= now and not other.pending:
+                        evict = k
+                        break
+                if evict is None:
+                    for k, other in self._state.items():
+                        if k != sk and other.blocked_until <= now:
+                            evict = k
+                            break
+                if evict is not None:
+                    del self._state[evict]
         elif st.window_start != ws:
             adjacent = st.window_start == ws - window_s
             if st.pending:
@@ -134,7 +146,7 @@ class Limiter:
         ws = int(now // window_s) * window_s
         sk = (bucket, key, window_s)
         with self._lock:
-            st, owed = self._get_state(sk, ws, window_s)
+            st, owed = self._get_state(sk, ws, window_s, now)
             if owed is not None:
                 self._flush_old(bucket, key, owed, window_s)
             st.pending += cost

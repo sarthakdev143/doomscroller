@@ -17,10 +17,10 @@ from __future__ import annotations
 import math
 import re
 from datetime import timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ TYPES = STORED | AGGREGATE_ONLY
 VITALS = {"LCP", "CLS", "INP", "FCP", "TTFB"}
 
 _TOKENISH = re.compile(r"^[A-Za-z0-9_\-]{20,}$")
+_DOTTED_TOKENISH = re.compile(r"^[A-Za-z0-9_\-]{20,}(?:\.[A-Za-z0-9]{1,8})+$")
 _SECRET_PATHS = re.compile(r"^/(reset|verify-email|verify|magic|auth/[^/]+/callback)(/|$)")
 _KEEP_QUERY = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "gclid",
                "fbclid", "msclkid", "ttclid", "li_fat_id", "via")
@@ -66,6 +67,22 @@ def _num(v: object, lo: float, hi: float) -> float | None:
     return min(hi, max(lo, f))
 
 
+def _list_prop(k: str, v: list) -> list:
+    """Heat points (p: 2-tuples of 0..1) or form field names (fields: short strings), nothing nested."""
+    if k == "p":
+        out = []
+        for pt in v[:150]:
+            if isinstance(pt, (list, tuple)) and len(pt) == 2 and all(
+                    isinstance(c, (int, float)) and not isinstance(c, bool) for c in pt):
+                pair = [_num(c, -1e12, 1e12) for c in pt]
+                if pair[0] is not None and pair[1] is not None:
+                    out.append(pair)
+        return out
+    if k == "fields":
+        return [x[:120] for x in v[:20] if isinstance(x, str)]
+    return []
+
+
 def _small_props(d: object, max_keys: int = 12) -> dict | None:
     """Primitives only, short strings, a few keys: room for metadata, no room for a pasted form."""
     if not isinstance(d, dict):
@@ -82,7 +99,9 @@ def _small_props(d: object, max_keys: int = 12) -> dict | None:
         elif isinstance(v, str):
             out[k] = v[:120]
         elif isinstance(v, list) and k in ("p", "fields"):
-            out[k] = v[:150]
+            clean = _list_prop(k, v)
+            if clean:
+                out[k] = clean
     return out or None
 
 
@@ -115,7 +134,8 @@ class Batch(BaseModel):
     vid: str | None = Field(default=None, max_length=40)
     sig: dict | None = None
     layout: list | None = None
-    e: list[EventIn] = Field(default_factory=list, max_length=MAX_EVENTS)
+    # Events are validated one by one in process(): one malformed event drops only itself.
+    e: list = Field(default_factory=list, max_length=MAX_EVENTS)
 
     @field_validator("title", mode="before")
     @classmethod
@@ -133,6 +153,27 @@ class Batch(BaseModel):
 
 
 # ---- URL hygiene ---------------------------------------------------------------------------------
+def _tokenish(seg: str) -> bool:
+    if _TOKENISH.match(seg) or _DOTTED_TOKENISH.match(seg):
+        return True
+    if "%" in seg:
+        dec = unquote(seg)
+        return dec != seg and bool(_TOKENISH.match(dec) or _DOTTED_TOKENISH.match(dec))
+    return False
+
+
+def _redact_segments(path: str) -> str:
+    parts = path.split("/")
+    secret_route = bool(_SECRET_PATHS.match(path))
+    out = []
+    for i, seg in enumerate(parts):
+        if seg and (_tokenish(seg) or (secret_route and i >= 2 and len(seg) >= 8)):
+            out.append(":token")
+        else:
+            out.append(seg[:80])
+    return "/".join(out)
+
+
 def clean_path(raw: str | None) -> str:
     """Path only, secrets redacted: '/reset/AbC...xyz?x=1' -> '/reset/:token'."""
     if not raw:
@@ -144,15 +185,7 @@ def clean_path(raw: str | None) -> str:
     path = p.path or "/"
     if not path.startswith("/"):
         path = "/" + path
-    parts = path.split("/")
-    secret_route = bool(_SECRET_PATHS.match(path))
-    out = []
-    for i, seg in enumerate(parts):
-        if seg and (_TOKENISH.match(seg) or (secret_route and i >= 2 and len(seg) >= 8)):
-            out.append(":token")
-        else:
-            out.append(seg[:80])
-    path = "/".join(out)
+    path = _redact_segments(path)
     if len(path) > 1 and path.endswith("/"):
         path = path[:-1]
     return path[:512] or "/"
@@ -190,7 +223,7 @@ def referrer_of(raw: str | None, own_hosts: set[str]) -> tuple[str | None, str |
     host = (p.hostname or "").lower()
     if not host or host in own_hosts:
         return None, None
-    return f"{p.scheme}://{host}{p.path or ''}"[:1024], host[:255]
+    return f"{p.scheme}://{host}{_redact_segments(p.path) if p.path else ''}"[:1024], host[:255]
 
 
 _SEARCH = ("google.", "bing.", "duckduckgo.", "yahoo.", "yandex.", "baidu.", "ecosia.", "search.brave.")
@@ -325,7 +358,12 @@ def process(db: Session, request: Request, batch: Batch, *, consent_state: str) 
     v.user_agent = ua_str
     client, automation = _client_signals(batch.sig)
     if client:
+        # Automation signals stick: a later batch without sig.auto must not de-bot the visitor.
+        prev_auto = (v.client or {}).get("auto") if isinstance(v.client, dict) else None
+        if isinstance(prev_auto, list) and prev_auto:
+            client["auto"] = list(dict.fromkeys([*prev_auto, *(client.get("auto") or [])]))
         v.client = client
+        automation = client.get("auto") or automation
     if consent_state in ("granted", "implied") and v.consent != consent_state:
         v.consent = consent_state
         v.consent_at = now
@@ -389,7 +427,11 @@ def process(db: Session, request: Request, batch: Batch, *, consent_state: str) 
     stored = 0
     errors_this_batch = 0
     pv_counted = False
-    for e in batch.e:
+    for raw in batch.e:
+        try:
+            e = raw if isinstance(raw, EventIn) else EventIn.model_validate(raw)
+        except ValidationError:
+            continue
         t = e.t
         if t not in TYPES:
             continue
@@ -419,8 +461,8 @@ def process(db: Session, request: Request, batch: Batch, *, consent_state: str) 
             depth = int(_num(e.v, 0, 100) or 0)
             pv.max_scroll = max(pv.max_scroll or 0, depth)
             sess.max_scroll = max(sess.max_scroll or 0, depth)
-            stats["scroll"][path] = max(int(stats["scroll"].get(path, 0)), depth) if (
-                path in stats["scroll"] or len(stats["scroll"]) < 60) else stats["scroll"].get(path, 0)
+            if path in stats["scroll"] or len(stats["scroll"]) < 60:
+                stats["scroll"][path] = max(int(stats["scroll"].get(path, 0)), depth)
             stats["scrolls"] = int(stats.get("scrolls", 0)) + 1
             continue
         elif t in ("leave", "vis"):
