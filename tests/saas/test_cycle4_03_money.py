@@ -402,7 +402,7 @@ def test_148_paid_renewal_clears_cancel_at_period_end(client, core, saas_db, str
     t0, month = time.time(), 30 * 86400
     assert stripe_post(client, stripe_invoice("in_re1", "sub_re", reason="subscription_create", amount=1500,
                                               start=t0, end=t0 + month)).json()["status"] == "processed"
-    updated = {"id": f"evt_{next(_wire)}", "type": "customer.subscription.updated",
+    updated = {"id": f"evt_{next(_wire)}", "type": "customer.subscription.updated", "created": int(time.time()),
                "data": {"object": {"id": "sub_re", "status": "active", "cancel_at_period_end": True}}}
     assert stripe_post(client, updated).json()["status"] == "processed"
     saas_db.expire_all()

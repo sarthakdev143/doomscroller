@@ -42,7 +42,7 @@ def reconcile(db: Session, payment: Payment) -> str:
     if paid is None:
         return "unreachable"
     try:
-        result, _ = webhooks._dodo_payment_succeeded(db, paid)
+        result, _ = webhooks._dodo_payment_succeeded(db, paid, created=webhooks._iso(paid.get("created_at")))
         db.commit()
         return result
     except RetryLater:

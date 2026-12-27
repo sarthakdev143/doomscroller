@@ -516,6 +516,9 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                                 record_item: Optional[tuple[str, str, str, int]] = None) -> str:
     """A paid subscription period (first or renewal). Returns processed | duplicate | rejected.
     `stale` (#223/#224) records the captured money only: no plan/period/lifecycle writes and no credits."""
+    existing = existing_payment_for_ref(db, sub.provider, provider_ref)
+    if existing is not None and existing.status in PAID_STATUSES:
+        return "duplicate"
     if sub.status in TERMINAL_SUBSCRIPTION_STATUSES:
         # #97: cancelled/ended is terminal; a late charge must not resurrect it.
         file_terminal_subscription_reject(db, sub, provider_ref=provider_ref, amount_minor=amount_minor,
