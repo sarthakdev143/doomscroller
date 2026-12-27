@@ -154,12 +154,13 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
     exp = claims.get("exp")  # #203/#221: exp is required, a finite real number, never bool
     if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp) or exp < now - 60:
         problems.append("exp")
-    iat = claims.get("iat")  # #203: iat is required and numeric, like exp; rejects bool/NaN/missing
-    if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not iat <= now + 300:
+    iat = claims.get("iat")  # #203/#240: iat is required and a finite real number, like exp; rejects bool/NaN/inf/missing
+    if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not math.isfinite(iat) or not iat <= now + 300:
         problems.append("iat")
     if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
         problems.append("nonce")
-    if not claims.get("sub"):
+    sub = claims.get("sub")  # #240: OIDC sub is a non-empty string (never a list/dict/number)
+    if not isinstance(sub, str) or not sub:
         problems.append("sub")
     if problems:
         raise ApiError(400, "oauth_token", "Google's sign-in token did not check out. Start again.",

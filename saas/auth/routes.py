@@ -186,6 +186,10 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
     gates = service.signup_gates(db, request, email=email, fingerprint=fp,
                                  honeypot=body.website, form_ts=body.ts, turnstile_ok=True, method="password")
     existing = service.find_user_by_email(db, email)
+    if existing is None:
+        # #236: a suspended/banned account on the same canonical inbox blocks alias signups with the same
+        # non-enumerating existing-account response (active canonical rows still don't block).
+        existing = service.find_non_active_alias(db, email)
     if existing is not None:
         db.rollback()  # nothing from the gates is kept for an existing account
         passwords.hash_password(body.password)  # same work as the new-account path
@@ -707,6 +711,7 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
             had_password = bool(user.password_hash)
             user.password_hash = None
             sessions.revoke_all(db, user.id, reason="google_takeover_guard")
+            service.wipe_mfa(db, user.id)  # #237: attacker-enrolled TOTP/recovery codes/challenges go too
             if had_password:
                 compat.log_event(db, "prehijack_reset", "medium", ip=client_ip(request), user_id=user.id)
             service.mark_verified(db, user)

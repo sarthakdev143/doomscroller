@@ -16,12 +16,12 @@ from typing import Any, Optional
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import Request
-from sqlalchemy import String, cast, delete, or_, update
+from sqlalchemy import String, cast, delete, func, or_, update
 from sqlalchemy.orm import Session
 
 from ..common import client_country, client_ip, utcnow
 from ..config import settings
-from ..models.core import ApiKey, AuthSession, EmailToken, Identity, MfaChallenge, TotpSecret, User
+from ..models.core import ApiKey, AuthSession, EmailToken, Identity, MfaChallenge, RecoveryCode, TotpSecret, User
 from . import compat, passwords
 from .crypto import random_token, sha256_hex
 from .errors import ApiError
@@ -70,23 +70,33 @@ def find_user_by_email(db: Session, email: str) -> Optional[User]:
 def find_user_for_google(db: Session, email: str) -> Optional[User]:
     """The account a Google sign-in with this (Google-verified) address belongs to.
 
-    Exact address first. For gmail.com, Google owns the namespace and dots and +tags reach the same inbox, so a
-    verified account registered as j.doe+saas@gmail.com is the same person as Google's jdoe@gmail.com: match it
-    on the canonical form, but only a verified account (or an admin row from provision_admin, which is unverified
-    until claimed), and only when exactly one matches. A non-active row (suspended/banned) matches regardless of
-    verification so the callback refuses it with account_unavailable (#219).
-    """
+    Exact address first. After that every canonical-inbox row is considered (#235: no LIMIT before the
+    filter, so non-qualifying rows cannot hide one). Any non-active canonical row matches on every domain
+    (#236: a suspended/banned address stays refused through +tag aliases too) and is returned so the
+    callback refuses it with account_unavailable (#219). For Gmail only, Google owns the namespace and
+    dots and +tags reach the same inbox, so a verified account (or an admin row from provision_admin,
+    which is unverified until claimed) is the same person; link it only when exactly one qualifies.
+    Non-Gmail active rows are never linked (unchanged)."""
     user = find_user_by_email(db, email)
     if user is not None:
         return user
+    rows = db.query(User).filter(User.email_canonical == canonical_email(email)).all()
+    for row in rows:
+        if row.status != "active":
+            return row
     if email.rpartition("@")[2] not in _GMAIL:
         return None
-    # #219: non-active rows are matched too (verified or not), so a suspended/banned account is refused
-    # by the callback with account_unavailable instead of falling through to a fresh active signup.
-    rows = [u for u in db.query(User).filter(User.email_canonical == canonical_email(email))
-            .limit(5).all() if u.status != "active" or u.email_verified_at is not None
-            or (u.flags or {}).get("provisioned") == "admin"]
-    return rows[0] if len(rows) == 1 else None
+    qualifiers = [u for u in rows if u.email_verified_at is not None
+                  or (u.flags or {}).get("provisioned") == "admin"]
+    return qualifiers[0] if len(qualifiers) == 1 else None
+
+
+def find_non_active_alias(db: Session, email: str) -> Optional[User]:
+    """A suspended/banned account on the same canonical inbox as `email`, for password signup (#236):
+    treated like an exact existing account so an alias gets the non-enumerating response, not a new row."""
+    return (db.query(User)
+            .filter(User.email_canonical == canonical_email(email), User.status != "active")
+            .first())
 
 
 def apply_admin_list(db: Session, user: User) -> None:
@@ -401,6 +411,13 @@ def has_totp(db: Session, user_id: str) -> bool:
     return row is not None and row.confirmed_at is not None
 
 
+def wipe_mfa(db: Session, user_id: str) -> None:
+    """Remove every second factor and pending challenge for this user (deletion, Google pre-hijack #237)."""
+    db.query(TotpSecret).filter(TotpSecret.user_id == user_id).delete()
+    db.query(RecoveryCode).filter(RecoveryCode.user_id == user_id).delete()
+    db.query(MfaChallenge).filter(MfaChallenge.user_id == user_id).delete()
+
+
 def begin_mfa_challenge(db: Session, user: User, *, method: str, next_path: Optional[str], ip: Optional[str]) -> str:
     raw = random_token(32)
     now = utcnow()
@@ -546,36 +563,53 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
+_EMAIL_TOKEN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def _scrub_email_text(text: str, canon: str, anon_email: str) -> str:
+    """Replace every whole address token whose canonical inbox is `canon` (alias spellings included)."""
+    return _EMAIL_TOKEN.sub(
+        lambda m: anon_email if canonical_email(m.group(0)) == canon else m.group(0), text)
+
+
 def _scrub_email(payload: Any, old_email: str, anon_email: str) -> Any:
-    """Replace the deleted address in a stored payload (#155): the email-named keys, and every whole or
-    partial occurrence of the address or its canonical form (case-insensitive), in any JSON shape and at
-    any nesting depth (#220). Surrounding text is kept; other addresses are left alone."""
-    targets = sorted({t for t in (old_email.lower(), canonical_email(old_email)) if t}, key=len, reverse=True)
-    if isinstance(payload, dict):
-        out = {}
-        for k, v in payload.items():
-            if isinstance(k, str) and k.lower() in ("email", "supporter_email") and isinstance(v, str) \
-                    and v.strip().lower() in targets:
-                out[k] = anon_email
-            else:
-                out[k] = _scrub_email(v, old_email, anon_email)
-        return out
-    if isinstance(payload, list):
-        return [_scrub_email(v, old_email, anon_email) for v in payload]
-    if isinstance(payload, str):
-        for t in targets:
-            payload = re.sub(re.escape(t), lambda _m: anon_email, payload, flags=re.IGNORECASE)
-        return payload
-    return payload
+    """Replace the deleted inbox in a stored payload (#155/#220/#238/#239): whole address tokens that
+    canonical-match it (dots/+tags/case aliases), in string values, JSON keys and email-named fields, in
+    any JSON shape and at any nesting depth. Surrounding text is kept; other addresses are left alone."""
+    canon = canonical_email(old_email)
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            out = {}
+            for k, v in value.items():
+                if isinstance(k, str):
+                    nk = anon_email if canonical_email(k.strip()) == canon else _scrub_email_text(k, canon, anon_email)
+                else:
+                    nk = k
+                if isinstance(k, str) and k.lower() in ("email", "supporter_email") and isinstance(v, str) \
+                        and canonical_email(v.strip()) == canon:
+                    out[nk] = anon_email
+                else:
+                    out[nk] = scrub(v)
+            return out
+        if isinstance(value, list):
+            return [scrub(v) for v in value]
+        if isinstance(value, str):
+            return _scrub_email_text(value, canon, anon_email)
+        return value
+
+    return scrub(payload)
 
 
-def _mentions_email(payload: Any, targets: list[str]) -> bool:
-    """True when any string value in this JSON shape contains one of `targets` (case-insensitive)."""
+def _mentions_email(payload: Any, canon: str) -> bool:
+    """True when any string key or value in this JSON shape contains an address token of `canon`'s inbox."""
     if isinstance(payload, dict):
-        return any(_mentions_email(v, targets) for v in payload.values())
+        return any(_mentions_email(k, canon) or _mentions_email(v, canon) for k, v in payload.items())
     if isinstance(payload, list):
-        return any(_mentions_email(v, targets) for v in payload)
-    return isinstance(payload, str) and any(t in payload.lower() for t in targets)
+        return any(_mentions_email(v, canon) for v in payload)
+    if not isinstance(payload, str):
+        return False
+    return any(canonical_email(m.group(0)) == canon for m in _EMAIL_TOKEN.finditer(payload))
 
 
 def _like_escape(value: str) -> str:
@@ -594,7 +628,6 @@ def delete_account(db: Session, user: User) -> None:
     rows stay (accounting), keyed to the anonymised row."""
     from . import sessions as sess_mod
     from ..jobs import service as job_service
-    from ..models.core import RecoveryCode
 
     now = utcnow()
     from ..publish import service as publish_service
@@ -616,6 +649,9 @@ def delete_account(db: Session, user: User) -> None:
     from ..tracking import retention
 
     old_email, old_fp = user.email, user.signup_fingerprint
+    canon = canonical_email(old_email)
+    canon_domain = canon.rpartition("@")[2]
+    domain_variants = ("gmail.com", "googlemail.com") if canon_domain == "gmail.com" else (canon_domain,)
     anon_email = f"deleted-{user.id}@deleted.invalid"
     visitor_ids = {v.id for v in db.query(Visitor.id).filter(Visitor.user_id == user.id).all()}
     visitor_ids |= {vid for (vid,) in db.query(VisitorLink.visitor_id).filter(VisitorLink.user_id == user.id).all()}
@@ -629,7 +665,14 @@ def delete_account(db: Session, user: User) -> None:
     db.query(SeenSignal).filter(SeenSignal.subject_kind == "user",
                                 SeenSignal.subject_id == user.id).delete()
     db.query(SeenSignal).filter(SeenSignal.kind == "email",
-                                SeenSignal.value.in_([old_email, canonical_email(old_email)])).delete()
+                                SeenSignal.value.in_([old_email, canon])).delete()
+    # #238: alias-spelled email rows of the same inbox go too (canonical-equivalent values).
+    seen_ids = [s.id for s in db.query(SeenSignal).filter(
+        SeenSignal.kind == "email",
+        or_(*[SeenSignal.value.ilike(f"%@{_like_escape(d)}", escape="\\") for d in domain_variants])).all()
+        if canonical_email((s.value or "").strip()) == canon]
+    if seen_ids:
+        db.query(SeenSignal).filter(SeenSignal.id.in_(seen_ids)).delete()
     # SecurityEvent rows SURVIVE (append-only abuse stream, models/security.py "must outlive the user",
     # 365-day retention purge) but keep no identifiers: ip/fingerprint/visitor wiped; user_id stays as the
     # opaque key to the anonymised row, like the ledger. Detail JSON holds hashes/reasons; any legacy row
@@ -639,14 +682,24 @@ def delete_account(db: Session, user: User) -> None:
         se_filters.append(SecurityEvent.visitor_id.in_(visitor_ids))
     db.execute(update(SecurityEvent).where(or_(*se_filters))
                .values(ip=None, fingerprint=None, visitor_id=None))
-    # #201/#211/#220: redact the deleted address (and canonical alias) from any surviving SecurityEvent.detail:
-    # escaped LIKE narrows the rows, exact containment re-checks them, then every string/shape is scrubbed.
-    targets = sorted({t for t in (old_email.lower(), canonical_email(old_email)) if t}, key=len, reverse=True)
+    # #201/#211/#220/#238: redact the deleted address (and canonical/dot/+tag aliases) from any surviving
+    # SecurityEvent.detail. Escaped LIKE narrows candidates — dot-stripped in SQL for Gmail so alias
+    # spellings are not missed — and the token check below is the exact gate that leaves other people's
+    # addresses alone (#239).
+    local_pat = _like_escape(canon.partition("@")[0])
     detail_text = cast(SecurityEvent.detail, String)
+    if canon_domain in _GMAIL:
+        match_text = func.replace(func.lower(detail_text), ".", "")
+        dom_pats = [d.replace(".", "") for d in domain_variants]  # dots are stripped from the text too
+    else:
+        match_text = func.lower(detail_text)
+        dom_pats = list(domain_variants)
+    patterns = [p for dom in dom_pats for p in
+                (f"%{local_pat}@{_like_escape(dom)}%", f"%{local_pat}+%@{_like_escape(dom)}%")]
     se_rows = (db.query(SecurityEvent)
-               .filter(or_(*[detail_text.ilike(f"%{_like_escape(t)}%", escape="\\") for t in targets])).all())
+               .filter(or_(*[match_text.ilike(p, escape="\\") for p in patterns])).all())
     for ev in se_rows:
-        if not _mentions_email(ev.detail, targets):
+        if not _mentions_email(ev.detail, canon):
             continue  # another user's address that only matched LIKE wildcards
         cleaned = _scrub_email(ev.detail, old_email, anon_email)
         if cleaned != ev.detail:
@@ -654,7 +707,8 @@ def delete_account(db: Session, user: User) -> None:
     # Bans tied to THIS person (email/visitor/fingerprint values) go with the account; shared
     # infrastructure bans (ip / asn / email_domain) stay — they may cover many others and are not
     # this user's profile.
-    ban_values = {"email": [old_email, canonical_email(old_email)],
+    ban_values = {"email": [b.value for b in db.query(Ban).filter(Ban.kind == "email").all()
+                            if canonical_email((b.value or "").strip()) == canon],
                   "fingerprint": [old_fp] if old_fp else [],
                   "visitor": sorted(visitor_ids)}
     for kind, values in ban_values.items():
@@ -667,11 +721,9 @@ def delete_account(db: Session, user: User) -> None:
     except Exception:  # cache refreshes on its own TTL anyway
         pass
     # PendingClaim rows stay (payment accounting, like the ledger) but carry no address any more —
-    # including inside the replay payload.
-    claims = (db.query(PendingClaim)
-              .filter(or_(PendingClaim.email == old_email,
-                          PendingClaim.email == canonical_email(old_email),
-                          PendingClaim.claimed_by == user.id)).all())
+    # including inside the replay payload. #238: match by canonical equivalence, not raw spelling.
+    claims = [c for c in db.query(PendingClaim).all()
+              if c.claimed_by == user.id or canonical_email((c.email or "").strip()) == canon]
     for claim in claims:
         claim.email = anon_email
         claim.payload = _scrub_email(claim.payload or {}, old_email, anon_email)
@@ -680,11 +732,9 @@ def delete_account(db: Session, user: User) -> None:
     # signup; it holds no address, name or journey. (user.signup_fingerprint itself is wiped below.)
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))
-    db.query(TotpSecret).filter(TotpSecret.user_id == user.id).delete()
-    db.query(RecoveryCode).filter(RecoveryCode.user_id == user.id).delete()
+    wipe_mfa(db, user.id)
     db.query(Identity).filter(Identity.user_id == user.id).delete()
     db.query(EmailToken).filter(EmailToken.user_id == user.id).delete()
-    db.query(MfaChallenge).filter(MfaChallenge.user_id == user.id).delete()
     user.email_canonical = _hash_canonical(user.email)  # keeps one-grant-per-inbox without the address
     user.email = f"deleted-{user.id}@deleted.invalid"
     user.name = ""
