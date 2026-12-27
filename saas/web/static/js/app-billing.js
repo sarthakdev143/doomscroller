@@ -8,6 +8,7 @@ const $ = (sel) => document.querySelector(sel);
 let account = null;
 let catalog = null;
 let subscription = null;
+let portal = null;
 let subFailed = false;
 let intervalBound = false;
 let cursor = null;
@@ -171,10 +172,30 @@ function renderBalance() {
   $("[data-bill-free]").textContent = sentence(b.note);
 }
 
+function portalOf(res) {
+  return res && res.portal_url
+    ? { url: res.portal_url, message: res.message || "Cancel your membership in the portal to stop future billing." }
+    : null;
+}
+
+function renderPortal() {
+  const box = $("[data-bill-portal]");
+  if (!box) return;
+  if (portal && subscription) {
+    $("[data-bill-portal-message]").textContent = portal.message;
+    const link = $("[data-bill-portal-link]");
+    link.href = portal.url;
+    box.hidden = false;
+  } else {
+    box.hidden = true;
+  }
+}
+
 function renderPlan() {
   const subLine = $("[data-bill-sub]");
   const cancel = $("[data-bill-cancel]");
   const help = $("[data-bill-help]");
+  renderPortal();
   if (subFailed) {
     $("[data-bill-plan]").textContent = "";
     subLine.textContent = "Couldn’t load your plan. ";
@@ -205,8 +226,13 @@ $("[data-bill-cancel]").addEventListener("click", async (e) => {
     try {
       const res = await api("/api/billing/subscription/cancel", { method: "POST" });
       subscription = res.subscription || subscription;
-      renderPlan();
-      toast("Your plan ends at the end of this period.");
+      if (res.portal_url) {
+        portal = portalOf(res);
+        renderPlan();
+      } else {
+        renderPlan();
+        toast("Your plan ends at the end of this period.");
+      }
     } catch (err) {
       fail(err);
     }
@@ -303,6 +329,7 @@ function load() {
     catalog = cat.status === "fulfilled" ? cat.value : null;
     subFailed = sub.status === "rejected";
     subscription = sub.status === "fulfilled" ? sub.value.subscription : null;
+    portal = sub.status === "fulfilled" ? portalOf(sub.value) : null;
     renderBalance();
     renderPlan();
     renderCatalog();

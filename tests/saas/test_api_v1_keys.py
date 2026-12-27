@@ -94,6 +94,39 @@ def test_key_expiry_can_be_set_at_creation_and_is_surfaced(client, core, saas_db
     assert forever.status_code == 201 and forever.json()["expires_at"] is None
 
 
+def test_expired_keys_free_the_key_cap_and_are_flagged(client, core, saas_db):
+    """#193/#195: expired keys do not count toward the active-key cap; the API marks them expired."""
+    from datetime import timedelta
+
+    from saas.auth import keys as keys_mod
+    from saas.auth.crypto import sha256_hex
+    from saas.common import utcnow
+    from saas.models.core import ApiKey
+
+    u = make_user(saas_db, "cap@example.com", plan="studio")
+    past = utcnow() - timedelta(days=1)
+    for i in range(keys_mod.MAX_KEYS_PER_USER):
+        saas_db.add(ApiKey(user_id=u.id, name=f"old-{i}", prefix=f"dsk_live_old{i:03d}",
+                           secret_hash=sha256_hex(f"old-{i}"), scopes=list(keys_mod.DEFAULT_SCOPES),
+                           expires_at=past))
+    saas_db.commit()
+    h = login(client, "cap@example.com")
+    listed = client.get("/api/keys").json()["keys"]
+    assert len(listed) == keys_mod.MAX_KEYS_PER_USER
+    assert all(k["expired"] is True and k["revoked"] is False for k in listed)
+    r = client.post("/api/keys", json={"name": "fresh"}, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["expired"] is False
+    # ten live (unexpired) keys still fill the cap; the 409 copy says "active keys"
+    for i in range(keys_mod.MAX_KEYS_PER_USER - 1):
+        saas_db.add(ApiKey(user_id=u.id, name=f"live-{i}", prefix=f"dsk_live_live{i:02d}",
+                           secret_hash=sha256_hex(f"live-{i}"), scopes=list(keys_mod.DEFAULT_SCOPES)))
+    saas_db.commit()
+    r = client.post("/api/keys", json={"name": "over"}, headers=h)
+    assert r.status_code == 409 and r.json()["error"] == "too_many_keys"
+    assert "active keys" in r.json()["message"]
+
+
 def test_key_rotation_revokes_the_old_key_and_keeps_name_scopes_and_ttl(client, core, saas_db):
     from datetime import timedelta
 

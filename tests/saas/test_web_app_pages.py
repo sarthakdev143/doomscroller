@@ -244,8 +244,9 @@ def test_developers_script_covers_expiry_expired_keys_and_rotation():
     js = (root / "saas" / "web" / "static" / "js" / "app-developers.js").read_text(encoding="utf-8")
     # create sends the chosen expiry, and omits it for "Never"
     assert "if (days) body.expires_in_days = Number(days);" in js
-    # expired keys are shown expired (not as live) and get no rotate button
+    # expired keys are shown expired (not as live) and get no rotate button; the server's flag wins when present
     assert "Date.parse(k.expires_at) <= Date.now()" in js
+    assert "typeof k.expired" in js
     assert "`Expired ${dateTime(k.expires_at)}`" in js
     assert "if (!expired) {" in js
     # rotate confirms first, posts to the rotate endpoint and labels the one-time secret with the key name
@@ -268,6 +269,31 @@ def test_settings_delete_copy_matches_privacy_retention(signed_in):
         assert "payment records as tax law requires" in flat, where
         assert "one-way hash of your email" in flat, where
     assert "Deleting can’t be undone." in settings
+
+
+def test_settings_delete_confirms_in_page_before_redirecting(signed_in):
+    """#192: deletion shows a branded confirmation with the #132 retention copy, then leaves for / (no dead ?deleted=1)."""
+    root = Path(__file__).resolve().parents[2]
+    js = (root / "saas" / "web" / "static" / "js" / "app-settings.js").read_text(encoding="utf-8")
+    html = signed_in.get("/app/settings").text
+    assert "data-deleted-notice hidden" in html
+    flat = " ".join(html.split())
+    assert "Account deleted." in flat
+    assert "payment records as tax law requires" in flat and "one-way hash of your email" in flat
+    assert 'data-track="settings-deleted-home"' in html
+    assert 'href="/signup"' in html and 'data-track="settings-deleted-signup"' in html
+    assert "?deleted=1" not in js and "location.assign" not in js
+    assert "data-deleted-notice" in js and "$(\"[data-track-section='app-settings']\").hidden = true" in js
+    assert 'notice.hidden = false' in js
+
+
+def test_billing_page_has_the_bmc_portal_slot(signed_in):
+    """#191: the BMC cancel message and portal link have a hidden slot the billing script reveals."""
+    html = signed_in.get("/app/billing").text
+    assert "data-bill-portal hidden" in html
+    assert "data-bill-portal-message" in html and "data-bill-portal-link" in html
+    assert 'data-track="billing-cancel-portal"' in html
+    assert 'target="_blank"' in html and 'rel="noopener"' in html
 
 
 def test_new_job_page_offers_every_contract_option(signed_in):

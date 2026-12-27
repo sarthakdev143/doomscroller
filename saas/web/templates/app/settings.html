@@ -3,6 +3,15 @@
 {% block page_script %}<script type="module" src="{{ asset('/static/js/app-settings.js') }}"></script>{% endblock %}
 
 {% block app %}
+<section class="row" data-deleted-notice hidden role="status" aria-labelledby="deleted-title" data-track-section="app-settings-deleted">
+  <div class="row__head">
+    <h2 class="title" id="deleted-title" tabindex="-1">Account deleted.</h2>
+    <p>Your account, clips, uploads and keys are deleted. We keep payment records as tax law requires and a one-way hash of your email so the free tier stays one per person.</p>
+  </div>
+  <div class="row__body">
+    <p><a class="btn" href="/" data-track="settings-deleted-home">Go to the homepage</a> <a class="btn btn--ghost" href="/signup" data-track="settings-deleted-signup">Create a new account</a></p>
+  </div>
+</section>
 <section data-track-section="app-settings" aria-labelledby="settings-title">
   <header class="head">
     <div class="head__main">

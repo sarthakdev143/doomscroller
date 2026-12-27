@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
 from fastapi import Request
-from sqlalchemy import update
+from sqlalchemy import or_, update
 from sqlalchemy.orm import Session
 
 from ..common import client_ip, utcnow
@@ -75,7 +75,11 @@ def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] =
         raise ApiError(400, "invalid_scope", f"Unknown scope: {bad[0]}.", allowed=list(ALL_SCOPES))
     if expires_in_days is not None:
         expires_at = expiry_from_days(expires_in_days)
-    live = db.query(ApiKey).filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).count()
+    now = utcnow()
+    live = (db.query(ApiKey)
+            .filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None),
+                    or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now))
+            .count())
     if live >= MAX_KEYS_PER_USER:
         raise ApiError(409, "too_many_keys", f"You can have at most {MAX_KEYS_PER_USER} active keys. Revoke one first.")
     raw = _generate()
@@ -91,7 +95,8 @@ def public(key: ApiKey) -> dict:
             "created_at": key.created_at.isoformat(),
             "expires_at": key.expires_at.isoformat() if key.expires_at else None,
             "last_used_at": key.last_used_at.isoformat() if key.last_used_at else None,
-            "revoked": key.revoked_at is not None}
+            "revoked": key.revoked_at is not None,
+            "expired": key.expires_at is not None and key.expires_at <= utcnow()}
 
 
 def rotate(db: Session, user: User, key_id: str) -> Optional[tuple[ApiKey, str]]:

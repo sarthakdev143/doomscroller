@@ -250,7 +250,10 @@ $("[data-delete-form]").addEventListener("submit", async (e) => {
   await busy(form.querySelector("button"), async () => {
     try {
       await api("/api/me/delete", { method: "POST", body: { confirm: "DELETE" } });
-      location.assign("/?deleted=1");
+      $("[data-track-section='app-settings']").hidden = true;
+      const notice = $("[data-deleted-notice]");
+      notice.hidden = false;
+      $("#deleted-title").focus();
     } catch (err) {
       out.textContent = err.message;
     }
