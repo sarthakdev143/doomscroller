@@ -59,8 +59,8 @@ def delete_channel(channel_id: str, user: User = Depends(require_user), db: Sess
 
 
 @router.get("/api/autopilot/queue")
-def queue(channel_id: Optional[str] = None, limit: int = 100, user: User = Depends(require_user),
-          db: Session = Depends(get_db)):
+def queue(channel_id: Optional[str] = None, limit: int = Query(default=100, ge=1, le=200),
+          user: User = Depends(require_user), db: Session = Depends(get_db)):
     return service.queue(db, user, channel_row_id=channel_id, limit=limit)
 
 

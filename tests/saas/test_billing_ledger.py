@@ -44,8 +44,9 @@ def test_settle_never_charges_more_than_reserved(core, saas_db):
     ledger.reserve(saas_db, u.id, "job_c", 10)
     ledger.settle(saas_db, "job_c", 999)
     assert ledger.balance(saas_db, u.id) == 0
-    e = ledger.entries(saas_db, u.id, limit=1)[0]
-    assert e.kind == "settle" and e.meta["charged"] == 10
+    # Same-microsecond rows sort by random id, so find the settle entry instead of assuming it is first.
+    e = next(x for x in ledger.entries(saas_db, u.id) if x.kind == "settle")
+    assert e.meta["charged"] == 10
 
 
 def test_reserve_refuses_to_go_negative(core, saas_db):
@@ -386,3 +387,75 @@ def test_a_hold_racing_the_release_never_strands_credits(file_db):
         assert audit["ledger_sum"] == 50
     finally:
         db.close()
+
+
+def test_expire_excess_locks_the_bucket_before_reading_under_concurrent_spend(file_db, monkeypatch):
+    """#106: a spend committing between excess' bucket read and debit must not make expiry eat the rollover cap.
+    With the lock held before the read, a 50-credit reservation either wins outright (expire then trims 40) or
+    fails short after expiry trims 90; both leave the customer's 10-credit cap intact."""
+    from saas.billing import ledger
+    from saas.models.billing import CreditAccount
+
+    uid = _user_in(file_db, 0)
+    db = file_db()
+    ledger.grant(db, uid, 100, kind="subscription_grant", idempotency_key="sub:seed", bucket="sub")
+    db.commit()
+    db.close()
+
+    spend_go, spend_done = threading.Event(), threading.Event()
+    original_debit = ledger.debit
+
+    def debit_after_spend(db, user_id, amount, **kw):
+        if threading.current_thread().name == "expire":
+            spend_go.set()
+            spend_done.wait(timeout=2.0)
+        return original_debit(db, user_id, amount, **kw)
+
+    monkeypatch.setattr(ledger, "debit", debit_after_spend)
+    results: dict[str, str] = {}
+
+    def expire():
+        db = file_db()
+        try:
+            ledger.expire_subscription_excess(db, uid, 10, idempotency_key="exp:race")
+            db.commit()
+            results["expire"] = "ok"
+        except Exception as exc:  # pragma: no cover - failure path
+            db.rollback()
+            results["expire"] = repr(exc)
+        finally:
+            db.close()
+
+    def spend():
+        spend_go.wait(timeout=5)
+        db = file_db()
+        try:
+            ledger.reserve(db, uid, "job_race", 50)
+            db.commit()
+            results["spend"] = "ok"
+        except ledger.InsufficientCredits:
+            db.rollback()
+            results["spend"] = "short"
+        except Exception as exc:  # pragma: no cover - failure path
+            db.rollback()
+            results["spend"] = repr(exc)
+        finally:
+            db.close()
+            spend_done.set()
+
+    threads = [threading.Thread(target=expire, name="expire"), threading.Thread(target=spend, name="spend")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not any(t.is_alive() for t in threads)
+    assert results.get("expire") == "ok", results
+    db = file_db()
+    try:
+        acct = db.get(CreditAccount, uid)
+        bal, sub = acct.balance, acct.sub_balance
+        audit = ledger.audit(db, uid)
+    finally:
+        db.close()
+    assert (bal, sub) == (10, 10), results
+    assert audit["ledger_sum"] == 10

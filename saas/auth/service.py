@@ -236,6 +236,7 @@ def _link_referral(db: Session, user: User, code: str) -> None:
     referrer = db.query(User).filter(User.referral_code == code).one_or_none()
     if referrer is None or referrer.id == user.id or referrer.status != "active":
         return
+    # #105 (wontfix): only device fingerprint + canonical inbox identify a person; IP would void household/NAT signups.
     same_device = bool(user.signup_fingerprint and user.signup_fingerprint == referrer.signup_fingerprint)
     same_inbox = canonical_email(referrer.email) == canonical_email(user.email)
     user.referred_by = referrer.id

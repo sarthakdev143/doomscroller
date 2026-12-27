@@ -364,6 +364,7 @@ def is_finalised(db: Session, job_id: str) -> bool:
 
 def expire_subscription_excess(db: Session, user_id: str, cap: int, *, idempotency_key: str) -> Optional[CreditEntry]:
     """Trim subscription credits above the rollover cap before a new period's grant."""
+    _lock(db, user_id)  # #106: read the bucket under the account lock so a concurrent spend is respected
     _bal, sub = _amounts(db, user_id)
     excess = sub - max(0, cap)
     if excess <= 0:

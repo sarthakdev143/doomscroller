@@ -429,6 +429,21 @@ def _made_shorts(saas_db, yt, start=16):
     return items(saas_db)
 
 
+def test_queue_limit_is_bounded_and_zero_is_not_a_silent_default(client, core, saas_db, ready, yt):
+    from saas.autopilot import service
+
+    _made_shorts(saas_db, yt)
+    h = ready["h"]
+    for bad in ("0", "-5", "201", "99999", "abc"):
+        assert client.get(f"/api/autopilot/queue?limit={bad}", headers=h).status_code == 422
+    assert len(client.get("/api/autopilot/queue?limit=1", headers=h).json()["items"]) == 1
+    assert len(client.get("/api/autopilot/queue?limit=200", headers=h).json()["items"]) == 2
+    user = saas_db.merge(ready["user"])
+    assert len(service.queue(saas_db, user, limit=0)["items"]) == 1  # explicit 0 clamps to 1, never defaults to 100
+    assert len(service.queue(saas_db, user, limit=None)["items"]) == 2  # explicit None keeps the default
+    assert len(service.queue(saas_db, user, limit=9999)["items"]) == 2
+
+
 def _expire_connection(db, conn_id: str, status: str = "needs_reconnect") -> None:
     from saas.models.publish import PublishConnection
 
