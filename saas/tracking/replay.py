@@ -140,6 +140,12 @@ def store_chunk(db: Session, *, visitor_id: str, page_id: str, seq: int, body: b
                          .execution_options(synchronize_session=False))
         if res.rowcount != 1:
             db.rollback()
+            # #242: a same-seq duplicate landing exactly on the cap loses this UPDATE to the winner; return
+            # the winner's chunk like any retry instead of a cap error.
+            existing = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == page_id, ReplayChunk.seq == seq)
+                                  ).scalar_one_or_none()
+            if existing is not None:
+                return existing
             raise ReplayRejected("session_full", 413)
     # Under that lock a same-seq winner is visible: roll back the counter step and return its chunk.
     existing = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == page_id, ReplayChunk.seq == seq)

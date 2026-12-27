@@ -343,3 +343,29 @@ def test_concurrent_same_seq_retry_returns_the_first_chunk(tmp_path, monkeypatch
             db.close()
     finally:
         eng.dispose()
+
+
+def test_concurrent_same_seq_duplicate_at_exact_cap_returns_the_first_chunk(tmp_path, monkeypatch, settings):
+    """#242: a same-seq duplicate that lands exactly on the session cap returns the winner's chunk, not 413."""
+    from saas.models.tracking import ReplayChunk, TrackSession
+
+    cap = settings.replay_max_session_mb * 1024 * 1024
+    body = json.dumps(rr_events(5)).encode()
+    n = _replay_gz_size(body)
+    eng, sessions = _replay_file_db(tmp_path)
+    try:
+        vid, pv_id, sid = _seed_replay_race(sessions, replay_bytes=cap - n, seed_chunk_bytes=cap - n)
+        results = _run_replay_race(monkeypatch, sessions, vid=vid, pv_id=pv_id, seqs=[7, 7], body=body)
+        assert not [r for r in results if r[0] == "error"], results
+        assert [r[0] for r in results] == ["ok", "ok"], results
+        assert results[0][1] == results[1][1], results  # both threads name the one stored chunk
+        db = sessions()
+        try:
+            rows = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == pv_id)).scalars().all()
+            new_rows = [r for r in rows if r.seq != 99]
+            assert len(new_rows) == 1 and new_rows[0].seq == 7 and new_rows[0].size_gz == n
+            assert db.get(TrackSession, sid).replay_bytes == cap
+        finally:
+            db.close()
+    finally:
+        eng.dispose()
