@@ -18,10 +18,10 @@ function logoView(logo) {
   look.set({ logo: logo ? `${logo.url}?v=${encodeURIComponent(logo.id)}` : "" });
   if (logo) {
     preview.append(el("img", { src: `${logo.url}?v=${encodeURIComponent(logo.id)}`, alt: "Your logo" }));
-    $("[data-logo-choose]").textContent = "Replace the logo";
+    $("[data-logo-choose-text]").textContent = "Replace the logo";
   } else {
     preview.append(el("span", { class: "muted small", text: "No logo yet" }));
-    $("[data-logo-choose]").textContent = "Upload a logo";
+    $("[data-logo-choose-text]").textContent = "Upload a logo";
   }
   $("[data-logo-delete]").hidden = !logo;
 }
@@ -73,19 +73,32 @@ async function load() {
 }
 
 $("[data-logo-input]").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  e.target.value = "";
+  const input = e.target;
+  const file = input.files[0];
+  input.value = "";
   if (!file) return;
+  const choose = $("[data-logo-choose]");
+  const remove = $("[data-logo-delete]");
+  if (choose.getAttribute("aria-busy")) return; // one upload at a time
   const out = $("[data-logo-error]");
   out.textContent = "";
-  await busy($("[data-logo-delete]"), async () => {
-    try {
-      const logo = await upload("/api/brand/logo", file);
-      logoView(logo.logo || logo);
-    } catch (err) {
-      out.textContent = err.message;
-    }
-  });
+  input.disabled = true;
+  remove.disabled = true;
+  choose.setAttribute("aria-disabled", "true");
+  try {
+    await busy($("[data-logo-choose]"), async () => {
+      try {
+        const logo = await upload("/api/brand/logo", file);
+        logoView(logo.logo || logo);
+      } catch (err) {
+        out.textContent = err.message;
+      }
+    });
+  } finally {
+    input.disabled = false;
+    remove.disabled = false;
+    choose.removeAttribute("aria-disabled");
+  }
 });
 
 $("[data-logo-delete]").addEventListener("click", async (e) => {

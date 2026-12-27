@@ -71,7 +71,7 @@
     <p><button class="link-btn" type="button" data-magic-link data-track="login-magic">Email me a sign-in link instead</button></p>
     {% if google_enabled %}
     <div class="divider">or</div>
-    <a class="btn btn--google btn--block" href="/auth/google/start?next={{ next_path|urlencode }}" data-track="login-google">Continue with Google</a>
+    <a class="btn btn--google btn--block" href="{{ google_start(next_path) }}" data-google-start data-track="login-google">Continue with Google</a>
     {% endif %}
     <p>New here? <a href="/signup{% if next_path != '/app' %}?next={{ next_path|urlencode }}{% endif %}" data-track="login-to-signup">Create an account</a></p>
     {% endif %}
