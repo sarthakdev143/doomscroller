@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import ipaddress
+import logging
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -58,7 +60,8 @@ def test_forged_or_stale_client_ip_is_refused(edge):
     h["X-DS-Client-IP"] = "198.51.100.1"  # someone swapping the IP keeps the old signature
     r = edge.get("/__test_ip", headers=h)
     assert r.status_code == 403 and r.json()["error"] == "bad_client_ip"
-    assert edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=-5)).status_code == 403
+    assert edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=-12)).status_code == 403
+    assert edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=12)).status_code == 403
     assert edge.get("/__test_ip", headers=signed("203.0.113.7", secret="wrong-secret")).status_code == 403
     h = signed("203.0.113.7")
     del h["X-DS-Client-Sig"]
@@ -109,7 +112,7 @@ def test_client_ip_accepts_raw_header_text_signature_and_refuses_others(edge):
     bad = folded[:-1] + ("0" if folded[-1] != "0" else "1")
     for hdr in (
         {**h, "X-DS-Client-Sig": bad},
-        {**h, "X-DS-Client-Sig": edge_mod.client_sig(SECRET, raw, minute - 5)},
+        {**h, "X-DS-Client-Sig": edge_mod.client_sig(SECRET, raw, minute - 12)},
         {"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "::ffff:203.0.113.8", "X-DS-Client-Sig": folded},
         {"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "198.51.100.9", "X-DS-Client-Sig": folded},
     ):
@@ -142,8 +145,96 @@ def test_verify_client_ip_unit_candidate_forms():
     for bad in (sig[:-1] + ("0" if sig[-1] != "0" else "1"), sig.upper(), "f" * 64, sig[:-2], ""):
         expected = bad == sig.upper()
         assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.7", bad, now=now) is expected, bad
-    assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.7", sig, now=now + 5 * 60) is False
+    assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.7", sig, now=now + 11 * 60) is False
     assert edge_mod.verify_client_ip(SECRET, "::ffff:203.0.113.8", sig, now=now) is False
+
+
+def test_verify_client_ip_accepts_skew_up_to_ten_minutes():
+    """#258: the gate accepts a signature signed up to ±10 minutes from its own clock (origin drift, not
+    tampering) and reports the matched offset; ±11 minutes, tampered signatures and another address are refused."""
+    from saas.auth import edge as edge_mod
+
+    now = 1000 * 60 + 30
+    ip = "203.0.113.7"
+    assert edge_mod.WINDOW_MINUTES == 10
+    for off in range(-10, 11):
+        sig = edge_mod.client_sig(SECRET, ip, 1000 + off)
+        assert edge_mod.verify_client_ip(SECRET, ip, sig, now=now), off
+        assert edge_mod.verify_client_ip_offset(SECRET, ip, sig, now=now) == off, off
+    for off in (-11, 11, -120, 120):
+        sig = edge_mod.client_sig(SECRET, ip, 1000 + off)
+        assert edge_mod.verify_client_ip(SECRET, ip, sig, now=now) is False, off
+        assert edge_mod.verify_client_ip_offset(SECRET, ip, sig, now=now) is None, off
+    for off in (0, -10, 10):
+        sig = edge_mod.client_sig(SECRET, ip, 1000 + off)
+        bad = sig[:-1] + ("0" if sig[-1] != "0" else "1")
+        assert edge_mod.verify_client_ip(SECRET, ip, bad, now=now) is False, off
+        assert edge_mod.verify_client_ip(SECRET, "203.0.113.8", sig, now=now) is False, off
+        assert edge_mod.verify_client_ip(SECRET, ip, sig, now=now + 21 * 60) is False, off
+    assert edge_mod.verify_client_ip("", ip, edge_mod.client_sig(SECRET, ip, 1000), now=now) is False
+
+
+def test_skewed_client_passes_at_gate_and_logs_clock_skew(edge, caplog):
+    """#258: a signer 5 minutes off the origin clock passes end-to-end; over ±2 minutes the gate warns."""
+    for off in (-5, 5):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+            r = edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=off))
+        assert r.status_code == 200 and r.json() == {"ip": "203.0.113.7", "leaked": []}, off
+        msgs = [rec.getMessage() for rec in caplog.records if rec.levelno == logging.WARNING]
+        assert any("clock skew" in m and f"{off:+d}" in m for m in msgs), (off, msgs)
+        assert not any("203.0.113.7" in m for m in msgs), msgs
+    for off in (0, 2, -2):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+            assert edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=off)).status_code == 200
+        assert not any("clock skew" in rec.getMessage() for rec in caplog.records), off
+    assert edge.get("/__test_ip", headers=signed("203.0.113.7", minute_offset=-12)).status_code == 403
+
+
+def test_bad_client_ip_denial_logs_redacted_diagnostics(edge, caplog):
+    """#258: a bad_client_ip 403 logs form class, sig length/8-char prefix and any skewed match outside the
+    accepted window — never the IP or the full signature."""
+    from saas.auth import edge as edge_mod
+
+    minute = int(time.time() // 60)
+    sig = edge_mod.client_sig(SECRET, "203.0.113.7", minute - 60)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+        r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "::ffff:203.0.113.7",
+                                            "X-DS-Client-Sig": sig})
+    assert r.status_code == 403 and r.json()["error"] == "bad_client_ip"
+    text = caplog.text
+    assert "edge bad_client_ip" in text and "ip_form=mapped" in text and "sig_len=64" in text, text
+    assert f"sig_prefix={sig[:8]}" in text and re.search(r"skew_minutes=-(60|61)\b", text), text
+    assert "203.0.113.7" not in text and "::ffff" not in text and sig not in text, text
+
+    wrong = "f" * 64
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+        r = edge.get("/__test_ip", headers={"X-DS-Edge-Auth": SECRET, "X-DS-Client-IP": "203.0.113.7",
+                                            "X-DS-Client-Sig": wrong})
+    assert r.status_code == 403 and r.json()["error"] == "bad_client_ip"
+    text = caplog.text
+    assert "ip_form=ipv4" in text and f"sig_prefix={wrong[:8]}" in text and "skew_minutes=None" in text, text
+    assert "203.0.113.7" not in text and wrong not in text, text
+
+
+def test_edge_install_warns_about_gate_window_and_time_sync(core, monkeypatch, caplog):
+    from fastapi import FastAPI
+    from saas.auth import edge as edge_mod
+
+    monkeypatch.setattr(core, "trust_proxy", "edge")
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+        edge_mod.install(FastAPI())
+    msgs = [rec.getMessage() for rec in caplog.records]
+    assert any("±10" in m and "w32time" in m for m in msgs), msgs
+    caplog.clear()
+    monkeypatch.setattr(core, "trust_proxy", "none")
+    with caplog.at_level(logging.WARNING, logger="saas.auth.edge"):
+        edge_mod.install(FastAPI())
+    assert not caplog.records
 
 
 def test_origin_without_edge_auth_is_refused(edge, core, monkeypatch):

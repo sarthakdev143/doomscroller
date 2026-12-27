@@ -244,9 +244,19 @@ notices are still emailed (owner, 2026-12-01).
 - `X-DS-Edge-Auth: <SAAS_EDGE_SECRET>`, compared in constant time;
 - `X-DS-Client-IP: <visitor IP>` (from `CF-Connecting-IP`);
 - `X-DS-Client-Sig: hex(HMAC-SHA256(key=SAAS_EDGE_SECRET, msg="<ip>|<floor(unix_seconds/60)>"))`, accepted
-  for the current minute ±2. `<ip>` is any text form of the same parsed address: Python's canonical
+  for the current minute ±10. `<ip>` is any text form of the same parsed address: Python's canonical
   `str(ipaddress.ip_address(ip))`, the proxy's folded form for an IPv4-mapped address (`::ffff:a.b.c.d` →
   `a.b.c.d`), or the header's own text as received (e.g. upper-case IPv6).
+- **Clock skew (#258).** The window was ±2 and is now ±10 minutes so a drifting origin clock (the laptop's
+  `w32time` stopped, +265 s) degrades instead of 403-ing every request. Trade-off: a captured
+  `(ip, sig, minute)` stays valid for 21 minutes instead of 5; it still requires `SAAS_EDGE_SECRET` and the
+  exact same client IP (wrong IP, wrong secret or tampered sig never verify). On a match more than 2 minutes
+  from the origin clock the gate logs a warning `edge clock skew: signed minute is ±N min from origin clock`.
+  A `bad_client_ip` denial logs `edge bad_client_ip ip_form=<mapped|ipv4|ipv6|invalid> sig_len=<n>
+  sig_prefix=<first 8 hex> skew_minutes=<offset or None>`, where `skew_minutes` comes from a ±120-minute
+  probe that is only logged, never accepted — a genuine but too-far-off signature is visible as skew, a
+  tampered one shows `None`. No IP and no full signature are logged. `edge.install` logs the window and the
+  `w32time` requirement at startup in edge mode.
 
 Anything else gets 403 (`edge_only`, `bad_client_ip`, or `edge_headers` for duplicated X-DS-* headers),
 so the raw origin URL is useless. An empty secret refuses everything. The Python form of the received
