@@ -293,12 +293,17 @@ def create_session(db: Session, user: User, body: SessionIn, via: str = "web") -
             raise ApiError(429, "too_many_uploads", "You have too many unused uploads. Start a job or delete some first.")
         quota = int(settings.upload_quota_gb * GiB)
         used = quota_used(db, user.id)
-        if used + body.size > quota:
+        with uploads._inflight_lock:
+            # #214: in-flight single-request uploads hold quota/disk headroom not yet visible in DB rows.
+            inflight_quota = uploads._quota_reserved(user.id)
+            inflight_bytes = sum(uploads._inflight_bytes.values())
+        held = used + inflight_quota
+        if held + body.size > quota:
             raise ApiError(413, "upload_quota",
-                           f"Your uploads already hold {size_text(used)} of your {size_text(quota)}. "
-                           "Start a job with one or delete one first.", used_bytes=used, quota_bytes=quota)
+                           f"Your uploads already hold {size_text(held)} of your {size_text(quota)}. "
+                           "Start a job with one or delete one first.", used_bytes=held, quota_bytes=quota)
         free = free_disk_bytes()
-        if free is not None and free - _owed_bytes(db) - body.size < settings.upload_disk_reserve_gb * GiB:
+        if free is not None and free - _owed_bytes(db) - inflight_bytes - body.size < settings.upload_disk_reserve_gb * GiB:
             log.warning("upload refused: %s free, %s asked; SAAS_UPLOAD_DISK_RESERVE_GB=%s", free, body.size,
                         settings.upload_disk_reserve_gb)
             raise ApiError(507, "storage_full", "Uploads are full right now. Try again later, or paste a link.")
@@ -691,8 +696,9 @@ def cleanup_abandoned(db: Session) -> dict:
     for stale in root.glob("*/uploads/.*.part"):  # a single upload or a completion that died mid-way
         try:
             # A live session's completion temp is named by its session id: an old upload's data may predate
-            # the sweep, but the completion is using it right now (#137).
-            if stale.is_file() and stale.stem.lstrip(".") not in live and \
+            # the sweep, but the completion is using it right now (#137). An active single-request stream temp
+            # in this process is skipped too (#216).
+            if stale.is_file() and stale.stem.lstrip(".") not in live and stale not in uploads._active_temps and \
                     _time.time() - stale.stat().st_mtime > 6 * 3600:
                 stale.unlink()
                 out["orphans"] += 1
