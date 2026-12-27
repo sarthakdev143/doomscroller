@@ -1068,15 +1068,15 @@ MCP_TOOLS = [
      "Title, length, the cost range and how many Shorts your balance covers, or why it cannot be clipped; free",
      "jobs:read"),
     ("create_clips", "url, clips, language, layout, captions, caption_style, broll, memes, sfx, music, "
-     "max_clip_seconds, prompt, aspect, caption_languages", "Starts a job; clips is a number or auto, for as many as the "
+     "max_clip_seconds, prompt, aspect, caption_languages, idempotency_key", "Starts a job; clips is a number or auto, for as many as the "
      "video holds; prompt cuts only what matches; aspect adds 1:1, 4:5 or 16:9 frames; caption_languages adds each "
-     "Short captioned in more languages", "jobs:write"),
+     "Short captioned in more languages; idempotency_key makes retries return the original job", "jobs:write"),
     ("estimate_highlights", "urls, minutes",
      "The exact price of one highlights video from one or several links, or why they cannot make one; free",
      "jobs:read"),
-    ("create_highlights", "urls, minutes, language, sfx",
+    ("create_highlights", "urls, minutes, language, sfx, idempotency_key",
      "Starts a highlights job: one 16:9 video with chapters, charged exactly as estimated; no captions", "jobs:write"),
-    ("create_motion_video", "prompt, template, language, tone, seconds, voice",
+    ("create_motion_video", "prompt, template, language, tone, seconds, voice, idempotency_key",
      "Prompt to video: the AI writes and fact-checks a script for a faceless Short; nothing is charged yet",
      "jobs:write"),
     ("get_motion_script", "job_id", "The script's beats with their fact-checks, and the exact price", "jobs:read"),

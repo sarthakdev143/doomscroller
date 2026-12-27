@@ -447,7 +447,9 @@ def test_no_permission_lines_defensive_copy_ratings_or_hype(site):
             hit = re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text) if phrase[0].isalpha() else phrase in text
             assert not hit, (path, phrase)
         assert "!" not in _text(re.sub(r"<pre\b.*?</pre>", " ", _body(page), flags=re.S)), path
-        assert "doomscroller" not in page.lower() and "Zebracut" in page, path
+        # Links into the app carry its configured origin (edge-app/app-origin.json), not brand copy.
+        app_host = _exporter().default_app_url().lower()
+        assert "doomscroller" not in page.lower().replace(app_host, "") and "Zebracut" in page, path
 
 
 # ---- the look, and its weight -------------------------------------------------------------------------------------
