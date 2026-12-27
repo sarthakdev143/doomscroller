@@ -660,14 +660,19 @@ def reauth(body: ReauthIn, request: Request, db: Session = Depends(get_db)):
         raise ApiError(400, "google_only", msg,
                        google="/auth/google/start?reauth=1")
     ok = False
+    via_code = False
     if body.password:
         ok = passwords.verify_password(user.password_hash, body.password)
     elif body.code and service.has_totp(db, user.id):
         ok = totp.verify(db, user, body.code)
+        via_code = ok
     if not ok:
         db.commit()
         raise ApiError(401, "invalid_credentials", "That didn't match. Try again.")
-    sess.reauth_at = utcnow()
+    now = utcnow()
+    sess.reauth_at = now
+    if via_code:  # a TOTP/recovery code proves the second factor too, like /auth/mfa/verify
+        sess.mfa_at = now
     raw = sessions.rotate(db, sess)  # privilege change: the pre-reauth token stops working (universe-01 B2)
     db.commit()
     from datetime import timedelta

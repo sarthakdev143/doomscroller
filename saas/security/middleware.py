@@ -71,6 +71,23 @@ def in_csrf_scope(path: str) -> bool:
 
 _UPLOAD_PART = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/parts/[^/]+$")
 _UPLOAD_COMPLETE = re.compile(r"^/api(?:/v1)?/uploads/sessions/[^/]+/complete$")
+_MAGIC_CONFIRM_POST = re.compile(r"^/auth/magic/[^/]+$")
+
+
+def _dead_session(raw: str | None) -> bool:
+    """True when the `sid` cookie does not resolve to a live session (nothing to protect from CSRF)."""
+    if not raw:
+        return True
+    from ..auth import sessions
+    from ..db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        return sessions.lookup(db, raw) is None
+    except Exception:
+        return False  # fail closed: keep requiring the CSRF header
+    finally:
+        db.close()
 
 
 def body_cap(path: str) -> int:
@@ -357,9 +374,14 @@ class SecurityMiddleware:
             if SESSION_COOKIE in request.cookies:
                 header = request.headers.get(CSRF_HEADER) or ""
                 if not (csrf_cookie and header and hmac.compare_digest(csrf_cookie.encode(), header.encode())):
-                    await anyio.to_thread.run_sync(_note, "csrf_failed", "medium", ip, path, None)
-                    await reject(403, "csrf_failed", "Missing or invalid CSRF token. Reload the page and try again.")
-                    return
+                    dead_magic_post = (method == "POST" and _MAGIC_CONFIRM_POST.match(path)
+                                       and await anyio.to_thread.run_sync(_dead_session,
+                                                                          request.cookies.get(SESSION_COOKIE)))
+                    if not dead_magic_post:
+                        await anyio.to_thread.run_sync(_note, "csrf_failed", "medium", ip, path, None)
+                        await reject(403, "csrf_failed",
+                                     "Missing or invalid CSRF token. Reload the page and try again.")
+                        return
 
         # 4. body caps
         cap = body_cap(path)

@@ -614,3 +614,20 @@ def test_an_expired_empty_session_is_not_revived_by_a_fresh_create(client, core,
     assert chunked.quota_used(saas_db, u.id) == len(data), "only the new live session counts against quota"
     assert [s["upload_session_id"] for s in client.get("/api/uploads/sessions", headers=h).json()["sessions"]] == [new]
     assert put(client, h, old, 0, chunks(data, 2500)[0]).status_code == 410, "the closed row stays unusable"
+
+
+def test_complete_replay_after_upload_delete_names_the_finished_upload(client, core, saas_db, probe_ok, small_parts):
+    """#26: replaying complete after the upload was deleted must answer 409 upload_complete, not 404."""
+    make_user(saas_db, "replay-del@example.com", plan="pro")
+    h = login(client, "replay-del@example.com")
+    data = video(60_000)
+    sid = start(client, h, data).json()["upload_session_id"]
+    for n, part in enumerate(chunks(data)):
+        assert put(client, h, sid, n, part).status_code == 200
+    r = client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    up_id = r.json()["upload_id"]
+    assert client.delete(f"/api/uploads/{up_id}", headers=h).json() == {"ok": True}
+    again = client.post(f"/api/uploads/sessions/{sid}/complete", json={}, headers=h)
+    assert again.status_code == 409 and again.json()["error"] == "upload_complete", again.text
+    assert again.json()["upload_id"] == up_id

@@ -921,7 +921,7 @@ def list_jobs(db: Session, user_id: str, *, status: Optional[str] = None, limit:
             raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your jobs.")
         q = q.filter(or_(Job.created_at < anchor[0],
                          and_(Job.created_at == anchor[0], Job.id < anchor[1])))
-    return q.order_by(Job.created_at.desc(), Job.id.desc()).limit(max(1, min(int(limit), 100))).all()
+    return q.order_by(Job.created_at.desc(), Job.id.desc()).limit(max(1, min(int(limit), 101))).all()  # 100 + 1 overfetch
 
 
 def shown_score(clip: Clip) -> tuple[Optional[int], str, Optional[dict]]:
@@ -1053,12 +1053,16 @@ def list_clips(db: Session, user_id: str, *, job_id: Optional[str] = None, limit
     if job_id:
         q = q.filter(Clip.job_id == job_id)
     if before:
-        anchor = db.query(Clip.created_at, Clip.id).filter(Clip.id == before, Clip.user_id == user_id).first()
+        anchor = db.query(Clip.created_at, Clip.idx, Clip.id).filter(
+            Clip.id == before, Clip.user_id == user_id).first()
         if anchor is None:
             raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your clips.")
         q = q.filter(or_(Clip.created_at < anchor[0],
-                         and_(Clip.created_at == anchor[0], Clip.id < anchor[1])))
-    return q.order_by(Clip.created_at.desc(), Clip.idx, Clip.id.desc()).limit(max(1, min(int(limit), 200))).all()
+                         and_(Clip.created_at == anchor[0],
+                              or_(Clip.idx > anchor[1],
+                                  and_(Clip.idx == anchor[1], Clip.id < anchor[2])))))
+    return q.order_by(Clip.created_at.desc(), Clip.idx, Clip.id.desc()).limit(
+        max(1, min(int(limit), 201))).all()  # 200 + 1 overfetch
 
 
 def update_clip(db: Session, user_id: str, clip_id: str, *, title: Optional[str] = None,

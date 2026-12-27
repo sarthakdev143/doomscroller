@@ -502,7 +502,7 @@ async def complete(db: Session, user: User, session_id: str, body: Optional[Comp
     if s.state == "complete":
         up = db.get(Upload, s.upload_id) if s.upload_id else None
         if up is None or up.deleted_at is not None:
-            raise ApiError(404, "not_found", "Upload not found.")
+            raise _closed_error(s)  # already finished: name the upload instead of 404
         return up  # a repeat (the first answer was lost): the same upload, never a second one
     if s.state == "completing" and s.updated_at is not None and utcnow() - s.updated_at >= COMPLETING_STALE:
         s.state = "open"  # the request that started it died

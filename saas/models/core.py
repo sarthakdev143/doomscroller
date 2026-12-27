@@ -207,7 +207,7 @@ class OAuthState(Base):
     code_verifier: Mapped[str] = mapped_column(String(128))
     nonce: Mapped[str] = mapped_column(String(64))
     next_path: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
-    data: Mapped[dict] = mapped_column(JSON, default=_json_default_dict)  # invite, ref, fp, link_user_id
+    data: Mapped[dict] = mapped_column(JSON, default=_json_default_dict)  # ref, fp, link_user_id
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     used_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)

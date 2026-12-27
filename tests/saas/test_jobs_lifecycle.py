@@ -267,6 +267,65 @@ def test_unknown_jobs_cursor_is_rejected_not_first_page(client, core, saas_db, s
     assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
 
 
+def test_jobs_list_next_is_null_on_an_exact_last_page(client, core, saas_db, sources):
+    """#28: `next` must be null when the page holds every remaining row, and non-null only when more exist."""
+    make_user(saas_db, "page-jobs@example.com", plan="studio", credits=50)
+    h = login(client, "page-jobs@example.com")
+    older = _create(client, h)["id"]
+    newer = _create(client, h)["id"]
+    r = client.get("/api/jobs?limit=2").json()
+    assert [j["id"] for j in r["jobs"]] == [newer, older] and r["next"] is None
+    newest = _create(client, h)["id"]
+    r = client.get("/api/jobs?limit=2").json()
+    assert [j["id"] for j in r["jobs"]] == [newest, newer] and r["next"] == newer
+    rest = client.get(f"/api/jobs?limit=2&before={r['next']}").json()
+    assert [j["id"] for j in rest["jobs"]] == [older] and rest["next"] is None
+
+
+def test_clips_cursor_covers_same_timestamp_idx_tiebreak(client, core, saas_db, finished):
+    """#27: clips order by (created_at DESC, idx ASC, id DESC); the cursor must use all three keys."""
+    from sqlalchemy import update
+
+    from saas.common import utcnow
+    from saas.models.jobs import Clip
+
+    _job, clip_ids = finished
+    same_time = utcnow()
+    ordered = sorted(clip_ids)
+    for idx, cid in enumerate(ordered):
+        saas_db.execute(update(Clip).where(Clip.id == cid).values(created_at=same_time, idx=idx))
+    saas_db.commit()
+    first = client.get("/api/clips?limit=1").json()
+    assert [c["id"] for c in first["clips"]] == [ordered[0]]
+    assert first["next"] == ordered[0]
+    second = client.get(f"/api/clips?limit=10&before={first['next']}").json()
+    assert {c["id"] for c in second["clips"]} == set(ordered[1:]), "same-timestamp rows after the anchor are not skipped"
+
+
+def test_clips_list_next_is_null_on_an_exact_last_page(client, core, saas_db, finished):
+    """#28: clips pagination also trims by fetching limit+1."""
+    all_clips = client.get("/api/clips").json()["clips"]
+    assert len(all_clips) == 3
+    exact = client.get("/api/clips?limit=3").json()
+    assert [c["id"] for c in exact["clips"]] == [c["id"] for c in all_clips] and exact["next"] is None
+    page = client.get("/api/clips?limit=2").json()
+    assert [c["id"] for c in page["clips"]] == [c["id"] for c in all_clips[:2]] and page["next"] == all_clips[1]["id"]
+    rest = client.get(f"/api/clips?limit=2&before={page['next']}").json()
+    assert [c["id"] for c in rest["clips"]] == [all_clips[2]["id"]] and rest["next"] is None
+
+
+def test_api_v1_jobs_and_clips_next_is_null_on_an_exact_last_page(client, core, saas_db, finished):
+    """#28: the public API mirrors the web lists and must behave the same."""
+    from saas.models.core import User
+
+    owner = saas_db.query(User).filter_by(email="owner@example.com").one()
+    auth = {"Authorization": f"Bearer {make_key(saas_db, owner)}"}
+    jobs = client.get("/api/v1/jobs?limit=1", headers=auth).json()
+    assert len(jobs["jobs"]) == 1 and jobs["next"] is None
+    clips = client.get("/api/v1/clips?limit=3", headers=auth).json()
+    assert len(clips["clips"]) == 3 and clips["next"] is None
+
+
 def test_worker_revalidates_source_dns(client, core, saas_db, sources):
     from saas.billing import ledger
 

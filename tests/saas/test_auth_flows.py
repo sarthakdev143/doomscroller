@@ -361,6 +361,31 @@ def test_magic_link_confirm_page_then_post(client, core, saas_db):
     assert client.post(f"/auth/magic/{token}", follow_redirects=False).headers["location"] == "/login?error=link_expired"
 
 
+def test_magic_link_confirm_post_works_with_a_dead_sid_cookie_and_no_csrf(client, core, saas_db):
+    """#16: a stale/dead sid cookie must not lock the email-link confirm form out of signing in."""
+    make_user(saas_db, "dead-sid@example.com")
+    assert client.post("/auth/magic", json={"email": "dead-sid@example.com", **form_fields()}).json() == {"ok": True}
+    token = outbox_link("/auth/magic/")
+    client.cookies.clear()
+    client.cookies.set("sid", "dead-session-" + "x" * 32)
+    r = client.post(f"/auth/magic/{token}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app", r.text
+    assert client.get("/api/me").status_code == 200
+
+
+def test_magic_link_confirm_post_still_requires_csrf_for_a_live_session(client, core, saas_db):
+    """#16: only a dead sid is exempt; a real signed-in session still needs the CSRF header."""
+    make_user(saas_db, "live-sid@example.com")
+    make_user(saas_db, "other-link@example.com")
+    h = login(client, "live-sid@example.com")
+    assert client.post("/auth/magic", json={"email": "other-link@example.com", **form_fields()},
+                       headers=h).json() == {"ok": True}
+    token = outbox_link("/auth/magic/")
+    client.cookies.delete("csrf")
+    r = client.post(f"/auth/magic/{token}", follow_redirects=False)
+    assert r.status_code == 403 and r.json()["error"] == "csrf_failed"
+
+
 def test_magic_link_for_unknown_email_sends_nothing(client, core):
     from saas.auth import mailer
 

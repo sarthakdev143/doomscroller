@@ -168,3 +168,33 @@ def test_step_up_rotates_the_session_token(client, core, saas_db):
     assert after and after != before
     client.cookies.set("sid", before)
     assert client.get("/api/me").status_code == 401
+
+
+def test_totp_code_reauth_refreshes_mfa_at_for_admins(client, core, saas_db):
+    """#17: reauth with a TOTP/recovery code proves the second factor and must refresh mfa_at like /auth/mfa/verify."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from saas.auth.deps import require_admin
+    from saas.common import utcnow
+    from saas.models.core import AuthSession
+
+    app: FastAPI = client.app
+    if not any(getattr(r, "path", "") == "/__test_admin" for r in app.router.routes):
+        @app.get("/__test_admin")
+        def admin_only(user=Depends(require_admin)):
+            return {"ok": True}
+
+    make_user(saas_db, "reauth-admin@example.com", role="admin")
+    h = login(client, "reauth-admin@example.com")
+    _secret, recovery = _enable_totp(client, h)
+    old = utcnow() - timedelta(hours=13)
+    saas_db.execute(update(AuthSession).values(mfa_at=old, reauth_at=old))
+    saas_db.commit()
+    r = client.post("/auth/reauth", json={"code": recovery[0]}, headers=h)
+    assert r.status_code == 200, r.text
+    saas_db.expire_all()
+    sess = saas_db.query(AuthSession).one()
+    assert sess.mfa_at is not None and utcnow() - sess.mfa_at < timedelta(minutes=1)
+    assert client.get("/__test_admin").status_code == 200
