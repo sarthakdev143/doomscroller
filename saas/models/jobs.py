@@ -62,6 +62,9 @@ class Job(Base):
     # rows. One non-NULL row per active save lets uq_jobs_active_rerender allow several formats from one save while
     # refusing a second save for the same clip group; nullable so an existing database gains it in place.
     rerender_claim: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # #59: the source job a remake was made from, so an Idempotency-Key replay is compared against the same source;
+    # NULL for every other job.
+    remake_of: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     source_kind: Mapped[str] = mapped_column(String(8))  # url | upload | clip
     source_url: Mapped[Optional[str]] = mapped_column(String(2000), nullable=True)
     upload_id: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)

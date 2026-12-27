@@ -64,8 +64,9 @@ def test_v1_list_params_are_validated(client, core, saas_db, pub):
 
 # ---- #58: REST v1 publish create honours Idempotency-Key on retry ----------------------------------------------
 
-def test_v1_publish_create_replays_on_idempotency_key(client, core, saas_db, pub):
+def test_v1_publish_create_replays_on_idempotency_key(client, core, saas_db, pub, monkeypatch):
     from saas.models.publish import PublishPost
+    from saas.publish.config import publish_settings
 
     u = make_user(saas_db, "pub-idem@example.com", plan="studio")
     clip = make_clip(saas_db, u)
@@ -84,13 +85,18 @@ def test_v1_publish_create_replays_on_idempotency_key(client, core, saas_db, pub
     # No key: a second post for the same clip/account is still the same 409 conflict as before.
     plain = client.post("/api/v1/publish/posts", json=body, headers=auth)
     assert plain.status_code == 409 and plain.json()["error"] == "already_posted"
+    # A retry still replays even when daily cap/time checks would now refuse a fresh post.
+    monkeypatch.setattr(publish_settings, "max_posts_per_user_day", 0)
+    replayed = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert replayed.status_code == 201 and replayed.json()["id"] == first.json()["id"], replayed.text
 
 
 # ---- #59: /api/v1/jobs/{id}/remake honours Idempotency-Key -----------------------------------------------------
 
 def test_v1_remake_honours_idempotency_key(client, core, saas_db, gha, rj, tmp_path):
+    from saas.billing import catalog
     from saas.models.jobs import Job
-    from test_motion_product import _reviewed, _run_runner
+    from test_motion_product import OPTS, _reviewed, _run_runner
 
     u, h, job, w, eng = _reviewed(client, saas_db, "v1-remake-idem@example.com")
     client.post(f"/api/jobs/{job['id']}/confirm", json={"accept_flags": True}, headers=h)
@@ -104,6 +110,19 @@ def test_v1_remake_honours_idempotency_key(client, core, saas_db, gha, rj, tmp_p
     assert again.status_code == 201, again.text
     assert again.json()["id"] == first.json()["id"]
     assert saas_db.query(Job).filter(Job.user_id == u.id).count() == 2  # the done source + one remake
+    # Retry still replays after the plan is at its daily cap (previously checked before the replay).
+    plan = catalog.plan_for_user(saas_db, u)
+    plan.features = {**(plan.features or {}), "daily_jobs": 1}
+    saas_db.commit()
+    capped = client.post(f"/api/v1/jobs/{job['id']}/remake", headers=hdr)
+    assert capped.status_code == 201 and capped.json()["id"] == first.json()["id"], capped.text
+    assert client.post(f"/api/v1/jobs/{job['id']}/remake",
+                       headers={**auth, "Idempotency-Key": "remake-retry-2"}).status_code == 429
+    # The same key on another request type/payload is a conflict, not the remake result.
+    conflict = client.post("/api/v1/jobs", json={"options": OPTS}, headers=hdr)
+    assert conflict.status_code == 409, conflict.text
+    assert conflict.json()["error"] == "idempotency_conflict"
+    assert conflict.json()["job_id"] == first.json()["id"]
 
 
 # ---- #60: upload-session reads need jobs:read, writes still jobs:write -----------------------------------------

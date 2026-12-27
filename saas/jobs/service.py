@@ -534,12 +534,12 @@ def _job_by_idempotency_key(db: Session, user_id: str, key: Optional[str]) -> Op
 
 
 def _request_target(opts, *, source_url: Optional[str] = None, upload_id: Optional[str] = None,
-                    source_urls: Optional[list[str]] = None) -> tuple:
+                    source_urls: Optional[list[str]] = None, remake_of: Optional[str] = None) -> tuple:
     """What a create asks for, shaped like _job_target so a replay can be compared without probing."""
     if opts.output == "motion":
         if source_url or upload_id or source_urls:
             raise ApiError(400, "invalid_source", "A video from a prompt has no source: send its options only.")
-        return ("prompt", None)
+        return ("remake", remake_of) if remake_of else ("prompt", None)
     if sum(1 for s in (source_url, upload_id, source_urls) if s) != 1:
         raise ApiError(400, "invalid_source", "Send exactly one of source_url, source_urls or upload_id.")
     if source_urls is not None:
@@ -560,7 +560,7 @@ def _request_target(opts, *, source_url: Optional[str] = None, upload_id: Option
 
 def _job_target(job: Job) -> tuple:
     if job.source_kind == "prompt":
-        return ("prompt", None)
+        return ("remake", job.remake_of) if job.remake_of else ("prompt", None)
     if job.source_kind == "upload":
         return ("upload", job.upload_id)
     if job.source_urls:
@@ -569,12 +569,14 @@ def _job_target(job: Job) -> tuple:
 
 
 def _replay_or_conflict(db: Session, user_id: str, key: Optional[str], opts, *, source_url: Optional[str] = None,
-                        upload_id: Optional[str] = None, source_urls: Optional[list[str]] = None) -> Optional[Job]:
+                        upload_id: Optional[str] = None, source_urls: Optional[list[str]] = None,
+                        remake_of: Optional[str] = None) -> Optional[Job]:
     """B-S3 + #24: an identical retry returns the original job; the same key with another payload is a 409."""
     existing = _job_by_idempotency_key(db, user_id, key)
     if existing is None:
         return None
-    target = _request_target(opts, source_url=source_url, upload_id=upload_id, source_urls=source_urls)
+    target = _request_target(opts, source_url=source_url, upload_id=upload_id, source_urls=source_urls,
+                             remake_of=remake_of)
     if existing.options != opts.model_dump() or _job_target(existing) != target:
         raise ApiError(409, "idempotency_conflict",
                        f"That Idempotency-Key was already used for job {existing.id} with a different request.",
@@ -726,7 +728,8 @@ def _need_motion_credits(db: Session, user_id: str, credits: int) -> None:
 
 
 def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, api_key_id: Optional[str],
-                   script: Optional[dict] = None, idempotency_key: Optional[str] = None) -> Job:
+                   script: Optional[dict] = None, idempotency_key: Optional[str] = None,
+                   remake_of: Optional[str] = None) -> Job:
     """A new motion job: queued to write its script, or, given one (a remake), straight to review.
 
     ``idempotency_key`` is honoured like every other create (universe-05 F5): a retried POST returns
@@ -742,14 +745,14 @@ def _create_motion(db: Session, user: User, opts: MotionOptions, *, via: str, ap
     job = Job(user_id=user.id, status=status, stage=status, progress=0.0, options=opts.model_dump(),
               priority=int(feats.get("priority", 0)), watermark=bool(feats.get("watermark", True)), via=via,
               api_key_id=api_key_id, source_kind="prompt", source_title=opts.prompt[:300], source_duration_s=0.0,
-              credits_reserved=0, charge_basis="finished", script=script,
+              credits_reserved=0, charge_basis="finished", script=script, remake_of=remake_of,
               idempotency_key=idempotency_key or None)
     db.add(job)
     try:
         db.flush()
     except IntegrityError:
         db.rollback()  # lost a same-key race: theirs is the one job (B-S3), unless the payload differs (#24)
-        winner = _replay_or_conflict(db, user.id, idempotency_key, opts)
+        winner = _replay_or_conflict(db, user.id, idempotency_key, opts, remake_of=remake_of)
         if winner is not None:
             return winner
         raise
@@ -917,9 +920,12 @@ def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api
     if src.status not in FINAL_STATUSES or not data.get("checked"):
         raise ApiError(409, "not_finished", "Only a finished job's script can be made again.")
     opts = parse_options(src.options)
+    existing = _replay_or_conflict(db, user.id, idempotency_key, opts, remake_of=src.id)
+    if existing is not None:
+        return existing
     return _create_motion(db, user, opts, via=via, api_key_id=api_key_id,
                           script={k: v for k, v in data.items() if k not in ("confirmed", "rewrite")},
-                          idempotency_key=idempotency_key)
+                          idempotency_key=idempotency_key, remake_of=src.id)
 
 
 # ---- read -----------------------------------------------------------------------------------------
