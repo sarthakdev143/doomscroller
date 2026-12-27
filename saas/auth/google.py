@@ -150,7 +150,8 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
         problems.append("azp")
     if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] < now - 60:
         problems.append("exp")
-    if isinstance(claims.get("iat"), (int, float)) and claims["iat"] > now + 300:
+    iat = claims.get("iat")  # #203: iat is required and numeric, like exp; rejects bool/NaN/missing
+    if isinstance(iat, bool) or not isinstance(iat, (int, float)) or not iat <= now + 300:
         problems.append("iat")
     if not hmac.compare_digest(str(claims.get("nonce", "")), nonce):
         problems.append("nonce")
@@ -159,7 +160,8 @@ def validate_id_token(id_token: str, *, nonce: str, now: Optional[float] = None)
     if problems:
         raise ApiError(400, "oauth_token", "Google's sign-in token did not check out. Start again.",
                        problems=problems)
-    if claims.get("email_verified") not in (True, "true") or not claims.get("email"):
+    verified = claims.get("email_verified")  # #203: true only as JSON true or the legacy string "true"
+    if not (verified is True or verified == "true") or not claims.get("email"):
         raise ApiError(400, "oauth_unverified_email", "Your Google account's email is not verified.")
     return claims
 

@@ -474,7 +474,7 @@ def test_state_mismatch_and_expiry_have_their_own_pages(client, gonly, saas_db, 
     # Refreshing the callback after a finished sign-in just carries on.
     state, q = start(client, "?next=/app/brand")
     claims = {"iss": "accounts.google.com", "aud": CID, "sub": "g1", "email": "me@gmail.com", "email_verified": True,
-              "exp": time.time() + 600, "nonce": q["nonce"][0]}
+              "exp": time.time() + 600, "iat": time.time(), "nonce": q["nonce"][0]}
     monkeypatch.setattr(google, "exchange_code", lambda code, verifier, client=None: {"id_token": _id_token(claims)})
     assert client.get(f"/auth/google/callback?state={state}&code=a", follow_redirects=False).headers["location"] == "/app/brand"
     again = client.get(f"/auth/google/callback?state={state}&code=a", follow_redirects=False)

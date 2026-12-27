@@ -82,8 +82,12 @@ def _unmatched_payment(db: Session, provider: str, external_id: str, event_type:
         db.add(PendingClaim(provider=provider, external_id=ext, email=str(email or "").strip().lower()[:320],
                             event_type=event_type[:60], payload=payload or {}, status="unmatched",
                             reason="no_matching_payment"))
+    norm_email = str(email or "").strip().lower()
+    # #201: hash the payer address (same `acct:` bucket as login_failed) instead of storing it raw; the
+    # operator reviews the PendingClaim row above, which still carries the address until deletion scrubs it.
+    email_hash = "acct:" + hashlib.sha256(norm_email.encode("utf-8")).hexdigest()[:32]
     compat.log_event(db, "payment_unmatched_captured", "high",
-                     detail={"provider": provider, "ref": ext, "email": email or ""})
+                     detail={"provider": provider, "ref": ext, "email_hash": email_hash})
     return "deferred", "no_matching_payment"
 
 
