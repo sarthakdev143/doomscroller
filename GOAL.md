@@ -1,36 +1,154 @@
-# Goal — Cycle-4 UI lane (`fix/c4-ui`)
+# Goal
 
 ## Objective
-Fix GitHub issues #121–#133 (decide #134) in worktree `doomscroller-fix-c4ui` on branch `fix/c4-ui` @ `978a5a3`. Commit there referencing issue numbers; do not push.
+Production-readiness audit (A-Z) of Doomscroller SaaS + control panel + edge sites, documented in `CRITIQUE.md`, then fix every confirmed defect autonomously until launch-ready.
 
-## Acceptance check (runnable)
-From worktree root with `PYTHONPATH=.`:
-```
-"D:\Sarthak\Coding\My Codes\Vibe-coding\doomscroller\doomscroller-live\.venv-saas\Scripts\python.exe" -m pytest tests/saas/test_web_pages.py tests/saas/test_web_editor.py tests/saas/test_web_app_pages.py tests/saas/test_web_export.py tests/saas/test_billing_payments.py tests/saas/test_billing_dodo.py tests/saas/test_api_v1_keys.py tests/saas/test_autopilot.py tests/saas/test_web_home_story.py tests/saas/test_web_billing_plan.py tests/saas/test_web_autopilot_plan.py tests/saas/test_deploy_site.py -q
-```
-plus `node --check` on touched JS, plus new regression tests RED-first for #122/#123/#124/#125/#126/#127/#129/#130/#131/#132/#133.
-
-Result (2026-12-27): **263 passed, 1 skipped** (symlink-privilege test on Windows), exit 0; `node --check` clean on all six touched JS files.
-
-## Plan
-- #121: `scripts/deploy_site.ps1` pre-deploy project-name assert + post-deploy smoke checks (studio `/`, app `/healthz`, `/signup` 200); document incident + rule in `docs/saas/go-live.md` step 11 + Day to day.
-- #122/#123: `app-billing.js` `renderPlan()` status-aware pure helper (past_due > cancel_at_period_end > manual_renewal > active; canceled/incomplete honest); support mailto in `billing.html`; node branch test.
-- #124/#131: `developers.html` expiry select + Expires column + Rotate; `app-developers.js` sends `expires_in_days`, shows expired state, rotate with confirm/showSecret named endpoint/key; context-specific secret headings; CSS grid update.
-- #125: `errors._wants_html` treats missing/`*/*` Accept as HTML; test missing clip renders HTML 404.
-- #126: `app-autopilot.js` clamp saved daily_posts to plan max + notice element in `autopilot.html`; test.
-- #127: `billing/routes.py` `unmatched` status when payment_id not found; `billing.html` notice + support mailto; `app_pages.py` allowlist; test.
-- #128/#129: editor Retry button + focus heading in `unavailable()`; source-gone notice when `preview.url` null (`editor.html`, `main.js`, `player.js`).
-- #130: `saas_export_static.py` remove known legacy waitlist thanks path; test foreign files kept.
-- #132: `settings.html` delete copy aligns with privacy retention.
-- #133: `app-autopilot.js` visually-hidden Actions th.
-- #134: document Clarity default-masking decision (wontfix unless cheap explicit config needed).
+## Definition of done
+- `CRITIQUE.md` exists with every confirmed finding (file:line + concrete failure case), severity-ranked, checkboxes updated as fixed.
+- All Must-fix/Should-fix findings fixed at root cause; Nice-to-have fixed where cheap.
+- Regression gate green (or honestly reported): `pytest -q -m "not slow"` (+ saas suite in `.venv-saas`), `python scripts/doctor.py`, `python scripts/final_audit.py --offline`, `node --check` on `app.review_ui.PAGE` inline JS.
+- Fresh independent reviewer subagent pass on the final diff; real findings fixed and checks re-run.
+- No push/deploy/commit without user ask (permission guardrail).
 
 ## Constraints
-- Do not edit main checkout `doomscroller-live` (read-only; only its `.venv-saas` python is used).
-- Preserve tracking attributes (`data-track`, `data-track-section`, `data-track-mask`) and Hindi labels; no `!` in editor page copy.
-- Ponytail: smallest complete fix, no new deps; tests for non-trivial logic.
+- Work in `doomscroller-live` checkout on branch `live` @ ffd2a9a (217 commits ahead of `master`; `doomscroller-code` is stale `master`).
+- Preserve 85 dirty files (generated `edge/public/**`) + untracked `*.ps1` scripts — never overwrite/revert them. Do not read secret-named files (`bmc-secret.ps1`, `set-dashboard-password.ps1`, root `client_secret_*.json`, `.env*` values).
+- Owner laptop rule (live AGENTS.md): prefer targeted tests locally; heavy tiers via CI only if user asks to push.
+- Hard invariants (CONTRIBUTING.md): no numpy on idle import, no cv2 in shots.py, `_guard(request)` on every non-root review route, subprocess stdin/kwargs rules, zero secret leaks.
+- Ponytail: smallest complete fix, no new abstractions/deps for a few lines, add tiny test for non-trivial logic.
+
+## Plan
+- Files/dirs: `saas/**` (auth, billing, security, jobs, publish, render, webhooks, web), `app/**` (review panel, clipper, growth), `edge/`, `edge-app/` (Workers), `scripts/`, `.github/workflows/`, configs/requirements.
+- Approach: recon + baseline gate → 3 read-only specialist audit lanes + own grep sweeps → consolidate into `CRITIQUE.md` → verify each finding with concrete repro → fix root-cause, targeted tests RED/GREEN → regression gate → fresh reviewer → update CRITIQUE checkboxes.
+- Acceptance check: commands in Definition of done above, run before+after, output cited.
+- Main risk: huge repo (~150+ py modules, 200+ test files) — coverage must be honest about what was/wasn't checked; dirty generated `edge/public` may mask source/export drift.
+
+## Current state
+- 2026-12-25 DEPLOYED. Committed 483ac9c (+ merge 963cfec) to `live` AND `master` (identical tips);
+  D1 migrations applied (edge 0004, edge-app 0001); Worker doomscroller-app-edge deployed
+  (59d3383a); Pages doomscroller-app + marketing doomscroller-studio deployed; laptop app
+  restarted on new code; verified https://doomscroller-app.pages.dev/api/me (unauthenticated),
+  /healthz ok, /login 200. Boot task reinstalled (-AtLogOn; S4U/startup returns 0x80070005 on
+  this machine) — Running with 5-min watchdog. CRITIQUE.md: 72 findings fixed.
+- Final gates (all on final code): core fast **2,925 passed** (== baseline), SaaS fast
+  **1,494 passed** (+30 net new), edge **43/43**, edge-app **75/75**, panel/qa2/hygiene
+  **148 passed**, final_audit OK, node --check OK, compileall OK.
+  doctor.py exit 1 on this unbootstrapped checkout BY DESIGN (C10) — `--fix` bootstraps.
+- Fresh independent reviewer DONE: 1 HIGH + 9 MEDIUM + 9 LOW, all fixed + verified.
+
+## Follow-up (2026-12-26, post-launch owner reports)
+- Expired waitlist invite was a dead end → renew in place (same code, fresh 14d, cap 25 sends) across
+  service/site_status/edge JS/app JS+template; redemption by the invited address renews too.
+- Motion job parked 1h on "AI capacity" → root cause: OpenCode keys 401-retired 24h in OPENCODE_POOL and
+  `balance.wait(OPENCODE_POOL)` read that as capacity (AIBusy 86400 → worker 60m cap). Fix: 401s rest in a
+  new `opencode-refused` pool (tried last, never busy), mirroring API routes. Evidence: balance.json all 3
+  keys until≈+24h at deferral minute; no API route resting then.
+- Gates: waitlist flow+sync 50 passed; ai opencode/capacity/hardening 63 passed (new RED→GREEN regression);
+  edge harness 72 passed; py_compile + node --check OK. Fresh reviewer running on this diff.
+
+## Follow-up 2 (2026-12-26, owner report: jobs failing)
+- Root cause: 3/3 recent motion jobs FAILED `motion_failed` on render runners (runs 51924178779/51936252664/
+  51936606706): story template → cartoon (`import skia`) but `pipeline.ready()` never checks skia, and
+  `runner_setup.sh` never installs it (`requirements.txt` lists skia-python but the runner installs only
+  requirements-saas/-local-stt + its own list). Laptop has skia → works locally only. Also every runner
+  wastes a Claude-haiku-4-5 call per job on the dead OPENCODE_API_KEY.
+- Plan: (1) `ready()` requires skia; `runner_setup.sh` installs `skia-python==144.1` (already in
+  requirements.txt pin) + `numpy` guard; (2) render.yml: drop OPENCODE steps/env block; (3) laptop
+  `.env.saas`: remove OPENCODE_API_KEY (API chain only, owner decision), CLIP_AI_API_MAX_TOKENS 2048→8192;
+  (4) TEST? GHA render repos need workflow re-push (scripts/gha_render_setup.py) + cache clear; (5) re-run
+  a motion job end-to-end (owner approves script or I do). Acceptance: ready() False without skia (RED test),
+  runner_setup installs it, a fresh motion job reaches done; suites green.
+- Risk: skia-python wheel on ubuntu-24.04 (144.1 ships linux wheels — verify in CI); workflow re-push to 3
+  render repos; cache key includes runner_setup.sh hash → automatic.
+
+## Follow-up 3 (2026-12-27, owner: bridge mismatch)
+- Confirmed defect: story scripts are written+cleaned against the FILM3D catalog (people
+  `woman_formal/...`, places `office/room/...`, props `laptop/book/...`), then bridged to the CARTOON
+  catalog (people `ranger/ranger_chief/worker/woman`, places `lake/tower/road/cab/station/backyard`,
+  props `rod/trout/...`) by closest-match. Result on job_784ca5f8: office->lake, woman_formal->ranger,
+  laptop/book/watch silently dropped — narration right, pictures wrong (ranger by a lake for a zip story).
+- Root cause: `story.write`/`script.write("story")` never takes a catalog — always `film_catalog()`.
+  `clean_board`/`_closest` then silently substitutes ("closest or dropped, reported" — report never
+  shown to the customer or used as a gate).
+- Fix plan: (1) `story.write(..., catalog=cartoon.CATALOG)` for template "story" (script.write passes it);
+  (2) prompts name the cartoon cast/places/props so the AI writes drawable scenes; (3) `clean_board`
+  fails (None) on any substitution in cast/place/action/prop instead of closest-matching — no silent
+  generic swaps; (4) `board_for` keeps the pre-TTS place validation. Acceptance: the EXACT zip script
+  (job_784ca5f8 scenes) either bridges with zero substitutions that change subject/place/props, or
+  fails fast pre-TTS with ValueError naming the field — never renders a ranger for an office worker.
+  Existing cartoon samples (lightning) still pass; suites green. Fresh reviewer on the diff.
+- Main risk: cartoon-storyboard path (`story.storyboard` with CATALOG) must stay green; film path
+  (story3d direct) must be untouched — catalog param defaults to film_catalog().
+
+## Follow-up 5 (2026-12-27, owner: delete waitlist completely)
+- Owner launching DIRECTLY (no waitlist gate). Remove the whole waitlist system: saas/waitlist/,
+  edge waitlist funcs+sync, site join/thanks pages, invite logic, launch_mode=waitlist gates,
+  auth invite_required paths, sync/backups of waitlist, tests (replace with direct-signup coverage).
+  Keep: Google sign-in, signup/login, users already joined (6 waitlist rows migrate/become users or
+  are dropped by owner choice — invite codes in circulation must stop working or convert; decide in plan).
+  Universe lanes 01/04 updated: waitlist findings now = removal checklist, not fix list.
+- Removal order (safest): (1) flip SAAS_LAUNCH_MODE=open in prod env + restart (app stops gating; edge
+  join form must stop too or users land nowhere — sequence with edge deploy); (2) stop sync thread;
+  (3) delete saas/waitlist + auth invite paths + edge waitlist funcs/sync + templates/JS + tests;
+  (4) prod DB: backup, then drop waitlist tables (existing joined users already have accounts; invited
+  rows lose codes — direct signup covers them); (5) grep-zero for waitlist/invite (except migrations/docs).
+- Acceptance: zero waitlist routes/tables/code paths in app+edge; signup direct (no invite gate);
+  targeted suites green; fresh reviewer; prod DB migration safe (backup first).
+
+## Follow-up 4 (2026-12-27, owner: universe sweep)
+- Owner directive: "universe — check every corner of app". 5 read-only QA lanes (angry-tester doctrine):
+  exercise real flows, capture exact user-visible failures with evidence, no code edits in-lane.
+- Lanes: 01 auth/waitlist/invite/Google; 02 jobs (all types+script review+credits on fail/success);
+  03 money/settings/API keys/webhooks/publish; 04 UI/visual (pages, states, mobile); 05 breaker
+  (bad input, double-submit, refresh, expiry, offline, rate limits, security boundaries).
+  Harness: local TestClient/e2e tests + static/JS checks + live public endpoints (no login walls crossed
+  without owner account; Google/payments flagged owner-only where credentialed).
+- Acceptance: per-lane report in .jarvis/lanes/universe-*.md with repro steps + observed result +
+  severity + evidence (file:line / test / curl / screenshot). Parent verifies each finding, fixes
+  confirmed defects, re-runs checks, fresh reviewer on significant diffs.
+- Risk: screenshot/browser lane needs the browse MCP; credentialed flows (real Google, real payment)
+  stay owner-only by design.
+
+## Follow-up 6 (2026-12-27, owner: tester cycle 2 + GitHub issues)
+- Owner: prior tester lanes were shallow/thin; relaunch deep root→surface E2E testers (5 at a time),
+  file a GitHub issue PER finding, then fix with sub-agents; repeat until launch-ready.
+- Approach: 5 fresh read-only lanes (auth, jobs/render, money, UI/UX, breaker/edge) write evidence-backed
+  findings to `.jarvis/lanes/cycle2-*.md` with repro + file:line + severity; parent verifies, dedupes
+  against each other and `CRITIQUE.md`, files one GitHub issue per verified finding, then fixes in cycles.
+- Acceptance (inferred): every verified cycle-2 finding has a GitHub issue (number recorded) or is marked
+  duplicate/false-positive with evidence; suites green; re-test cycle repeats until a cycle finds zero
+  new verified High/Medium defects.
+- Main risk: issue spam from false positives — parent verification + dedupe before filing is mandatory.
+
+## Next 3 tasks
+- [ ] Cycle 2 (Follow-up 6): 5 tester lanes → verify/dedupe → GitHub issues per finding → fix cycles.
+- [ ] Universe sweep lanes 01-05 (running).
+- [ ] Fix verified universe findings in priority order; re-verify; fresh reviewer.
+- [ ] Follow-up 3 (above): write story scripts against the cartoon catalog + fail-closed clean_board.
+- [x] CI green on pushed code: master 51801249461 + live 51805485874, all 5 jobs success (incl. Windows SaaS leg C15, slow tier with cv2+libEGL)
+- [x] Follow-up committed 56b060a, pushed live+master, deploy_site.ps1 deployed (marketing+edge), laptop app
+  restarted on new code; stale `opencode` pool cleared + job_9811… released at restart → writing→review;
+  invites seq=3/4/5/6/7 renewed to 2027-01-08 and pushed to site. Fresh reviewer FIX-FIRST findings all
+  fixed (browser-only bearer link, time-window edge cap, resend-nothing, thanks.js null-clear, fresh/usable
+  key fallback, durable redemption commit); 119 targeted + google-only suites green. CI on 56b060a running
+  (live 51855977177 in_progress, master 51856028829 pending) — check verdict next session.
+- [ ] Follow-up 2 (above): skia on runners + ready() gate, drop OPENCODE everywhere, max_tokens 8192, re-push
+  render workflows, verify a motion job end-to-end.
+- [ ] Owner: phone check (Google sign-in → /app, start a job) — step 13 of docs/saas/go-live.md
+- [ ] Optional later: L1 legal-page improvements, C23 miniflare stable, B-M3 Postgres row-lock path
+
+## Blocked on
+- none
 
 ## Handoff
-- State: done — #121–#133 fixed, #134 documented as no code change (`docs/saas/go-live.md`). Acceptance gate green (263 passed, 1 skipped; `node --check` clean). Fresh read-only reviewer found no blocking issues; 3 of 4 small findings fixed (#125 q=0, #128 permanent 409 / focus after retry, #130 symlink unlink) and re-tested. #123 canceled/incomplete stay helper-only: `/api/billing/subscription` deliberately returns only live (`active`/`past_due`) subscriptions, and canceled subscriptions must not lock the re-subscribe button.
-- Next: commit on `fix/c4-ui` (no push) and write `.jarvis/lanes/fix-c4-ui.md`.
-- Dirty files: committed together; `.jarvis/` is git-excluded.
+- Next: cycle-4 tester reports (.jarvis/lanes/cycle4-*.md, 5 lanes running) -> parent verify/dedupe -> file issues #121+ -> fix lanes -> repeat until a cycle finds zero new High/Medium. Owner decisions pending: #96 INR price (Rs299 seed vs Rs1,299 live — pick one, then sync DB/marketing), #119/#120 design suspicions, #94 zone-level ACAO:* removal (Cloudflare dashboard, not in repo). Owner creates a NEW story motion job -> verify cartoon cast/places render done. Owner phone Google sign-in check (still open). Optional cleanup: delete stale OPENCODE_API_KEY secret on render-1..3; remove SAAS_LAUNCH_MODE/SAAS_WAITLIST_* from .env.saas (app ignores them since a8e3122).
+- Cycle-2 fix progress (parent-verified merges; app pinning 978a5a3, studio 43177a74, edge-app 064db9b1): CLOSED #14/#15 (33a4629), #20/#21 (991966b), #29/#30 (aa8d699), #22/#23 (9f8dc9e), #31/#32 (8acd169), #24/#25 (921ca41), #40/#41/#42+#47 (2067fff), #33-#39 money lows (1cda6ea, closed late after in-code re-verify), #16-#19/#26-#28 (d999fa8), #77-#80 tracking mediums (fc557ea), #54-#56 API mediums + #43-#46/#48-#53 web/edge lows (#45 wontfix) (f0e1e9d), #65/#66 admin mediums + #97-#103/#107 money (74874a7), #81-#89/#91-#93/#95 tracking lows + #90 wontfix (7b4c2da), #109-#118 jobs (6adc5ef), #67-#75 admin lows (ee96867+313b18c conflict fix), #57-#64 API lows (590eac9 + reviewer follow-up ae75ec6), #76/#94/#104-#106/#108 remainder (#105 wontfix) (978a5a3). Cycle-3 findings filed #54-#120. OPEN: #96 (owner pricing call), #119/#120 (design suspicions). #94 repo-side done; live ACAO:* persists from Cloudflare zone settings (commented on issue). Pre-existing flakes (not from fixes): relay->ledger ordering failure, alternatives 'doomscroller' substring check. Reports: .jarvis/lanes/cycle2-*.md, cycle3-*.md, cycle4-*.md (pending).
+- Follow-up 5 DONE+DEPLOYED (2026-12-27): commit a8e3122 (158 files, +665/−8211) pushed live+master; targeted suites green (auth/google-only/totp/admin/security/tracking/web*); app restarted pinning a8e3122; studio redeployed (f98177eb), edge-app Pages redeployed (381f9839); live verified: studio /api/waitlist 404 moved, /waitlist-admin/ 404, / 200; app /healthz 200, /signup open "Create your account", /api/waitlist 404, /admin/waitlist 404, studio /waitlist/thanks/ 404. Prod SQLite backed up (backups/saas-20261226-223702-065.db) then 5 waitlist tables dropped (users 6→6); D1 exported (C:\Users\umesh\AppData\Local\Temp\opencode\d1-backup-20261227.sql) then waitlist table dropped, backups table intact (12 rows).
+- Universe fixes LANDED+DEPLOYED 2026-12-27: f1db623 (BMC multi-extra F1, canonical claims F2, ledger/webhook cursors F3/F4, cancel-at-settle, render-result 400s, CSP gates, offsite lock), cc4ba22 (rewrite wait clock, deleted-upload honoured, stuck-cancel, expired chunk parts 410, refund sentence everywhere, bad cursor 400, credits_reserved zeroed), da99b3c (mobile header CTA 421-640px) + studio redeployed (b656b74c). App restarted pinning cc4ba22 (da99b3c is CSS-only via studio deploy).
+- Follow-up 3 DONE (2026-12-27): commit 8bd4fc1 pushed live+master, app restarted pinning 8bd4fc1; zip script verified fail-closed naming office/woman_formal/type/gesture/laptop/coffee/book/watch; 80 targeted tests green.
+- PROVEN 2026-12-26: remake job_784ca5f8 (the zip story) rendered DONE on render-1 run 51994505261 (`result accepted: done`), clip clp_f5124b61 29.17s 9:16 10.5MB, dispatch state done @ e3d139f. Motion path works end-to-end.
+- Evidence: workflow pushed to render-1..3 (blob e3883c82 == local); mode=motion preflights 51991499711/51991506048/51991512282 all `motion stack imports ok` + `motion=yes` + selftest passed (2026-12-26); setup selftests 51991011213/51991139741/51991325853 passed. Real job job_016b89cc then failed KeyError 'office' (film place vs cartoon sets) — fixed e3d139f (clean_board maps line place; board_for validates pre-TTS; runner logs exc message), reproduced+verified on the exact script, 63 tests green, app restarted pinning e3d139f. NOTE: pinning commit must be the fix commit — avoid GOAL-only commits after restart (they move HEAD, pin stays old until next restart).
+- Evidence: fix commit a244aa8 pushed live+master; laptop restarted, render-status pins a244aa8; 79 targeted tests green; lanes 1-5 reports in .jarvis/lanes/; CI on a244aa8 running
+- Evidence: commits 483ac9c/963cfec/209f8a5 + CI fix-forwards 54faf08/faed8de/74c9a49/7af37b2/5b03143 (live==master==5b03143); CI runs 51801249461 + 51805485874 success; CRITIQUE.md fix log; Cloudflare deployment IDs in session; gate totals above; follow-up gates above
+- Open: C23 miniflare beta; B-M3 Postgres row-lock path (prod SQLite exact today); L1/L4 accepted-risk notes; OPENCODE being removed entirely (owner decision 2026-12-26, keys unfixable)
+- Dirty files: follow-up diff on live (10 files listed in session); edge/public contents ignored by design; root *.ps1 ignored; .claude/settings.json untracked
