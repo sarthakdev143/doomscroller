@@ -1,7 +1,7 @@
 // /app/billing: balance, plan and subscription, buy buttons from the catalog, promo code, the ledger.
 import { api, busy, dateTime, el, fail, plural } from "./api.js";
 import { balanceParts, me } from "./app-shell.js";
-import { planLine, portalCopy } from "./billing-plan.js";
+import { creditPromo, planLine, portalCopy } from "./billing-plan.js";
 import { toast } from "./site.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -257,7 +257,7 @@ $("[data-promo-form]").addEventListener("submit", async (e) => {
       form.reset();
       if (res.credits_granted) {
         toast(`${plural(res.credits_granted, "minute", "minutes")} added.`);
-        account.balance = res.balance ?? (account.balance + res.credits_granted);
+        account = creditPromo(account, res);
         renderBalance();
         renderPlan();
         cursor = null;

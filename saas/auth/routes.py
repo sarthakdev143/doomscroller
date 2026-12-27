@@ -55,6 +55,7 @@ class SignupIn(_FormBase):
     password: str = Field(max_length=1024)
     name: str = Field(default="", max_length=120)
     ref: Optional[str] = Field(default=None, max_length=40)
+    next: Optional[str] = Field(default=None, max_length=300)
 
 
 class LoginIn(_FormBase):
@@ -70,6 +71,10 @@ class MfaLoginIn(BaseModel):
 
 class EmailIn(_FormBase):
     email: str = Field(max_length=320)
+    next: Optional[str] = Field(default=None, max_length=300)
+
+
+class ResendVerifyIn(BaseModel):
     next: Optional[str] = Field(default=None, max_length=300)
 
 
@@ -201,7 +206,8 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
 
     user = service.create_account(db, request, email=email, password=body.password, name=body.name,
                                   ref=body.ref, fingerprint=fp, method="password", gates=gates)
-    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request))
+    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request),
+                                    next_path=service.safe_next(body.next))
     db.commit()
     mailer.send_verify(email, raw)
     resp = JSONResponse({"ok": True, "verify_required": True}, status_code=201)
@@ -216,18 +222,22 @@ def _to_google_login() -> RedirectResponse:
 
 def _verify_gone(db: Session, token: str) -> RedirectResponse:
     owner = service.token_owner(db, token, "verify")
+    nxt = service.token_next_path(db, token, "verify")
     db.rollback()
+    keep = f"&{urlencode({'next': nxt})}" if nxt != "/app" else ""
     if owner is not None and owner.email_verified_at is not None:
-        return RedirectResponse("/login?verified=1", status_code=303)
-    return RedirectResponse("/verify-email?status=invalid", status_code=303)
+        return RedirectResponse(f"/login?verified=1{keep}", status_code=303)
+    return RedirectResponse(f"/verify-email?status=invalid{keep}", status_code=303)
 
 
 @router.post("/auth/verify/resend", dependencies=_PASSWORD_AUTH)
-def resend_verification(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+def resend_verification(request: Request, body: Optional[ResendVerifyIn] = None,
+                        user: User = Depends(require_user), db: Session = Depends(get_db)):
     if user.email_verified_at is not None:
         return {"ok": True, "already_verified": True}
     compat.rate_limit(request, "verify_resend", 3, 3600, key=f"user:{user.id}")
-    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request))
+    raw = service.issue_email_token(db, user, "verify", ip=client_ip(request),
+                                    next_path=service.safe_next(body.next) if body else None)
     db.commit()
     mailer.send_verify(user.email, raw)
     return {"ok": True}
@@ -290,19 +300,23 @@ def verify_email(token: str, request: Request, db: Session = Depends(get_db)):
     found = service.consume_email_token(db, token, "verify")
     if found is None:
         return _verify_gone(db, token)
-    _tok, user = found
+    tok, user = found
+    nxt = service.safe_next(tok.next_path)
+    done = f"{nxt}{'&' if '?' in nxt else '?'}verified=1"
     service.mark_verified(db, user)
     compat.log_event(db, "email_verified", "info", ip=client_ip(request), user_id=user.id)
     current = sessions.from_request(db, request)
     if current is not None and current[1].id == user.id:
         db.commit()
-        return RedirectResponse("/app?verified=1", status_code=303)
+        return RedirectResponse(done, status_code=303)
     same_browser = _signup_cookie_matches(request.cookies.get(SIGNUP_COOKIE), user.email)
     if same_browser and not service.has_totp(db, user.id):
-        resp = _session_response(db, request, user, method="verify", mfa=False, redirect_to="/app?verified=1")
+        resp = _session_response(db, request, user, method="verify", mfa=False, redirect_to=done)
         resp.delete_cookie(SIGNUP_COOKIE, path="/auth")
         return resp
     db.commit()
+    if nxt != "/app":
+        return RedirectResponse(f"/login?verified=1&{urlencode({'next': nxt})}", status_code=303)
     return RedirectResponse("/login?verified=1", status_code=303)
 
 
@@ -479,7 +493,8 @@ def forgot_password(body: EmailIn, request: Request, db: Session = Depends(get_d
     user = service.find_user_by_email(db, email)
     if user is not None and user.status == "active" and compat.rate_hit(request, "forgot_email", 3, 3600,
                                                                          key=_email_bucket(email)):
-        raw = service.issue_email_token(db, user, "reset", ip=client_ip(request))
+        raw = service.issue_email_token(db, user, "reset", ip=client_ip(request),
+                                        next_path=service.safe_next(body.next))
         db.commit()
         mailer.send_reset(email, raw)
     return {"ok": True}
@@ -491,7 +506,7 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
     found = service.peek_email_token(db, body.token, "reset")
     if found is None:
         raise ApiError(400, "invalid_token", "This reset link is invalid or has expired. Request a new one.")
-    _tok, user = found
+    tok, user = found
     refusal = passwords.check_new_password(body.password, email=user.email, name=user.name)
     if refusal:  # checked before consuming, so a weak choice doesn't burn the link
         raise ApiError(400, refusal[0], refusal[1])
@@ -508,7 +523,7 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
     compat.log_event(db, "password_reset", "info", ip=client_ip(request), user_id=user.id)
     db.commit()
     mailer.send_password_changed(user.email)
-    resp = JSONResponse({"ok": True})
+    resp = JSONResponse({"ok": True, "next": service.safe_next(tok.next_path)})
     sessions.clear_cookie(resp)
     return resp
 

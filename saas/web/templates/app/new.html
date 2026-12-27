@@ -286,7 +286,8 @@
           </div>
           <div class="span-2">
             <div class="switches">
-              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>Word by word in English; hook and summary lines in {{ languages|length - 1 }} more</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
+              {% set word_langs = languages|selectattr("captions", "equalto", "word")|map(attribute="name")|list %}
+              <label class="switch"><span class="switch__text"><strong>Word captions</strong><span>Word by word in {{ word_langs|join(" and ") }}; hook and summary lines in {{ languages|length - word_langs|length }} more</span></span><input type="checkbox" name="captions" checked data-track="new-opt-captions"></label>
               <label class="switch"><span class="switch__text"><strong>B-roll</strong><span>Only when the speaker names something we can show</span></span><input type="checkbox" name="broll" checked data-track="new-opt-broll"></label>
               <label class="switch"><span class="switch__text"><strong>Reaction memes</strong><span>Up to three per clip</span></span><input type="checkbox" name="memes" checked data-track="new-opt-memes"></label>
               <label class="switch"><span class="switch__text"><strong>Sound effects</strong><span>On the emphasis</span></span><input type="checkbox" name="sfx" checked data-track="new-opt-sfx"></label>

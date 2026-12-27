@@ -153,6 +153,18 @@ def test_signup_never_claims_a_session(client):
     assert "Check your inbox" in html  # the post-submit state; the API never signs a new account in
 
 
+def test_new_page_caption_copy_matches_the_language_registry(signed_in):
+    """#268: /app/new names the registry's word-timed languages (English and Hindi) and the real rest count."""
+    from app.clipper import languages
+
+    word = [lang.name for lang in languages.LANGUAGES if lang.captions == "word"]
+    others = len(languages.LANGUAGES) - len(word)
+    page = signed_in.get("/app/new").text
+    assert word == ["English", "Hindi"] and others == 42
+    assert f"Word by word in {' and '.join(word)}; hook and summary lines in {others} more" in page
+    assert "hook and summary lines in 43 more" not in page
+
+
 def test_verify_email_invalid_status(client):
     assert "didn’t work" in client.get("/verify-email?status=invalid").text
 

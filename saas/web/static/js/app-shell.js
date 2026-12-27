@@ -108,7 +108,7 @@ if (side && !window.__dsShellReady) {
     const button = e.currentTarget;
     await busy(button, async () => {
       try {
-        const res = await api("/auth/verify/resend", { method: "POST" });
+        const res = await api("/auth/verify/resend", { method: "POST", body: { next: location.pathname + location.search } });
         if (res.already_verified) {
           location.reload();
           return;

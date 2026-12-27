@@ -35,7 +35,7 @@
     </div>
     <div class="field">
       <div class="label-row"><label class="label" for="login-password">Password</label>
-        <a class="small" href="/forgot" data-track="login-forgot">Forgot it?</a></div>
+        <a class="small" href="/forgot{% if next_path != '/app' %}?next={{ next_path|urlencode }}{% endif %}" data-track="login-forgot">Forgot it?</a></div>
       <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="256">
     </div>
     {{ identity_fields("login") }}
@@ -73,7 +73,7 @@
     <div class="divider">or</div>
     <a class="btn btn--google btn--block" href="{{ google_start(next_path) }}" data-google-start data-track="login-google">Continue with Google</a>
     {% endif %}
-    <p>New here? <a href="/signup{% if next_path != '/app' %}?next={{ next_path|urlencode }}{% endif %}" data-track="login-to-signup">Create an account</a></p>
+    <p>New here? <a href="/signup{% if next_path != '/app' or ref %}?{% if next_path != '/app' %}next={{ next_path|urlencode }}{% if ref %}&amp;{% endif %}{% endif %}{% if ref %}ref={{ ref|urlencode }}{% endif %}{% endif %}" data-track="login-to-signup">Create an account</a></p>
     {% endif %}
   </div>
 </div>

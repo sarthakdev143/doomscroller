@@ -21,7 +21,7 @@ NODE = shutil.which("node")
 
 SPEC = r'''
 import assert from "node:assert/strict";
-import { planLine, portalCopy } from "./billing-plan.js";
+import { creditPromo, planLine, portalCopy } from "./billing-plan.js";
 
 const end = "30 Sep 2026";
 const grace = "14 Oct 2026";
@@ -180,6 +180,16 @@ for (const status of ["active", "past_due"]) {
   }
 }
 
+// #266: a credit promo on a page whose account fetch failed renders from the redeem response, never a null deref
+assert.deepEqual(creditPromo(null, { credits_granted: 30, balance: 30 }), { balance: 30 });
+assert.deepEqual(creditPromo(undefined, { credits_granted: 30, balance: 30 }), { balance: 30 });
+// an existing account keeps its fields and takes the server's new balance
+assert.deepEqual(creditPromo({ balance: 10, plan: { name: "Starter" } }, { credits_granted: 30, balance: 40 }),
+  { balance: 40, plan: { name: "Starter" } });
+// a response without a balance adds the grant to what the page had
+assert.deepEqual(creditPromo({ balance: 10 }, { credits_granted: 30 }), { balance: 40 });
+assert.deepEqual(creditPromo(null, { credits_granted: 30 }), { balance: 30 });
+
 console.log("ok");
 '''
 
@@ -192,6 +202,16 @@ def test_plan_line_branches(tmp_path):
     r = subprocess.run([NODE, str(tmp_path / "spec.js")], capture_output=True, text=True, encoding="utf-8",
                        cwd=tmp_path, stdin=subprocess.DEVNULL, timeout=60)
     assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr or r.stdout
+
+
+def test_promo_credit_survives_a_null_account():
+    """#266: the promo handler never dereferences a missing account; it credits from the response and refreshes."""
+    js = (JS / "app-billing.js").read_text(encoding="utf-8")
+    promo = js[js.index('$("[data-promo-form]")'):]
+    assert "creditPromo(account, res)" in promo
+    assert "account.balance = res.balance" not in js
+    for call in ("toast(", "renderBalance()", "renderPlan()", "loadLedger(true)"):
+        assert call in promo, call
 
 
 def test_app_billing_uses_the_plan_line_and_grace_date():
