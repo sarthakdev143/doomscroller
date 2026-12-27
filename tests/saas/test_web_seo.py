@@ -436,10 +436,10 @@ def test_llms_full_txt_is_every_indexable_page_without_its_controls(site):
     text = (site / "llms-full.txt").read_text(encoding="utf-8")
     for name, page in _pages(site).items():
         url = _canonical(page)
-        if _noindex(page):
-            assert f"URL: {url}\n" not in text, name
-            continue
         title = htmllib.unescape(re.search(r"<title>(.*?)</title>", page).group(1))
+        if _noindex(page):  # 404's canonical is the home page: check the whole heading block, not just its URL
+            assert f"# {title}\n\nURL: {url}\n" not in text, name
+            continue
         assert f"# {title}\n\nURL: {url}\n" in text, name
         h1 = _plain(re.search(r"<h1\b[^>]*>(.*?)</h1>", page, flags=re.S).group(1))
         assert f"## {h1}" in text, (name, h1)
