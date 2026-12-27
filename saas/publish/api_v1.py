@@ -24,6 +24,8 @@ router = APIRouter(prefix="/api/v1/publish", route_class=ApiRoute)
 
 
 class PostIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     clip_id: str = Field(max_length=40)
     account_id: str = Field(max_length=40, description="A connected account's id from GET /api/v1/publish/accounts")
     at: Optional[str] = Field(default=None, max_length=40)

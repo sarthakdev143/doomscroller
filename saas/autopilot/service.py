@@ -40,6 +40,8 @@ STATE_WORDS = {
 
 
 class ChannelIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
     channel: str = Field(max_length=300, description="Your YouTube channel's link, @handle or UC id")
     enabled: bool = False
     options: Optional[dict] = None
@@ -49,6 +51,8 @@ class ChannelIn(BaseModel):
 
 
 class ChannelPatch(BaseModel):
+    model_config = {"extra": "forbid"}
+
     enabled: Optional[bool] = None
     options: Optional[dict] = None
     daily_posts: Optional[int] = Field(default=None, ge=1, le=24)
