@@ -58,7 +58,12 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
         raise ValueError("Send every beat of the script once.")
     merged = [{**old, **{k: v for k, v in by_id[old["id"]].items() if k in old and k not in _FIXED}} for old in olds]
     if script["template"] in ("story3d", "story"):  # edits change words; the shot plan stays as reviewed
-        out = {**script, "scenes": [{k: v for k, v in m.items() if k != "id"} for m in merged]}
+        if script["template"] == "story3d" and not all(
+                isinstance(m.get("say"), str) and scripts._text(m.get("say"), 220) for m in merged):
+            raise ValueError("Every beat needs its words.")
+        out = {**script, "scenes": [{**{k: v for k, v in m.items() if k != "id"},
+                                     **({"say": scripts._text(m.get("say"), 220)} if script["template"] == "story3d"
+                                        else {})} for m in merged]}
         if not all(scripts._text(s.get("say"), 220) for s in out["scenes"]):
             raise ValueError("Every beat needs its words.")
         if script["template"] == "story":  # the cartoon draws only its catalog; reject undrawable edits now (#116)
@@ -75,6 +80,14 @@ def rebuild(script: dict, edited: list, heading: Optional[dict] = None) -> tuple
                 product._require_cartoon_drawable({}, cleaned)
             except ValueError as exc:
                 raise ValueError(f"The shots must fit what the cartoon can draw: {exc}") from None
+            scenes = []
+            for i, scene in enumerate(cleaned["scenes"]):
+                if out["scenes"][i].get("shots") == script["scenes"][i].get("shots"):
+                    scene = {**scene, "shots": script["scenes"][i].get("shots")}
+                scenes.append(scene)
+            return {**script, **cleaned, "scenes": scenes, "template": "story",
+                    "plan_report": script.get("plan_report", cleaned["plan_report"])}, {
+                        b["id"]: b["id"] for b in olds}
         return out, {b["id"]: b["id"] for b in olds}
     head = {k: (heading or {}).get(k, script.get(k)) for k in ("title", "unit") if k in script}
     rest = {k: v for k, v in script.items() if k not in ("schema", "template")}
@@ -135,7 +148,7 @@ def _verdict(raw: dict) -> dict:
     verdict = str(raw.get("verdict") or "").strip().lower()
     try:
         confidence = max(0, min(100, int(float(raw.get("confidence")))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         confidence = 0
     return {"verdict": verdict if verdict in VERDICTS else "unsure", "confidence": confidence,
             "note": scripts._text(raw.get("note"), 160), "source": scripts._text(raw.get("source"), 120)}
@@ -213,7 +226,7 @@ def rewrite(script: dict, beat_id: str, *, topic: str, lang: str, tone: str) -> 
                                         beats=json.dumps(current, ensure_ascii=False)), size=ai.SMALL)
     reply = reply if isinstance(reply, dict) else {}
     new = reply.get("beat")
-    if not isinstance(new, dict):
+    if not isinstance(new, dict) or ("say" in new and not isinstance(new["say"], str)):
         return None
     try:
         out, moved = rebuild(script, [{**b, **new, "id": b["id"]} if b["id"] == beat_id else b for b in current])
