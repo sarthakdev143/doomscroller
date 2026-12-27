@@ -680,6 +680,124 @@ def test_a_story_job_speaks_english_only():
         service.parse_options({**base, "language": "hi"})
 
 
+# ---------------------------------------------------------------- cycle-10 regressions (#262, #263)
+
+def _story(template="story"):
+    return {"schema": 2, "template": template, "title": "Struck",
+            "cast": {"roy": {"model": "mpfb:ranger", "size": 1.66, "dim": "h", "look": "a ranger"}},
+            "scenes": [{"kind": kind, "say": say, "place": "lake",
+                        "shots": [{"cut_on": "his", "subject": "roy", "action": "idle",
+                                   "expression": "neutral", "camera": "push_in", "size": "medium",
+                                   "shows": "x"}]}
+                       for kind, say in (("hook", "His hair was on fire."), ("beat", "It hit him again."),
+                                         ("beat", "He ran."), ("outro", "Untouched."))]}
+
+
+def test_an_infinite_verdict_confidence_is_invalid():
+    from app.motion import review
+
+    for bad in (float("inf"), "inf", "Infinity", "1e999", 10 ** 400):
+        got = review._verdict({"verdict": "ok", "confidence": bad})
+        assert got["confidence"] == 0 and got["verdict"] == "ok", bad
+    assert review._verdict({"verdict": "ok", "confidence": "90"})["confidence"] == 90
+
+
+@pytest.mark.parametrize("confidence", [float("inf"), float("-inf"), "inf", "Infinity", "1e999", 10 ** 400])
+def test_an_overflowing_check_confidence_degrades_to_flagged(monkeypatch, confidence):
+    from app.clipper import ai
+    from app.motion import review
+
+    reply = {"claims": [{"id": "scenes.0", "verdict": "ok", "confidence": confidence},
+                        {"id": "scenes.1", "verdict": "wrong", "confidence": confidence,
+                         "fix": {"number": 33}}]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(_facts(), topic="moon", lang="en")
+    for beat in ("scenes.0", "scenes.1"):
+        assert out["checks"][beat]["confidence"] == 0 and out["checks"][beat]["flagged"], beat
+    assert out["script"] == _facts()
+
+
+def test_a_json_1e999_confidence_extracts_and_degrades(monkeypatch):
+    from app.clipper import ai
+    from app.metadata import _extract_json
+    from app.motion import review
+
+    parsed = _extract_json('{"claims": [{"id": "scenes.0", "verdict": "ok", "confidence": 1e999}]}')
+    assert parsed["claims"][0]["confidence"] == float("inf")
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: parsed)
+    out = review.check(_facts(), topic="moon", lang="en")
+    entry = out["checks"]["scenes.0"]
+    assert entry["confidence"] == 0 and entry["verdict"] == "ok" and entry["flagged"]
+
+
+@pytest.mark.parametrize("template", ["story", "story3d"])
+@pytest.mark.parametrize("say", [12345, ["a"], {"a": 1}, []])
+def test_a_story_fix_with_non_string_say_never_stores_raw(monkeypatch, template, say):
+    from app.clipper import ai
+    from app.motion import review
+
+    script = _story(template)
+    reply = {"claims": [{"id": "scenes.1", "verdict": "wrong", "confidence": 95, "fix": {"say": say}},
+                        *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (0, 2, 3)]]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(script, topic="struck", lang="en")
+    got = out["script"]["scenes"][1]["say"]
+    entry = out["checks"]["scenes.1"]
+    assert isinstance(got, str) and got
+    if template == "story3d":  # story3d degrades the fix; story coerces it through story.clean
+        assert entry["flagged"] and "corrected" not in entry and out["script"] == script
+
+
+@pytest.mark.parametrize("template", ["story", "story3d"])
+def test_a_string_say_fix_still_applies_and_records_correction(monkeypatch, template):
+    from app.clipper import ai
+    from app.motion import review
+    from app.motion.cartoon import product
+
+    script = _story(template)
+    reply = {"claims": [{"id": "scenes.1", "verdict": "wrong", "confidence": 95,
+                         "fix": {"say": "It hit him once more."}},
+                        *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (0, 2, 3)]]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(script, topic="struck", lang="en")
+    entry = out["checks"]["scenes.1"]
+    assert out["script"]["scenes"][1]["say"] == "It hit him once more."
+    assert entry["corrected"] == {"say": ["It hit him again.", "It hit him once more."]} and not entry["flagged"]
+    assert product.board_for(out["script"])["lines"]
+
+
+@pytest.mark.parametrize("template", ["story", "story3d"])
+def test_a_rewrite_with_a_non_string_say_is_refused(monkeypatch, template):
+    from app.clipper import ai
+    from app.motion import review
+
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: {
+        "beat": {"say": 12345}, "verdict": "ok", "confidence": 90})
+    assert review.rewrite(_story(template), "scenes.1", topic="struck", lang="en", tone="curious") is None
+
+
+def test_story_rebuild_coerces_a_non_string_say_through_clean():
+    from app.motion import review
+    from app.motion.cartoon import product
+
+    script = _story()
+    edited = review.beats(script)
+    edited[1]["say"] = 12345
+    out, _moved = review.rebuild(script, edited)
+    assert out["template"] == "story" and out["scenes"][1]["say"] == "12345"
+    assert product.board_for(out)["lines"]
+
+
+def test_story3d_rebuild_refuses_a_non_string_say():
+    from app.motion import review
+
+    script = _story("story3d")
+    edited = review.beats(script)
+    edited[1]["say"] = 12345
+    with pytest.raises(ValueError):
+        review.rebuild(script, edited)
+
+
 # ---------------------------------------------------------------- cycle-3 regressions (#111, #117, #118)
 
 def test_a_cancel_while_the_motion_result_is_saved_still_wins(client, core, saas_db, gha, monkeypatch):
