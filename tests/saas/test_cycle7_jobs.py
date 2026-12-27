@@ -170,3 +170,21 @@ def test_cleanup_abandoned_waits_out_a_live_large_cap_stream_temp(client, core, 
     os.utime(young, (time.time() - age - 60,) * 2)
     out = chunked.cleanup_abandoned(saas_db)
     assert out["orphans"] == 1 and not young.exists()
+
+
+def test_sweep_orphan_parts_uses_the_same_derived_age_as_cleanup_abandoned(client, core, saas_db, monkeypatch):
+    """I2/#230: the in-process sweep waits out the configured cap's stream deadline too."""
+    from saas.jobs import storage, uploads
+
+    u = make_user(saas_db, "c7sweepderived@example.com", plan="pro")
+    monkeypatch.setattr(core, "max_upload_mb", 2048)
+    folder = storage.uploads_dir(u.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    age = uploads.part_sweep_age_s()
+    assert age > 6 * 3600
+    young = folder / ".0123456789abcdef0123456789abcdef.part"
+    young.write_bytes(b"x")
+    os.utime(young, (time.time() - 7 * 3600,) * 2)
+    assert uploads.sweep_orphan_parts(saas_db, u.id) == 0 and young.is_file()
+    os.utime(young, (time.time() - age - 60,) * 2)
+    assert uploads.sweep_orphan_parts(saas_db, u.id) == 1 and not young.exists()

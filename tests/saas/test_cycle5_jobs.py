@@ -85,11 +85,12 @@ def test_sweep_orphan_parts_keeps_live_completion_tmp(client, core, saas_db, pro
     assert not tmp.exists()
 
 
-def test_sweep_orphan_parts_sweeps_dead_session_and_random_temps(client, core, saas_db):
+def test_sweep_orphan_parts_sweeps_dead_session_and_random_temps(client, core, saas_db, monkeypatch):
     from saas.common import utcnow
     from saas.jobs import storage, uploads
     from saas.models.uploads import UploadSession
 
+    monkeypatch.setattr(core, "max_upload_mb", 95)  # documented prod cap: part_sweep_age_s() is the 6h floor
     u = make_user(saas_db, "c5sweepdead@example.com", plan="pro")
     folder = storage.uploads_dir(u.id)
     folder.mkdir(parents=True, exist_ok=True)

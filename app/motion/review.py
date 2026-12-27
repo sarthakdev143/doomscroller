@@ -170,7 +170,10 @@ def check(script: dict, *, topic: str, lang: str) -> dict:
     reply = ai.ask_json(_CHECK.format(topic=topic, style=style, title=script.get("title", ""),
                                       beats=json.dumps(current, ensure_ascii=False),
                                       shown=json.dumps(_shown(script), ensure_ascii=False) if _shown(script) else "nothing"))
-    claims = {str(c.get("id")): c for c in (reply or {}).get("claims") or [] if isinstance(c, dict)}
+    reply = reply if isinstance(reply, dict) else {}
+    claims_raw = reply.get("claims")
+    claims = ({str(c.get("id")): c for c in claims_raw if isinstance(c, dict)}
+              if isinstance(claims_raw, list) else {})
     fixed, checks = [dict(b) for b in current], {}
     for beat in fixed:
         raw = claims.get(beat["id"])
@@ -193,7 +196,7 @@ def check(script: dict, *, topic: str, lang: str) -> dict:
         for entry in checks.values():
             entry.pop("corrected", None)
     checks = {moved[k]: {**v, "flagged": _flagged(v)} for k, v in checks.items()}
-    return {"script": out, "checks": checks, "post": _post((reply or {}).get("post"), out)}
+    return {"script": out, "checks": checks, "post": _post(reply.get("post"), out)}
 
 
 def rewrite(script: dict, beat_id: str, *, topic: str, lang: str, tone: str) -> Optional[tuple[dict, dict, dict]]:
@@ -208,7 +211,8 @@ def rewrite(script: dict, beat_id: str, *, topic: str, lang: str, tone: str) -> 
         raise ValueError("No such beat.")
     reply = ai.ask_json(_REWRITE.format(topic=topic, tone=tone, lang=_lang(lang), id=beat_id,
                                         beats=json.dumps(current, ensure_ascii=False)), size=ai.SMALL)
-    new = (reply or {}).get("beat")
+    reply = reply if isinstance(reply, dict) else {}
+    new = reply.get("beat")
     if not isinstance(new, dict):
         return None
     try:

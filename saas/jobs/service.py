@@ -925,6 +925,8 @@ def remake_motion(db: Session, user: User, job_id: str, *, via: str = "web", api
     existing = _replay_or_conflict(db, user.id, idempotency_key, opts, remake_of=src.id)
     if existing is not None:
         return existing
+    # `rewrites` carries over on purpose: a review job can be canceled and remade for free, so resetting it
+    # would farm unlimited AI rewrites.
     return _create_motion(db, user, opts, via=via, api_key_id=api_key_id,
                           script={k: v for k, v in data.items() if k not in ("confirmed", "rewrite")},
                           idempotency_key=idempotency_key, remake_of=src.id)

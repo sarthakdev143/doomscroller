@@ -252,17 +252,21 @@ def pending_uploads(db: Session, user_id: str) -> int:
                                                    UploadSession.state.in_(LIVE_STATES)).count()
 
 
-def sweep_orphan_parts(db: Session, user_id: str, *, older_than_s: float = 6 * 3600) -> int:
+def sweep_orphan_parts(db: Session, user_id: str, *, older_than_s: Optional[float] = None) -> int:
     """B-S16 (2026-12-25 audit): opportunistically delete this user's stale `.part` temps.
 
     The hourly worker sweep (chunked.cleanup_abandoned) is the backstop, but if workers are
     saturated it may not run for long stretches while disk fills. Called from receive(), so
-    any upload activity also reaps — bounded to the caller's own folder, files aged out only.
+    any upload activity also reaps — bounded to the caller's own folder, files aged out only
+    (older than older_than_s when given, else the same derived part_sweep_age_s() as the worker).
     A live session's completion temp (`.{session_id}.part`) is never swept on age (#196/#137).
     """
     import time as _time
 
     from ..models.uploads import LIVE_STATES, UploadSession
+
+    if older_than_s is None:
+        older_than_s = part_sweep_age_s()
 
     folder = storage.uploads_dir(user_id)
     if not folder.is_dir():
