@@ -373,6 +373,24 @@ def test_card_says_why_backups_are_off(off, client, monkeypatch):
     assert client.get("/admin/backups/recovery-kit.txt").status_code == 409
 
 
+def test_recovery_kit_failure_is_audited_and_never_mints_a_key(off, client, monkeypatch, saas_db, tmp_path):
+    """#75: a failed kit download leaves an audit row and does not write a new backup key."""
+    from saas.models.security import AuditLog
+
+    env = tmp_path / ".env.saas"
+    env.write_text("SAAS_SECRET_KEY=abc\n", encoding="utf-8")
+    monkeypatch.setenv("SAAS_ENV_FILE", str(env))
+    monkeypatch.delenv(off.mod.KEY_ENV, raising=False)
+    monkeypatch.setattr(off.mod.offsite_settings, "key", "")
+    monkeypatch.setattr(off.mod.offsite_settings, "token", "")
+    _admin(client)
+    r = client.get("/admin/backups/recovery-kit.txt")
+    assert r.status_code == 409
+    assert env.read_text(encoding="utf-8") == "SAAS_SECRET_KEY=abc\n"
+    row = saas_db.query(AuditLog).filter_by(action="backup_recovery_kit").one()
+    assert row.actor_email == ADMIN.email and row.detail.get("ok") is False and row.detail.get("error")
+
+
 def test_recovery_kit_needs_the_admin(off, client):
     r = client.get("/admin/backups/recovery-kit.txt", headers={"Accept": "application/json"}, follow_redirects=False)
     assert r.status_code in (401, 403, 303) and KEY not in r.text

@@ -461,11 +461,16 @@ def test_meme_files_are_only_the_clips_own_library(client, core, saas_db, made):
     clip_file = data["clip"]
     data["memes_available"] += [{"id": "out1", "path": "outside.gif"}, {"id": "out2", "path": "../../../x.gif"},
                                 {"id": "out3", "path": clip_file}, {"id": "out4", "path": str(path.parent / "outside.gif")}]
+    good = next(m for m in data["memes_available"] if m["id"] == "giphy-mock1")["path"]
+    data["memes_available"] += [{"id": "dup", "path": "outside.gif"}, {"id": "dup", "path": good}]
     path.write_text(json.dumps(data), encoding="utf-8")
     view = client.get(f"/api/clips/{clip_id}/edit").json()
     assert [m["thumb_url"] for m in view["memes"]["available"][1:5]] == [None] * 4
     for meme_id in ("out1", "out2", "out3", "out4", "nope", "..%2F..%2Fx.gif"):
         assert client.get(f"/api/clips/{clip_id}/memes/{meme_id}/file").status_code == 404, meme_id
+    # #74: a bad duplicate id entry does not hide a later entry with a usable path.
+    r = client.get(f"/api/clips/{clip_id}/memes/dup/file")
+    assert r.status_code == 200 and r.content == b"GIF89a"
 
 
 def test_clip_files_are_never_cached_by_the_browser(client, core, saas_db, made):

@@ -162,7 +162,6 @@ def _meme_file(manifest_path: Path, manifest: dict, meme_id: str) -> Optional[tu
         media = _MEME_TYPES.get(p.suffix.lower())
         if media and storage.within(p, _assets_dir(manifest_path)) and p.is_file():
             return p, media
-        return None
     return None
 
 

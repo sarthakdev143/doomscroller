@@ -7,6 +7,7 @@ bans are checked where those values arrive: tracker ingest and signups.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from . import netutil
 log = logging.getLogger("saas.security.bans")
 
 KINDS = ("ip", "fingerprint", "visitor", "email", "email_domain", "asn")
+MAX_HOURS = 24 * 365 * 10  # 10 years; leave hours blank for a permanent ban
 _TTL = 30.0
 
 
@@ -161,7 +163,11 @@ def validate(kind: str, value: str) -> str:
 def add(db: Session, kind: str, value: str, reason: str = "", *, created_by: str | None = None,
         hours: float | None = None) -> Ban:
     value = validate(kind, value)
-    expires: datetime | None = utcnow() + timedelta(hours=hours) if hours else None
+    if hours is not None:
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not math.isfinite(hours) \
+                or not 0 < hours <= MAX_HOURS:
+            raise ValueError(f"hours must be a positive number up to {MAX_HOURS} (leave blank for a permanent ban)")
+    expires: datetime | None = utcnow() + timedelta(hours=hours) if hours is not None else None
     ban = db.execute(select(Ban).where(Ban.kind == kind, Ban.value == value)).scalar_one_or_none()
     if ban is None:
         ban = Ban(kind=kind, value=value)

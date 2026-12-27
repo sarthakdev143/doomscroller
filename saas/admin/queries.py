@@ -212,10 +212,11 @@ def visitor_detail(db: Session, vid: str) -> dict | None:
     return {"v": v, "users": users, "siblings": siblings, "timeline": timeline,
             "pages": pages, "sections": charts.bars(sections[:15]), "cluster": cluster,
             "ips": sorted(ips), "fps": sorted(fps),
-            "bans": db.execute(select(Ban).where(Ban.active.is_(True), or_(
-                and_(Ban.kind == "visitor", Ban.value == vid),
-                and_(Ban.kind == "fingerprint", Ban.value.in_(fps or {""})),
-                and_(Ban.kind == "ip", Ban.value.in_(ips or {""}))))).scalars().all()}
+            "bans": db.execute(select(Ban).where(Ban.active.is_(True),
+                                            or_(Ban.expires_at.is_(None), Ban.expires_at > utcnow()), or_(
+                                                and_(Ban.kind == "visitor", Ban.value == vid),
+                                                and_(Ban.kind == "fingerprint", Ban.value.in_(fps or {""})),
+                                                and_(Ban.kind == "ip", Ban.value.in_(ips or {""}))))).scalars().all()}
 
 
 # ---- pages --------------------------------------------------------------------------------------
@@ -380,7 +381,9 @@ def security(db: Session, *, kind: str = "", severity: str = "", ip: str = "", l
     limited = db.execute(select(SecurityEvent.ip, SecurityEvent.detail, SecurityEvent.created_at)
                          .where(SecurityEvent.kind == "rate_limited", SecurityEvent.created_at >= day)
                          .order_by(SecurityEvent.created_at.desc()).limit(50)).all()
-    bans = db.execute(select(Ban).where(Ban.active.is_(True)).order_by(Ban.created_at.desc()).limit(300)).scalars().all()
+<    bans = db.execute(select(Ban).where(Ban.active.is_(True),
+                                        or_(Ban.expires_at.is_(None), Ban.expires_at > utcnow()))
+                      .order_by(Ban.created_at.desc()).limit(300)).scalars().all()
     asn_inert = bool(not settings.geoip_asn_db and any(b.kind == "asn" for b in bans))
     return {"stream": stream, "kinds": charts.bars(kinds), "offenders": offenders, "limited": limited, "bans": bans,
             "asn_inert": asn_inert,

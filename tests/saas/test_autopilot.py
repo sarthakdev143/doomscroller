@@ -613,6 +613,31 @@ def test_mostly_flat_views_slow_down_and_memory_learns_what_worked(client, core,
     assert view["status"].startswith("Slowed down") and view["memory"]["judged"] == 8
 
 
+def test_malformed_brain_and_memory_json_fall_back_instead_of_crashing(client, core, saas_db, ready, yt):
+    """#73: bad saved brain/memory values fall back to safe defaults; the round still plans, posts and makes Shorts."""
+    from types import SimpleNamespace
+
+    from saas.autopilot import runner
+
+    assert runner._cap(SimpleNamespace(daily_posts=3, brain={"cap": "abc"})) == 3
+    assert runner._cap(SimpleNamespace(daily_posts=3, brain="nope")) == 3
+    assert runner._cap(SimpleNamespace(daily_posts=3, brain={"cap": -2})) == 3
+    assert runner._cap(SimpleNamespace(daily_posts=3, brain={"cap": 1})) == 1
+    tick(saas_db)  # seed the feed baseline
+    _posted(saas_db, ready["channel"]["id"], ready["user"].id, [300, 2, 5, 400, 1, 3, 250, 9])
+    ch = channel_row(saas_db)
+    ch.brain = {"state": "new", "cap": "abc", "gap_minutes": "oops"}
+    ch.memory = {"at": "not-a-date", "benched_times": [["08:00"], {"time": "08:00"}]}
+    saas_db.commit()
+    runner.plan(saas_db, ch, ZoneInfo("UTC"), _later(1))  # must not raise on bad cap/gap/memory
+    yt.upload("new00000001")
+    out = tick(saas_db, _later(16))
+    assert out["channels"] == 1 and out["jobs"] == 1
+    row = channel_row(saas_db)
+    assert row.brain["state"] == "struggling" and row.memory["judged"] == 8
+    assert videos(saas_db)["new00000001"].status == "job"
+
+
 def test_slots_follow_cap_gap_times_and_the_customers_zone():
     from types import SimpleNamespace
 

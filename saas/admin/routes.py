@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -176,9 +177,11 @@ def backup_recovery_kit(request: Request, db: Session = Depends(get_db)):
     try:
         text = offsite.recovery_kit(db)
     except offsite.OffsiteError as exc:
+        guard.audit(db, request, "backup_recovery_kit", target_kind="backups",
+                    detail={"ok": False, "error": str(exc)}, commit=True)
         return _err(409, "backups_off", str(exc))
     guard.audit(db, request, "backup_recovery_kit", target_kind="backups",
-                detail={"key_id": offsite.status(db).get("key_id")}, commit=True)
+                detail={"ok": True, "key_id": offsite.status(db).get("key_id")}, commit=True)
     stamp = utcnow().strftime("%Y%m%d")
     return Response(text, media_type="text/plain; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="doomscroller-recovery-kit-{stamp}.txt"',
@@ -242,10 +245,17 @@ def replay_page(request: Request, page_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/admin/api/replay/{page_id}", dependencies=[ANALYTICS])
-def replay_events(page_id: str, db: Session = Depends(get_db)):
+def replay_events(page_id: str, request: Request, db: Session = Depends(get_db)):
+    from ..models.tracking import PageView
+
+    pv = db.get(PageView, page_id)
+    if pv is None or not pv.has_replay:
+        return _err(404, "not_found", "No recording for that page view.")
     events_ = replay_mod.load_events(db, page_id)
     if not events_:
         return _err(404, "not_found", "No recording for that page view.")
+    guard.audit(db, request, "replay_view", target_kind="pageview", target_id=page_id,
+                detail={"visitor": pv.visitor_id, "path": pv.path}, commit=True)
     return Response(json.dumps(events_, separators=(",", ":")), media_type="application/json")
 
 
@@ -338,10 +348,12 @@ async def add_ban(request: Request, db: Session = Depends(get_db)):
     kind, value = str(data.get("kind") or ""), str(data.get("value") or "")
     hours = data.get("hours")
     try:
+        if isinstance(hours, bool):
+            raise ValueError("hours must be a positive number (leave blank for a permanent ban)")
         hours_f = float(hours) if hours not in (None, "") else None
         ban = bans_mod.add(db, kind, value, str(data.get("reason") or "")[:500],
                            created_by=getattr(request.state.admin, "id", None), hours=hours_f)
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         return _err(400, "invalid_ban", str(exc))
     guard.audit(db, request, "ban_add", target_kind=kind, target_id=ban.value,
                 detail={"reason": ban.reason, "hours": hours_f})
@@ -366,8 +378,12 @@ def remove_ban(ban_id: str, request: Request, db: Session = Depends(get_db)):
 async def add_note(request: Request, db: Session = Depends(get_db)):
     data = await _body(request)
     kind, sid, body = str(data.get("subject_kind") or ""), str(data.get("subject_id") or ""), str(data.get("body") or "")
-    if kind not in ("user", "visitor", "ip", "fingerprint") or not sid or not body.strip():
-        return _err(400, "invalid_note", "subject_kind, subject_id and body are required.")
+    if kind not in ("user", "visitor") or not sid or not body.strip():
+        return _err(400, "invalid_note", "subject_kind must be user or visitor, with a subject_id and body.")
+    if kind == "user" and core_adapter.get_user(db, sid) is None:
+        return _err(404, "not_found", "No such user.")
+    if kind == "visitor" and db.get(Visitor, sid) is None:
+        return _err(404, "not_found", "No such visitor.")
     admin = request.state.admin
     note = AdminNote(subject_kind=kind, subject_id=sid[:160], body=body.strip()[:5000],
                      author_id=getattr(admin, "id", None), author_email=getattr(admin, "email", None),
@@ -425,13 +441,19 @@ async def user_status(user_id: str, request: Request, db: Session = Depends(get_
 @router.post("/admin/api/users/{user_id}/credits")
 async def user_credits(user_id: str, request: Request, db: Session = Depends(get_db)):
     data = await _body(request)
+    raw = data.get("amount")
     try:
-        amount = int(data.get("amount"))
-    except (TypeError, ValueError):
+        if isinstance(raw, bool):
+            raise ValueError
+        amount_d = Decimal(str(raw).strip())
+        if not amount_d.is_finite() or amount_d != amount_d.to_integral_value():
+            raise ValueError
+    except (InvalidOperation, ValueError, TypeError):
         return _err(400, "invalid_amount", "amount must be a whole number of credits.")
     note = str(data.get("note") or "").strip()[:300]
-    if not amount or abs(amount) > 100_000 or not note:
+    if not amount_d or abs(amount_d) > 100_000 or not note:
         return _err(400, "invalid_amount", "Give a non-zero amount (max 100000) and a reason.")
+    amount = int(amount_d)
     if core_adapter.get_user(db, user_id) is None:
         return _err(404, "not_found", "No such user.")
     key = str(data.get("idempotency_key") or f"admin:{user_id}:{secrets.token_hex(8)}")[:120]
@@ -439,8 +461,10 @@ async def user_credits(user_id: str, request: Request, db: Session = Depends(get
                                       actor_id=getattr(request.state.admin, "id", None), key=key)
     if res is None:
         return _err(503, "ledger_unavailable", "The credit ledger is not available.")
-    guard.audit(db, request, "user_credits", target_kind="user", target_id=user_id,
-                detail={"amount": amount, "applied": res["applied"], "shortfall": res["shortfall"], "note": note})
+    if not res.get("replayed"):
+        guard.audit(db, request, "user_credits", target_kind="user", target_id=user_id,
+                    detail={"amount": amount, "applied": res["applied"], "shortfall": res["shortfall"],
+                            "note": note})
     db.commit()
     out = {"ok": True, "balance": core_adapter.balance(db, user_id), "requested": res["requested"],
            "applied": res["applied"], "shortfall": res["shortfall"], "clamped": res["clamped"]}
@@ -453,10 +477,13 @@ async def user_credits(user_id: str, request: Request, db: Session = Depends(get
 @router.post("/admin/api/users/{user_id}/billing-hold")
 async def user_billing_hold(user_id: str, request: Request, db: Session = Depends(get_db)):
     data = await _body(request)
+    hold = {"1": True, "true": True, "on": True, "yes": True,
+            "0": False, "false": False, "off": False, "no": False}.get(str(data.get("hold")).strip().lower())
+    if hold is None:
+        return _err(400, "invalid_hold", "hold must be true or false.")
     u = core_adapter.get_user(db, user_id)
     if u is None or not hasattr(u, "billing_hold"):
         return _err(404, "not_found", "No such user.")
-    hold = str(data.get("hold") or "").lower() in ("1", "true", "on", "yes")
     u.billing_hold = hold
     guard.audit(db, request, "user_billing_hold", target_kind="user", target_id=user_id, detail={"hold": hold})
     db.commit()
@@ -476,7 +503,9 @@ def run_maintenance(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/admin/api/bans")
 def list_bans(db: Session = Depends(get_db)):
-    rows = db.execute(select(Ban).where(Ban.active.is_(True)).order_by(Ban.created_at.desc()).limit(500)).scalars()
+    rows = db.execute(select(Ban).where(Ban.active.is_(True),
+                                        or_(Ban.expires_at.is_(None), Ban.expires_at > utcnow()))
+                      .order_by(Ban.created_at.desc()).limit(500)).scalars()
     return {"bans": [{"id": b.id, "kind": b.kind, "value": b.value, "reason": b.reason,
                       "expires_at": b.expires_at.isoformat() if b.expires_at else None} for b in rows]}
 

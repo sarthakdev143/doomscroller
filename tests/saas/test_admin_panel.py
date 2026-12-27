@@ -196,3 +196,168 @@ def test_analytics_screens_are_gone_while_first_party_analytics_are_off(client):
         assert kept in html, kept
     for url in ("/admin/users", "/admin/security", "/admin/audit"):
         assert client.get(url).status_code == 200, url
+
+
+def _as_admin(client):
+    from saas.admin import guard
+
+    client.app.dependency_overrides[guard.require_admin] = lambda: ADMIN
+    client.cookies.set("sid", "s")
+    client.cookies.set("csrf", "c" * 32)
+    return {"Origin": "http://testserver", "X-CSRF-Token": "c" * 32}
+
+
+# ---- cycle 3 lows (#67-#72) -------------------------------------------------------------------------------------
+@pytest.mark.parametrize("hours", ["inf", "1e20", "-5", "0", "nan"])
+def test_ban_hours_must_be_a_sane_positive_number(client, saas_db, hours):
+    """#67: bad hours answer 400, never 500 or a ban with a past expiry."""
+    from saas.models.security import Ban
+
+    h = _as_admin(client)
+    r = client.post("/admin/api/bans", data={"kind": "ip", "value": "203.0.113.10", "reason": "t", "hours": hours},
+                    headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_ban", (hours, r.text)
+    assert saas_db.query(Ban).count() == 0
+    r = client.post("/admin/api/bans", data={"kind": "ip", "value": "203.0.113.10", "reason": "t", "hours": "24"},
+                    headers=h)
+    assert r.status_code == 200 and r.json()["kind"] == "ip"
+
+
+def test_expired_bans_are_not_listed_as_active(client, saas_db):
+    """#67: an expired ban is enforcement-dead and must not be shown as active in the API or security page."""
+    from datetime import timedelta
+
+    from saas.common import utcnow
+    from saas.models.security import Ban
+
+    _as_admin(client)
+    saas_db.add(Ban(kind="ip", value="203.0.113.77", reason="old", active=True,
+                    expires_at=utcnow() - timedelta(hours=1)))
+    saas_db.add(Ban(kind="ip", value="203.0.113.78", reason="live", active=True,
+                    expires_at=utcnow() + timedelta(hours=1)))
+    saas_db.add(Ban(kind="ip", value="203.0.113.79", reason="forever", active=True))
+    saas_db.commit()
+    got = [b["value"] for b in client.get("/admin/api/bans").json()["bans"]]
+    assert "203.0.113.77" not in got and {"203.0.113.78", "203.0.113.79"} <= set(got)
+    page = client.get("/admin/security").text
+    assert "203.0.113.77" not in page and "203.0.113.78" in page
+
+
+def test_replay_events_api_is_audited_and_checks_the_recording(client, monkeypatch, saas_db):
+    """#68: fetching the recording data is audited like the replay page and checks the PageView first."""
+    import gzip
+    import json
+
+    from saas.config import settings
+    from saas.models.security import AuditLog
+    from saas.models.tracking import PageView, ReplayChunk
+
+    monkeypatch.setattr(settings, "consent_mode", "notice_only")
+    monkeypatch.setattr(settings, "first_party_analytics", True)
+    _as_admin(client)
+    chunk = gzip.compress(json.dumps([{"type": 3, "timestamp": 1000, "data": {}}]).encode())
+    for pid, has in (("pv_ok", True), ("pv_noreplay", False)):
+        saas_db.add(PageView(id=pid, visitor_id="v_test", session_id="ts_test", path="/pricing", has_replay=has))
+        saas_db.add(ReplayChunk(visitor_id="v_test", session_id="ts_test", page_id=pid, seq=0, data=chunk))
+    saas_db.commit()
+    r = client.get("/admin/api/replay/pv_ok")
+    assert r.status_code == 200 and r.json()[0]["timestamp"] == 1000
+    row = saas_db.query(AuditLog).filter_by(action="replay_view").one()
+    assert row.target_id == "pv_ok" and row.target_kind == "pageview" and row.detail["path"] == "/pricing"
+    assert client.get("/admin/api/replay/pv_noreplay").status_code == 404
+    assert client.get("/admin/api/replay/pv_missing").status_code == 404
+    assert saas_db.query(AuditLog).filter_by(action="replay_view").count() == 1
+
+
+def test_billing_hold_needs_an_explicit_boolean(client, saas_db):
+    """#69: a missing or garbage hold value is refused instead of silently clearing the hold."""
+    from core_fixtures import make_user
+    from saas.models.core import User
+
+    u = make_user(saas_db, "held@example.com", credits=5)
+    u.billing_hold = True
+    saas_db.commit()
+    h = _as_admin(client)
+    for body in ({}, {"hold": "banana"}, {"hold": ""}, {"hold": None}):
+        r = client.post(f"/admin/api/users/{u.id}/billing-hold", json=body, headers=h)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_hold", body
+        saas_db.expire_all()
+        assert saas_db.get(User, u.id).billing_hold is True
+    for raw, held in ((False, False), (True, True), ("false", False), ("yes", True), (0, False), ("ON", True)):
+        r = client.post(f"/admin/api/users/{u.id}/billing-hold", json={"hold": raw}, headers=h)
+        assert r.status_code == 200 and r.json()["billing_hold"] is held, raw
+        saas_db.expire_all()
+        assert saas_db.get(User, u.id).billing_hold is held
+
+
+def test_credit_amount_is_not_coerced_and_replays_are_not_audited(client, saas_db):
+    """#70: only whole-number amounts are accepted, and an idempotent replay writes no second audit row."""
+    from core_fixtures import make_user
+    from saas.admin import core_adapter
+    from saas.models.security import AuditLog
+
+    u = make_user(saas_db, "credits@example.com", credits=10)
+    h = _as_admin(client)
+    for bad in (10.9, True, False, "10.5", "abc", None):
+        r = client.post(f"/admin/api/users/{u.id}/credits", json={"amount": bad, "note": "x"}, headers=h)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_amount", bad
+    saas_db.expire_all()
+    assert core_adapter.balance(saas_db, u.id) == 10
+    r = client.post(f"/admin/api/users/{u.id}/credits", json={"amount": "10", "note": "form"}, headers=h)
+    assert r.status_code == 200 and r.json()["applied"] == 10
+    r = client.post(f"/admin/api/users/{u.id}/credits", json={"amount": 5.0, "note": "float"}, headers=h)
+    assert r.status_code == 200 and r.json()["applied"] == 5
+    key = "fixed-key-1"
+    r = client.post(f"/admin/api/users/{u.id}/credits",
+                    json={"amount": 25, "note": "top", "idempotency_key": key}, headers=h)
+    assert r.status_code == 200 and r.json()["applied"] == 25
+    audits = lambda: saas_db.query(AuditLog).filter_by(action="user_credits", target_id=u.id).count()  # noqa: E731
+    assert audits() == 3
+    r2 = client.post(f"/admin/api/users/{u.id}/credits",
+                     json={"amount": 25, "note": "top", "idempotency_key": key}, headers=h)
+    assert r2.status_code == 200 and r2.json()["applied"] == 25 and r2.json()["requested"] == 25
+    r3 = client.post(f"/admin/api/users/{u.id}/credits",
+                     json={"amount": 50, "note": "top", "idempotency_key": key}, headers=h)
+    assert r3.status_code == 200 and r3.json()["requested"] == 50 and r3.json()["applied"] == 25
+    saas_db.expire_all()
+    assert core_adapter.balance(saas_db, u.id) == 50
+    assert audits() == 3
+
+
+def test_admin_notes_require_an_existing_visible_subject(client, saas_db):
+    """#71: notes on nonexistent users/visitors 404; ip/fingerprint notes have no page so they 400."""
+    from core_fixtures import make_user
+    from saas.models.security import AdminNote, AuditLog
+    from saas.models.tracking import Visitor
+
+    u = make_user(saas_db, "noted@example.com")
+    v = Visitor(id="v_noted")
+    saas_db.add(v)
+    saas_db.commit()
+    h = _as_admin(client)
+    for kind, sid, status in (("user", "usr_nope", 404), ("visitor", "v_nope", 404),
+                              ("ip", "1.2.3.4", 400), ("fingerprint", "abc", 400)):
+        r = client.post("/admin/api/notes", json={"subject_kind": kind, "subject_id": sid, "body": "hello"},
+                        headers=h)
+        assert r.status_code == status, (kind, r.text)
+    assert saas_db.query(AdminNote).count() == 0 and saas_db.query(AuditLog).count() == 0
+    r = client.post("/admin/api/notes", json={"subject_kind": "user", "subject_id": u.id, "body": "real"},
+                    headers=h)
+    assert r.status_code == 200 and "real" in client.get(f"/admin/users/{u.id}").text
+    r = client.post("/admin/api/notes", json={"subject_kind": "visitor", "subject_id": v.id, "body": "seen"},
+                    headers=h)
+    assert r.status_code == 200 and saas_db.query(AdminNote).count() == 2
+
+
+def test_user_search_treats_like_wildcards_literally(client, saas_db):
+    """#72: % and _ in q are literal characters, not SQL LIKE wildcards."""
+    from core_fixtures import make_user
+    from saas.admin import core_adapter
+
+    for email in ("alice@example.com", "bob@example.com", "a_b@example.com", "axb@example.com"):
+        make_user(saas_db, email)
+    assert core_adapter.list_users(saas_db, q="%") == []
+    assert [u.email for u in core_adapter.list_users(saas_db, q="_")] == ["a_b@example.com"]
+    assert [u.email for u in core_adapter.list_users(saas_db, q="a_b")] == ["a_b@example.com"]
+    _as_admin(client)
+    assert "bob@example.com" not in client.get("/admin/users?q=%25").text
