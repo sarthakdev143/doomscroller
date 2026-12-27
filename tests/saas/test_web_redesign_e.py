@@ -147,7 +147,8 @@ def test_a_noindex_preview_that_stays_out_of_the_live_site(site, html, tmp_path)
     assert ("redesign/e.html", "preview/e/index.html", "/preview/e/") in exporter.PREVIEWS
     assert '<meta name="robots" content="noindex, nofollow">' in html
     assert '<body class="page-e">' in html
-    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', html) == ["#07070a"]
+    # theme-marketing: the merged 8x.social + kaleidly.com stage is tokens.css --bg (#0a0a0b)
+    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', html) == ["#0a0a0b"]
     for marker in ("{{", "{%", "{#", "Undefined"):
         assert marker not in html, marker
     assert "/preview/" not in (site / "sitemap.xml").read_text(encoding="utf-8")
@@ -164,7 +165,8 @@ def test_e_as_the_home_page(home):
     index = (home / "index.html").read_text(encoding="utf-8")
     assert '<body class="page-e">' in index and 'name="robots"' not in index, "indexable"
     assert '<link rel="canonical" href="https://z.pages.dev/">' in index
-    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', index) == ["#07070a"]
+    # theme-marketing: the merged 8x.social + kaleidly.com stage is tokens.css --bg (#0a0a0b)
+    assert re.findall(r'<meta name="theme-color" content="([^"]+)">', index) == ["#0a0a0b"]
     assert not (home / "preview").exists()
     # what it uses ships, D's film does not
     media = home / "static" / "media"
@@ -660,20 +662,25 @@ def test_the_script_parses():
     assert run.returncode == 0, run.stderr[-400:]
 
 
-def test_inter_only_and_no_yellow(html):
+def test_display_face_and_no_yellow(html):
     head = html[:html.index("</head>")]
+    # theme-marketing: the merged look preloads the foundation's display face beside Inter (tokens.css Archivo)
     assert re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head) == \
-        ["/static/fonts/inter-latin-wght-normal.woff2"]
+        ["/static/fonts/inter-latin-wght-normal.woff2", "/static/fonts/archivo-latin-wdth-normal.woff2"]
     css = CSS_E.read_text(encoding="utf-8")
     assert 'url("/static/fonts/inter-latin-wght-normal.woff2")' in css
-    for banned in ("Archivo", "Plex", "Syne", "Space Grotesk", "var(--accent"):
-        assert banned not in css, banned
+    # theme-marketing: display type is the foundation's condensed Archivo via --font-sans; body stays Inter; the
+    # sheet wires its red to --accent and its pill radius to --radius-pill rather than hard-coding D's old values.
+    stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    for banned in ("Plex", "Syne", "Space Grotesk", "--e-red: #", "--e-radius: 8px"):
+        assert banned not in stripped, banned
     colours = re.findall(r"#([0-9a-fA-F]{6})\b", css) + [
         "%02x%02x%02x" % tuple(int(x) for x in m) for m in re.findall(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", css)]
     for c in colours:
         h, light, sat = colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)))
         assert not (40 / 360 <= h <= 70 / 360 and sat > 0.45 and light > 0.3), f"yellow #{c}"
-    assert "--e-red: #e8352c" in css and "--e-radius: 8px" in css
+    assert "--e-red: var(--accent)" in css and "--e-radius: var(--radius-pill)" in css
+    assert "--e-display: var(--font-sans)" in css, "display lines must come from the foundation's Archivo token"
     assert re.search(r"\.e-btn \{[^}]*border-radius: var\(--e-radius\)", css)
     assert "@media (max-width: 640px)" in css
     assert "prefers-reduced-motion" not in css and "transition:" not in css and "animation" not in css, \

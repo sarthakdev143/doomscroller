@@ -86,14 +86,15 @@ dialog[open] {
 /* ---- the footer --------------------------------------------------------------------------------------------------- */
 
 .sf {
-  --sf-ink: #ede6d9;
-  --sf-ink-2: rgba(237, 230, 217, 0.68);
-  --sf-ink-3: rgba(237, 230, 217, 0.52);
+  --sf-ink: var(--ink);
+  --sf-ink-2: var(--ink-2);
+  --sf-ink-3: var(--ink-3);
   --sf-gutter: clamp(20px, 5vw, 40px);
   padding: clamp(64px, 8vw, 104px) 0 48px;
-  background: #07070a;
+  border-top: 1px solid var(--rule);
+  background: var(--bg);
   color: var(--sf-ink-2);
-  font: 400 14px / 1.6 "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 14px / 1.6 var(--font-body);
 }
 
 .sf__in {
@@ -122,10 +123,9 @@ dialog[open] {
   align-self: start;
   align-items: center;
   gap: 10px;
+  min-height: var(--tap);
   color: var(--sf-ink);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
+  font: 600 12px / 1 var(--font-body);
   letter-spacing: 0.22em;
   text-transform: uppercase;
   text-decoration: none;
@@ -184,9 +184,9 @@ dialog[open] {
 
 .sf a:focus-visible,
 .sf button:focus-visible {
-  outline: 2px solid var(--sf-ink);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-1);
 }
 
 .sf__base {
@@ -203,7 +203,7 @@ dialog[open] {
 .sf__mail a {
   color: var(--sf-ink);
   text-decoration: underline;
-  text-decoration-color: rgba(237, 230, 217, 0.3);
+  text-decoration-color: var(--ink-3);
   text-underline-offset: 3px;
 }
 

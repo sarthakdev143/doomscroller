@@ -361,8 +361,10 @@ def test_app_theme_meets_wcag_aa():
 
 
 def test_site_sheets_quiet_ink_meets_wcag_aa():
-    """Every marketing sheet draws its quietest small text (prices' fine print, the footer's copyright) in the warm ink
-    at an alpha over the stage; at 0.42 or 0.5 it fell under 4.5:1 (mobile pass, 2026-12-03)."""
+    """Every marketing sheet draws its quietest small text (prices' fine print, the footer's copyright) in the quiet
+    ink over the stage; at 0.42 or 0.5 it fell under 4.5:1 (mobile pass, 2026-12-03). theme-marketing: the D/E
+    sheets now read --ink-3 from tokens.css instead of their own warm rgba, so both are checked: the classic sheets'
+    raw alpha and the shared token pair the rethemed sheets use."""
     from pathlib import Path
 
     css_dir = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "css"
@@ -373,7 +375,12 @@ def test_site_sheets_quiet_ink_meets_wcag_aa():
             mixed = "#" + "".join(f"{round(c * a + s * (1 - a)):02x}" for c, s in zip((237, 230, 217), (7, 7, 10)))
             assert _contrast(mixed, "#07070a") >= 4.5, (sheet.name, alpha, round(_contrast(mixed, "#07070a"), 2))
             seen += 1
-    assert seen >= 5
+    assert seen >= 1  # classic redesign-d.css keeps D's warm alpha
+    tokens = _hex_tokens((css_dir / "tokens.css").read_text(encoding="utf-8"))
+    assert _contrast(tokens["ink-3"], tokens["bg"]) >= 4.5, "the shared quiet ink on the stage"
+    rethemed = [n for n in ("redesign-e.css", "pricing-d.css", "content-d.css", "legal-d.css")
+                if "var(--ink-3)" in (css_dir / n).read_text(encoding="utf-8")]
+    assert len(rethemed) == 4, rethemed
 
 
 def test_phone_layout_guards():

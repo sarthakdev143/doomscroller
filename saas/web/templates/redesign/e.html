@@ -61,9 +61,10 @@
 {% block title %}YouTube Shorts maker: long videos into Shorts | {{ brand_name }}{% endblock %}
 
 {% block robots %}{% if not e_home %}<meta name="robots" content="noindex, nofollow">{% endif %}{% endblock %}
-{% block theme_color %}#07070a{% endblock %}
+{% block theme_color %}#0a0a0b{% endblock %}
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
 {% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ asset('/static/css/redesign-e.css') }}">
 <link rel="stylesheet" href="{{ asset('/static/css/site.css') }}">{% endblock %}
