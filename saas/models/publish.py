@@ -100,6 +100,10 @@ class PublishPost(Base):
     error_message: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     notice: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)  # customer-safe status line
     dedupe_key: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, unique=True)
+    # #217: client Idempotency-Key and a hash of the request fields, so a retry returns this post in any state
+    # (even canceled/failed, whose dedupe_key is cleared) and the same key on another request is a 409.
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    request_fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     via: Mapped[str] = mapped_column(String(12), default="web")  # web | api | mcp | autopilot
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -110,6 +114,9 @@ class PublishPost(Base):
 
 Index("ix_publish_posts_due", PublishPost.status, PublishPost.run_at)
 Index("ix_publish_posts_user_created", PublishPost.user_id, PublishPost.created_at)
+# #217: one post per (user, Idempotency-Key); partial because most rows have no key.
+Index("uq_publish_posts_user_idempotency", PublishPost.user_id, PublishPost.idempotency_key, unique=True,
+      sqlite_where=PublishPost.idempotency_key.is_not(None), postgresql_where=PublishPost.idempotency_key.is_not(None))
 
 
 class PublishOAuthState(Base):

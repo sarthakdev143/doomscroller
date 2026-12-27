@@ -17,7 +17,8 @@ import json
 import math
 import zlib
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..common import utcnow
@@ -117,33 +118,58 @@ def store_chunk(db: Session, *, visitor_id: str, page_id: str, seq: int, body: b
         raise ReplayRejected("bad_seq")
     sess = db.get(TrackSession, pv.session_id)
     cap = settings.replay_max_session_mb * 1024 * 1024
-    if sess is not None and (sess.replay_bytes or 0) >= cap:
-        raise ReplayRejected("session_full", 413)
 
     raw = inflate(body)
     events, first_ts, last_ts = parse_chunk(raw)
     payload = json.dumps(events, separators=(",", ":")).encode()
     gz = gzip.compress(payload, compresslevel=6)
+    n = len(gz)
 
     existing = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == page_id, ReplayChunk.seq == seq)
                           ).scalar_one_or_none()
     if existing is not None:
         return existing  # a retried upload: first copy wins
-    if sess is not None and (sess.replay_bytes or 0) + len(gz) > cap:
-        raise ReplayRejected("session_full", 413)
+
+    # #218: one guarded UPDATE takes the writer lock and enforces the session cap atomically, so concurrent
+    # chunks serialise on the session row (SQLite's single writer; on Postgres the row lock re-reads replay_bytes).
+    if sess is not None:
+        res = db.execute(update(TrackSession)
+                         .where(TrackSession.id == sess.id,
+                                func.coalesce(TrackSession.replay_bytes, 0) + n <= cap)
+                         .values(replay_bytes=func.coalesce(TrackSession.replay_bytes, 0) + n, has_replay=True)
+                         .execution_options(synchronize_session=False))
+        if res.rowcount != 1:
+            db.rollback()
+            raise ReplayRejected("session_full", 413)
+    # Under that lock a same-seq winner is visible: roll back the counter step and return its chunk.
+    existing = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == page_id, ReplayChunk.seq == seq)
+                          ).scalar_one_or_none()
+    if existing is not None:
+        db.rollback()
+        return existing
+    # shortcut: on Postgres, two sessions of the same visitor can still race this SUM (the session UPDATE only
+    # locks one session row); SQLite serialises all writers. Add a per-visitor counter or lock if Postgres needs it.
     visitor_bytes = db.execute(select(func.coalesce(func.sum(ReplayChunk.size_gz), 0))
                                .where(ReplayChunk.visitor_id == visitor_id)).scalar_one()
-    if visitor_bytes + len(gz) > cap:
+    if visitor_bytes + n > cap:
+        db.rollback()
         raise ReplayRejected("session_full", 413)
     chunk = ReplayChunk(visitor_id=visitor_id, session_id=pv.session_id, page_id=page_id, seq=seq,
                         created_at=utcnow(), first_ts=first_ts, last_ts=last_ts, n_events=len(events),
-                        size_raw=len(payload), size_gz=len(gz), data=gz)
+                        size_raw=len(payload), size_gz=n, data=gz)
     db.add(chunk)
     pv.has_replay = True
-    if sess is not None:
-        sess.has_replay = True
-        sess.replay_bytes = (sess.replay_bytes or 0) + len(gz)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Lost a same-seq race on a DB that did not serialise the writers: roll back our counter step and
+        # answer with the copy that won, like the sequential retry above.
+        db.rollback()
+        existing = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == page_id, ReplayChunk.seq == seq)
+                              ).scalar_one_or_none()
+        if existing is not None:
+            return existing
+        raise
     return chunk
 
 

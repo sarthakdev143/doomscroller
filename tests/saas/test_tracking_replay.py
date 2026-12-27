@@ -219,3 +219,127 @@ def test_campaign_rotation_does_not_mint_a_fresh_replay_cap(client, saas_db, set
     assert chunks(saas_db) == 1
     saas_db.expire_all()
     assert saas_db.get(TrackSession, sess2.id).replay_bytes == 0
+
+
+# ---- #218: concurrent chunks keep the byte caps atomic and return the first same-seq copy ----------------------
+
+def _replay_file_db(tmp_path):
+    from sqlalchemy.orm import sessionmaker
+
+    from saas import models  # noqa: F401
+    from saas.db import Base, _make_engine
+
+    eng = _make_engine(f"sqlite:///{(tmp_path / 'replay-race.db').as_posix()}")
+    Base.metadata.create_all(eng)
+    return eng, sessionmaker(bind=eng, autoflush=False, expire_on_commit=False)
+
+
+def _seed_replay_race(sessions, *, replay_bytes, seed_chunk_bytes=0):
+    from saas.models.tracking import PageView, ReplayChunk, TrackSession, Visitor
+
+    vid, sid = "v_" + "a" * 32, "ts_" + "c" * 24
+    pv_id = "p_" + "b" * 24
+    db = sessions()
+    try:
+        db.add(Visitor(id=vid, consent="granted"))
+        db.add(TrackSession(id=sid, visitor_id=vid, replay_bytes=replay_bytes))
+        db.add(PageView(id=pv_id, visitor_id=vid, session_id=sid))
+        if seed_chunk_bytes:
+            db.add(ReplayChunk(visitor_id=vid, session_id=sid, page_id=pv_id, seq=99, data=b"x",
+                               size_raw=1, size_gz=seed_chunk_bytes, n_events=1, first_ts=0, last_ts=0))
+        db.commit()
+    finally:
+        db.close()
+    return vid, pv_id, sid
+
+
+def _replay_gz_size(body: bytes) -> int:
+    from saas.tracking import replay
+
+    events, _, _ = replay.parse_chunk(replay.inflate(body))
+    return len(gzip.compress(json.dumps(events, separators=(",", ":")).encode(), compresslevel=6))
+
+
+def _run_replay_race(monkeypatch, sessions, *, vid, pv_id, seqs, body):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from saas.tracking import replay
+
+    barrier = threading.Barrier(len(seqs), timeout=10)
+    real_inflate = replay.inflate
+
+    def gated(raw, limit=replay.MAX_INFLATED):
+        out = real_inflate(raw, limit)
+        barrier.wait()  # both requests hold their pre-lock reads before either writes
+        return out
+
+    monkeypatch.setattr(replay, "inflate", gated)
+    results: list = []
+
+    def one(seq):
+        db = sessions()
+        try:
+            chunk = replay.store_chunk(db, visitor_id=vid, page_id=pv_id, seq=seq, body=body)
+            results.append(("ok", chunk.id, chunk.seq))
+        except replay.ReplayRejected as exc:
+            results.append(("rejected", exc.code))
+        except Exception as exc:  # noqa: BLE001 - the test asserts no unexpected exception
+            results.append(("error", type(exc).__name__))
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=len(seqs)) as pool:
+        list(pool.map(one, seqs))
+    return results
+
+
+def test_concurrent_distinct_chunks_cannot_overshoot_session_cap(tmp_path, monkeypatch, settings):
+    from saas.models.tracking import ReplayChunk, TrackSession
+
+    cap = settings.replay_max_session_mb * 1024 * 1024
+    body = json.dumps(rr_events(5)).encode()
+    n = _replay_gz_size(body)
+    eng, sessions = _replay_file_db(tmp_path)
+    try:
+        vid, pv_id, sid = _seed_replay_race(sessions, replay_bytes=cap - n, seed_chunk_bytes=cap - n)
+        results = _run_replay_race(monkeypatch, sessions, vid=vid, pv_id=pv_id, seqs=[0, 1], body=body)
+        assert not [r for r in results if r[0] == "error"], results
+        assert sorted(r[0] for r in results) == ["ok", "rejected"], results
+        assert [r for r in results if r[0] == "rejected"][0][1] == "session_full"
+        db = sessions()
+        try:
+            rows = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == pv_id)).scalars().all()
+            new_rows = [r for r in rows if r.seq != 99]
+            stored = sum(r.size_gz for r in rows)
+            assert len(new_rows) == 1 and new_rows[0].size_gz == n
+            sess = db.get(TrackSession, sid)
+            assert sess.replay_bytes == stored == cap  # counter equals stored bytes, no lost update
+            assert stored <= cap  # actual stored bytes never pass the cap
+        finally:
+            db.close()
+    finally:
+        eng.dispose()
+
+
+def test_concurrent_same_seq_retry_returns_the_first_chunk(tmp_path, monkeypatch, settings):
+    from saas.models.tracking import ReplayChunk, TrackSession
+
+    body = json.dumps(rr_events(5)).encode()
+    n = _replay_gz_size(body)
+    eng, sessions = _replay_file_db(tmp_path)
+    try:
+        vid, pv_id, sid = _seed_replay_race(sessions, replay_bytes=0)
+        results = _run_replay_race(monkeypatch, sessions, vid=vid, pv_id=pv_id, seqs=[7, 7], body=body)
+        assert not [r for r in results if r[0] == "error"], results
+        assert [r[0] for r in results] == ["ok", "ok"], results
+        assert results[0][1] == results[1][1], results  # both threads name the one stored chunk
+        db = sessions()
+        try:
+            rows = db.execute(select(ReplayChunk).where(ReplayChunk.page_id == pv_id)).scalars().all()
+            assert len(rows) == 1 and rows[0].seq == 7 and rows[0].size_gz == n
+            assert db.get(TrackSession, sid).replay_bytes == n
+        finally:
+            db.close()
+    finally:
+        eng.dispose()

@@ -91,6 +91,116 @@ def test_v1_publish_create_replays_on_idempotency_key(client, core, saas_db, pub
     assert replayed.status_code == 201 and replayed.json()["id"] == first.json()["id"], replayed.text
 
 
+def _pub_api_user(client, saas_db, email):
+    u = make_user(saas_db, email, plan="studio")
+    clip = make_clip(saas_db, u)
+    login(client, email)
+    yt = connected(client, "youtube")
+    client.cookies.clear()
+    auth = _auth(make_key(saas_db, u, ["publish:write"]))
+    return u, clip, yt, auth
+
+
+def test_v1_publish_idempotency_replays_terminal_posts(client, core, saas_db, pub):
+    """#217: a keyed retry returns the original post in any state; no fresh scheduled post is queued."""
+    from saas.models.publish import PublishPost
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-terminal@example.com")
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    hdr = {**auth, "Idempotency-Key": "pub-term-1"}
+    first = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert first.status_code == 201, first.text
+    pid = first.json()["id"]
+
+    # canceled: dedupe_key cleared, replay still returns the canceled original
+    canceled = client.post(f"/api/v1/publish/posts/{pid}/cancel", headers=auth)
+    assert canceled.status_code == 200 and canceled.json()["status"] == "canceled", canceled.text
+    replay = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["id"] == pid and replay.json()["status"] == "canceled", replay.text
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 1
+
+    # failed: runner cleared dedupe_key; replay returns the failed original, not a fresh attempt
+    clip2 = make_clip(saas_db, u)
+    body2 = {"clip_id": clip2.id, "account_id": yt["id"], "options": YT_OPTS}
+    hdr2 = {**auth, "Idempotency-Key": "pub-term-2"}
+    failed_first = client.post("/api/v1/publish/posts", json=body2, headers=hdr2)
+    assert failed_first.status_code == 201, failed_first.text
+    fid = failed_first.json()["id"]
+    row = saas_db.get(PublishPost, fid)
+    row.status = "failed"
+    row.dedupe_key = None
+    row.error_code = "mock_failed"
+    saas_db.commit()
+    failed_replay = client.post("/api/v1/publish/posts", json=body2, headers=hdr2)
+    assert failed_replay.status_code == 201, failed_replay.text
+    assert failed_replay.json()["id"] == fid and failed_replay.json()["status"] == "failed", failed_replay.text
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 2
+
+    # published: dedupe_key stays set; replay still returns the published original
+    clip3 = make_clip(saas_db, u)
+    body3 = {"clip_id": clip3.id, "account_id": yt["id"], "options": YT_OPTS}
+    hdr3 = {**auth, "Idempotency-Key": "pub-term-3"}
+    pub_first = client.post("/api/v1/publish/posts", json=body3, headers=hdr3)
+    assert pub_first.status_code == 201, pub_first.text
+    pub_id = pub_first.json()["id"]
+    row = saas_db.get(PublishPost, pub_id)
+    row.status = "published"
+    shared = row.dedupe_key
+    saas_db.commit()
+    assert shared  # the live-slot guard is still held for published posts
+    pub_replay = client.post("/api/v1/publish/posts", json=body3, headers=hdr3)
+    assert pub_replay.status_code == 201 and pub_replay.json()["id"] == pub_id, pub_replay.text
+    assert pub_replay.json()["status"] == "published", pub_replay.text
+
+
+def test_v1_publish_idempotency_conflicts_on_changed_payload(client, core, saas_db, pub):
+    """#217: the same key on another clip or changed fields is 409 idempotency_conflict naming the post."""
+    from saas.models.publish import PublishPost
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-conflict@example.com")
+    clip2 = make_clip(saas_db, u)
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    hdr = {**auth, "Idempotency-Key": "pub-conflict-1"}
+    first = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert first.status_code == 201, first.text
+    pid = first.json()["id"]
+    for changed in ({**body, "clip_id": clip2.id}, {**body, "title": "Another title"},
+                    {**body, "options": {**YT_OPTS, "privacy": "private"}}):
+        r = client.post("/api/v1/publish/posts", json=changed, headers=hdr)
+        assert r.status_code == 409, (changed, r.text)
+        data = r.json()
+        assert data["error"] == "idempotency_conflict" and data["post_id"] == pid, data
+        assert pid in data["message"] and "options" not in data, data
+    assert saas_db.query(PublishPost).filter(PublishPost.user_id == u.id).count() == 1
+
+
+def test_v1_publish_idempotency_replay_precedes_rate_limit(client, core, saas_db, pub, monkeypatch):
+    """#217: a keyed replay is checked before the rate limiter, so retries never 429."""
+    from saas.auth import compat
+
+    u, clip, yt, auth = _pub_api_user(client, saas_db, "pub-idem-rate@example.com")
+    body = {"clip_id": clip.id, "account_id": yt["id"], "options": YT_OPTS}
+    hdr = {**auth, "Idempotency-Key": "pub-rate-1"}
+    calls = []
+    real = compat.rate_limit
+
+    def spy(*a, **k):
+        bucket = a[1] if len(a) > 1 else k.get("bucket")
+        if bucket == "publish_post":
+            calls.append(bucket)
+        return real(*a, **k)
+
+    monkeypatch.setattr(compat, "rate_limit", spy)
+    first = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert first.status_code == 201, first.text
+    seen = len(calls)
+    assert seen >= 1
+    again = client.post("/api/v1/publish/posts", json=body, headers=hdr)
+    assert again.status_code == 201 and again.json()["id"] == first.json()["id"], again.text
+    assert len(calls) == seen, "a keyed replay never reaches the rate limiter"
+
+
 # ---- #59: /api/v1/jobs/{id}/remake honours Idempotency-Key -----------------------------------------------------
 
 def test_v1_remake_honours_idempotency_key(client, core, saas_db, gha, rj, tmp_path):
