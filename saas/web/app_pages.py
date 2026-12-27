@@ -96,6 +96,17 @@ AUTH_ERRORS: dict[str, dict] = {
         "kicker": "Different account", "title": "That’s a different Google account.",
         "message": "To confirm it’s you, choose the Google account you’re signed in with ({hint}).",
         "retry": "Choose that account", "links": [{"href": "/app", "label": "Back to the app", "track": "app"}]},
+    "google_email_mismatch": {  # #156: link attempt completed with a Google account for another address
+        "kicker": "Different email", "title": "That Google account has a different email.",
+        "message": "To link Google to this account, choose the Google account for {hint} — the address "
+                    "this account uses.",
+        "retry": "Choose that account", "links": [{"href": "/app/settings", "label": "Back to settings",
+                                                    "track": "settings"}]},
+    "google_session_changed": {  # #160: browser session changed between Google start and callback
+        "kicker": "Account changed", "title": "You’re signed in to a different account now.",
+        "message": "This attempt was started for {hint}, but this browser is signed in to another "
+                    "account. Nothing was changed — start again and finish it in one go.",
+        "retry": "Start again here", "links": [{"href": "/app", "label": "Back to the app", "track": "app"}]},
     "generic_failed": {
         "kicker": "Didn’t finish", "title": "Sign-in didn’t finish.",
         "message": "Something went wrong while signing you in. Start again, or email us if it keeps happening.",
@@ -108,15 +119,16 @@ def _error_page(request: Request, db: Session, user: Optional[User], code: str):
     q = request.query_params
     nxt = safe_next(q.get("next"))
     reauth = q.get("reauth") == "1" and user is not None
+    link = q.get("link") == "1" and user is not None  # #156: retry restarts the link attempt
     hint = ""
-    if code == "reauth_other_account" and user is not None:
+    if code in ("reauth_other_account", "google_email_mismatch", "google_session_changed") and user is not None:
         hint = policy.mask_email(user.email)
     if code not in AUTH_ERRORS:
         code = "generic_failed"
     problem = dict(AUTH_ERRORS[code], code=code)
     problem["message"] = problem["message"].replace("{hint}", hint or "your account")
     return _auth_page(request, "auth/error.html", "auth-error", problem=problem, retry_next=nxt,
-                      retry_reauth=reauth)
+                      retry_reauth=reauth, retry_link=link)
 
 
 def _free_grant(db: Session) -> dict:

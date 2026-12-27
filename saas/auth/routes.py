@@ -156,8 +156,16 @@ def _signup_cookie_matches(raw: Optional[str], email: str) -> bool:
     return digest == hashlib.sha256(email.encode("utf-8")).hexdigest()[:32]
 
 
-def _set_signup_cookie(resp: Response, email: str) -> None:
-    resp.set_cookie(SIGNUP_COOKIE, _signup_cookie_value(email), max_age=settings.verify_token_hours * 3600,
+def _set_signup_cookie(resp: Response, email: str, *, valid: bool = True) -> None:
+    value = _signup_cookie_value(email)
+    if not valid:
+        # #164: an existing-account signup still gets a same-shaped su cookie (its presence must not
+        # reveal "account exists" — see test_duplicate_signup_is_indistinguishable), but with a bogus
+        # signature, so a leaked verify token cannot sign in the browser that merely asked to sign up.
+        # The caller cannot tell a bad signature from a good one without the server key.
+        exp, digest, _sig = value.split(".")
+        value = f"{exp}.{digest}." + "A" * 32
+    resp.set_cookie(SIGNUP_COOKIE, value, max_age=settings.verify_token_hours * 3600,
                     httponly=True, samesite="lax", secure=settings.is_prod, path="/auth")
 
 
@@ -185,7 +193,7 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)):
                                                            key=_email_bucket(email)):
             mailer.send_account_exists(email)
         resp = JSONResponse({"ok": True, "verify_required": True}, status_code=201)
-        _set_signup_cookie(resp, email)
+        _set_signup_cookie(resp, email, valid=False)  # #164: no valid same-browser binding for existing accounts
         return resp
 
     user = service.create_account(db, request, email=email, password=body.password, name=body.name,
@@ -233,6 +241,12 @@ def verify_confirm_page(token: str, request: Request, db: Session = Depends(get_
     action = html.escape(f"/auth/verify/{token}", quote=True)
     nonce = html.escape(str(getattr(request.state, "csp_nonce", "")), quote=True)
     current = sessions.from_request(db, request)
+    if current is not None and current[1].id != user.id:
+        # #162: mirror the magic-link page — never silently replace another signed-in user's session.
+        return _page(request, "Already signed in",
+                     "<h1>You're signed in to another account</h1>"
+                     "<p>Sign out first, then open the link from your email again.</p>"
+                     "<p><a href=\"/app\">Back to the app</a></p>")
     resp = _page(request, "Confirm email",
                  f"<h1>Confirm your email</h1>"
                  f"<p>Confirm <strong>{html.escape(user.email)}</strong> for {html.escape(settings.brand_name)}?</p>"
@@ -258,6 +272,18 @@ def verify_email(token: str, request: Request, db: Session = Depends(get_db)):
     if policy.google_only():
         return _to_google_login()
     compat.rate_limit(request, "verify_consume", 20, 900)
+    peeked = service.peek_email_token(db, token, "verify")
+    if peeked is not None:
+        _ptok, puser = peeked
+        current = sessions.from_request(db, request)
+        if current is not None and current[1].id != puser.id:
+            # #162: refuse BEFORE consuming, so the link still works after signing out of the other
+            # account. The same-browser signup case (no live session) below is untouched.
+            db.rollback()
+            return _page(request, "Already signed in",
+                         "<h1>You're signed in to another account</h1>"
+                         "<p>Sign out first, then open the link from your email again.</p>"
+                         "<p><a href=\"/app\">Back to the app</a></p>")
     found = service.consume_email_token(db, token, "verify")
     if found is None:
         return _verify_gone(db, token)
@@ -367,13 +393,21 @@ def _page(request: Request, title: str, body_html: str) -> HTMLResponse:
     return HTMLResponse(doc, headers={"Cache-Control": "no-store", "Referrer-Policy": "same-origin"})
 
 
+def _magic_gone_code(db: Session, token: str) -> str:
+    """Why a magic link is gone (#163): a suspended/deleted owner's link peeks as None just like an
+    expired one — say account_disabled (app_pages._LOGIN_ERRORS) instead of link_expired. Only the
+    token holder learns this; the token itself is the credential."""
+    owner = service.token_owner(db, token, "magic")
+    return "account_disabled" if owner is not None and owner.status != "active" else "link_expired"
+
+
 @router.get("/auth/magic/{token}")
 def magic_confirm_page(token: str, request: Request, db: Session = Depends(get_db)):
     if policy.google_only():
         return _to_google_login()
     found = service.peek_email_token(db, token, "magic")
     if found is None:
-        return RedirectResponse("/login?error=link_expired", status_code=303)
+        return RedirectResponse(f"/login?error={_magic_gone_code(db, token)}", status_code=303)
     tok, user = found
     current = sessions.from_request(db, request)
     if current is not None and current[1].id == user.id:
@@ -401,8 +435,9 @@ def magic_consume(token: str, request: Request, db: Session = Depends(get_db)):
     compat.rate_limit(request, "magic_consume", 20, 900)
     found = service.consume_email_token(db, token, "magic")
     if found is None:
+        code = _magic_gone_code(db, token)  # #163: account_disabled copy is reachable, not dead
         db.rollback()
-        return RedirectResponse("/login?error=link_expired", status_code=303)
+        return RedirectResponse(f"/login?error={code}", status_code=303)
     tok, user = found
     if user.email_verified_at is None:
         service.mark_verified(db, user)  # the link proves control of the inbox
@@ -445,9 +480,12 @@ def reset_password(body: ResetIn, request: Request, db: Session = Depends(get_db
     refusal = passwords.check_new_password(body.password, email=user.email, name=user.name)
     if refusal:  # checked before consuming, so a weak choice doesn't burn the link
         raise ApiError(400, refusal[0], refusal[1])
+    if service.password_matches_current(user, body.password):  # #165, also pre-consume: link survives refusal
+        raise ApiError(400, "same_password", "That's your current password. Choose a different one.")
     if service.consume_email_token(db, body.token, "reset") is None:
         db.rollback()
         raise ApiError(400, "invalid_token", "This reset link is invalid or has expired. Request a new one.")
+    service.void_all_email_tokens(db, user.id)  # #153: pre-reset magic/verify links die with the reset
     service.set_password(db, user, body.password)
     if user.email_verified_at is None:
         service.mark_verified(db, user)
@@ -488,6 +526,8 @@ def _login_error(code: str, row=None, *, next_path: Optional[str] = None,
         params["next"] = nxt
     if reauth or data.get("reauth_user_id"):
         params["reauth"] = "1"
+    if data.get("link_user_id"):
+        params["link"] = "1"  # #156: the retry on the error page restarts the LINK attempt
     resp = RedirectResponse("/login?" + urlencode(params), status_code=303)
     resp.delete_cookie(google.STATE_COOKIE, path="/auth/google")
     return resp
@@ -507,6 +547,8 @@ def google_start(request: Request, next: Optional[str] = None,
     `link=1` attaches Google to the signed-in account."""
     next_path = service.safe_next(next)
     page = _wants_page(request)
+    if link and reauth:  # #160: one attempt, one purpose — refuse instead of silently dropping reauth
+        raise ApiError(400, "ambiguous_google_start", "Choose either linking or confirming, not both.")
     if not google.enabled():
         if page:
             return _login_error("google_unavailable", next_path=next_path)
@@ -563,6 +605,16 @@ def google_callback(request: Request, state: Optional[str] = None, code: Optiona
             return resp
         return _login_error(exc.code, old)
     db.commit()  # the attempt is spent whatever happens next
+    _data = row.data or {}
+    _target = _data.get("link_user_id") or _data.get("reauth_user_id")
+    if _target:
+        # #160: the browser session changed mid-flow (signed out / signed in as someone else).
+        # Refuse with a dedicated page instead of silently replacing the presented session, the
+        # way the magic-link flow refuses another account. A plain sign-in attempt has no target
+        # and is unaffected.
+        _current = sessions.from_request(db, request)
+        if _current is None or _current[1].id != _target:
+            return _login_error("google_session_changed", row)
     try:
         tokens = google.exchange_code(code or "", row.code_verifier)
         claims = google.validate_id_token(tokens["id_token"], nonce=row.nonce)
@@ -604,6 +656,10 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
         user = db.get(User, ident.user_id)
         if user is None:
             raise ApiError(400, "account_unavailable", "Account unavailable.")
+        if user.email_verified_at is None:
+            # #154: the stored Identity is Google-proven ownership of this address; an account left
+            # unverified by the old link bug is healed here (mark_verified grants the free tier once).
+            service.mark_verified(db, user)
         service.apply_admin_list(db, user)
         return user, False
     created = False
@@ -616,6 +672,13 @@ def _google_user(db: Session, request: Request, claims: dict, data: dict) -> tup
         # link flow completed with someone else's Google account cannot take the account over.
         if service.normalise_email(user.email) != email:
             raise ApiError(409, "google_email_mismatch", "That Google account has a different email address.")
+        if user.email_verified_at is None:
+            # #154: the link proves Google-verified ownership of the account's own address — the same
+            # proof that marks verified in the pre-hijack branch below. Without this the account stayed
+            # unverified forever (stored Identity short-circuits the marking branch; password routes
+            # are off in Google-only prod). Side effects: admin-list promotion, one-time free grant,
+            # claiming any pending BMC purchase for this email.
+            service.mark_verified(db, user)
     else:
         user = service.find_user_for_google(db, email)
         if reauth_user_id and (user is None or user.id != reauth_user_id):
@@ -664,6 +727,12 @@ def reauth(body: ReauthIn, request: Request, db: Session = Depends(get_db)):
     via_code = False
     if body.password:
         ok = passwords.verify_password(user.password_hash, body.password)
+        if ok and body.code:
+            # #158 (stricter, deliberate): a supplied code is verified and consumed too — a valid
+            # password no longer lets a wrong/blank code ride along unconsumed with mfa_at stale.
+            # The browser dialog sends password XOR code, so UI users are unaffected.
+            ok = service.has_totp(db, user.id) and totp.verify(db, user, body.code)
+            via_code = ok
     elif body.code and service.has_totp(db, user.id):
         ok = totp.verify(db, user, body.code)
         via_code = ok
@@ -790,7 +859,10 @@ def totp_setup(user: User = Depends(require_user), _sess: AuthSession = Depends(
 def totp_confirm(body: CodeIn, request: Request, user: User = Depends(require_user),
                  _sess: AuthSession = Depends(require_recent_auth), db: Session = Depends(get_db)):
     compat.rate_limit(request, "totp_confirm", 10, 900, key=f"user:{user.id}")
-    codes = totp.confirm_setup(db, user, body.code)
+    try:
+        codes = totp.confirm_setup(db, user, body.code)
+    except ValueError:  # #159: already enabled (e.g. retry after a lost response) — say so, before any code check
+        raise ApiError(409, "mfa_already_enabled", "Two-factor authentication is already on.")
     if codes is None:
         db.rollback()
         raise ApiError(400, "invalid_code", "That code didn't match. Make sure your phone's clock is right.")

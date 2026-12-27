@@ -11,6 +11,6 @@
 
 
 {# /auth/google/start with the attempt's destination and re-auth flag. #}
-{% macro google_start(next_path="/app", reauth=false) -%}
-/auth/google/start?next={{ next_path|urlencode }}{% if reauth %}&amp;reauth=1{% endif %}
+{% macro google_start(next_path="/app", reauth=false, link=false) -%}
+/auth/google/start?next={{ next_path|urlencode }}{% if reauth %}&amp;reauth=1{% endif %}{% if link %}&amp;link=1{% endif %}
 {%- endmacro %}
