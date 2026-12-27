@@ -96,15 +96,6 @@ export class Scroller {
     this.vel = 0;
   }
 
-  /** Jump at once (a cut): no travel through what lies between. */
-  jump(y) {
-    this.moving = false;
-    this.y = this.target = clamp(y, 0, this.max);
-    this.vel = 0;
-    window.scrollTo(0, this.y);
-    this.lastSet = this.y;
-  }
-
   /** Once per frame: advance toward the target and return the position everything is drawn at. */
   tick(dt) {
     if (!this.moving) {

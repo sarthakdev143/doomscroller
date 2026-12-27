@@ -7,7 +7,8 @@
 //   POST /api/backup                 {id, created_at, size, sha256, chunk_size, chunks, key_id, format}
 //        begin, or resume: 201/200 {ok, id, complete, have: [chunk index]}. Same id with other facts: 409 conflict.
 //   PUT  /api/backup/<id>/<n>        the raw bytes of chunk n, header X-Content-SHA256 (hex of those bytes)
-//        200 {ok, idx}. Sending a chunk again is a no-op; a wrong hash or size is refused (400).
+//        200 {ok, idx, stored}; sending the same chunk again changes nothing; a chunk cannot change a completed
+//        backup (409); a wrong hash or size is refused (400).
 //   POST /api/backup/<id>/complete   checks every chunk is in, then, in one transaction, marks the backup complete and
 //        deletes completed backups beyond the newest BACKUP_KEEP (default 12): 200 {ok, id, kept, pruned}.
 //   GET  /api/backup                 completed backups, newest first: {ok, keep, backups: [...]}
@@ -166,11 +167,21 @@ async function putChunk(request, db, id, idx) {
     if (row && row.sha256 === got) return json({ ok: true, idx, stored: false });
     return fail(409, "complete", "That backup is complete and cannot change.");
   }
-  await db.prepare(
-    "INSERT INTO backup_chunks (backup_id, idx, sha256, size, data) VALUES (?1, ?2, ?3, ?4, ?5) " +
+  // The completed_at check above is a fast path only: `complete` may seal (and prune) the backup between that read
+  // and this write (S4). The write itself is conditional on the backup still being incomplete, so a chunk can never
+  // land in a sealed backup; a skipped write is answered like any other late chunk.
+  const res = await db.prepare(
+    "INSERT INTO backup_chunks (backup_id, idx, sha256, size, data) SELECT ?1, ?2, ?3, ?4, ?5 " +
+    "WHERE EXISTS (SELECT 1 FROM backups WHERE id = ?1 AND completed_at IS NULL) " +
     "ON CONFLICT (backup_id, idx) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, data = excluded.data",
   ).bind(id, idx, got, bytes.byteLength, toBase64(bytes)).run();
-  return json({ ok: true, idx, stored: true });
+  if ((res.meta && res.meta.changes) > 0) return json({ ok: true, idx, stored: true });
+  const now = await find(db, id);
+  if (!now) return fail(404, "not_found", "No such backup.");
+  if (!now.completed_at) return fail(409, "conflict", "That backup changed while the chunk was being written. Begin the upload again.");
+  const row = await db.prepare("SELECT sha256 FROM backup_chunks WHERE backup_id = ?1 AND idx = ?2").bind(id, idx).first();
+  if (row && row.sha256 === got) return json({ ok: true, idx, stored: false });
+  return fail(409, "complete", "That backup is complete and cannot change.");
 }
 
 async function completedIds(db) {

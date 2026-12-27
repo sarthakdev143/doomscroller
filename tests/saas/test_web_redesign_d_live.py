@@ -10,15 +10,15 @@ What must hold:
   no price arithmetic for the live page (its quote() fallback, kept for the frozen approved page, agrees with the
   server at every minute);
 - one clock: every scene is a function of the scroll position the frame is given; no frame reads layout; nothing
-  scrolls the page by itself (the old half-second "glide" is gone); the way in from the first screen is a cut, not a
-  fly-through the whole film;
+  scrolls the page by itself (the old half-second "glide" is gone); the way-in CTAs link straight to signup, with no
+  veil cut or programmatic jump;
 - each line of the opening stays fully readable for a screen of scroll or more, and the opening's CSS heights are the
   map's;
 - the film draws off the main thread (an OffscreenCanvas in a worker, the same renderer on the main thread where there
   is none), and holds no cache of decoded frames: each is uploaded once and closed;
 - a header of the stage's own black carries the name and the way in; the stage and every pinned screen start below
-  it; the first screen has a primary call to action with the same target as scene 7;
-- the way in is open signup (Google or /signup); the CTAs jump straight to scene 7.
+  it; the first screen has a primary call to action;
+- the way in is open signup (Google or /signup); every CTA links straight to it.
 """
 from __future__ import annotations
 
@@ -190,16 +190,16 @@ def test_nothing_scrolls_the_page_by_itself():
     assert main.count("scrollTo(") == 1 and "window.scrollTo(0, 0);" in main, "only the reset at load"
     scroll = _js("scroll.js")
     # the smooth scroll moves the page only toward a target a wheel or a key set, and follows anything else
-    assert scroll.count("window.scrollTo(") == 2  # tick (toward the hand's target) and jump (the way in's cut)
+    assert scroll.count("window.scrollTo(") == 1  # tick (toward the hand's target)
     assert "if (!this.moving) {" in scroll and "this.moving = false;" in scroll
 
 
-def test_the_way_in_is_a_cut_not_a_fly_through():
+def test_the_way_in_ctas_link_straight_to_signup_with_no_veil_cut():
     main = _js("main.js")
-    ctas = _body(main, "function bindCtas(", "async function boot()")
-    assert 'a.getAttribute("href") !== "#join"' in ctas, "live links go where they say"
-    assert "scroller.jump(scenes.joinTop)" in ctas
-    assert "smooth" not in ctas
+    scroll = _js("scroll.js")
+    assert "bindCtas" not in main and "d-veil" not in main and "scroller.jump" not in main
+    assert "jump(" not in scroll
+    assert ".d-veil" not in CSS_D.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

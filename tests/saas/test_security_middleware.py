@@ -88,10 +88,32 @@ def test_csrf_exempt_paths(client, path):
                 and r.json().get("error") == "csrf_failed")
 
 
+def test_auth_writes_require_a_same_site_origin(client):
+    from fastapi.testclient import TestClient
+
+    from core_fixtures import form_fields
+
+    bare = TestClient(client.app)  # no Origin header at all
+    body = {"email": "nobody@example.com", "password": "wrong-password-123", **form_fields()}
+    r = bare.post("/auth/login", json=body)
+    assert r.status_code == 403 and r.json()["error"] == "bad_origin"
+    r = bare.post("/auth/login", json=body, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403 and r.json()["error"] == "bad_origin"
+    # A same-site Origin reaches the route (and fails only on the credentials).
+    r = bare.post("/auth/login", json=body, headers={"Origin": "http://testserver"})
+    assert r.status_code == 401 and r.json()["error"] != "bad_origin"
+    # /api writes without an Origin still pass (non-browser API clients carry a token instead).
+    r = bare.post("/api/consent", json={"choice": "denied"})
+    assert r.status_code == 200
+
+
 def test_cross_site_origin_refused(client):
     r = client.post("/api/consent", json={"choice": "granted"}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403 and r.json()["error"] == "bad_origin"
-    r = client.post("/api/consent", json={"choice": "granted"}, headers={"Referer": "https://evil.example/x"})
+    from fastapi.testclient import TestClient
+
+    r = TestClient(client.app).post("/api/consent", json={"choice": "granted"},
+                                     headers={"Referer": "https://evil.example/x"})
     assert r.status_code == 403
 
 

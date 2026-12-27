@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 from datetime import timedelta
 from typing import Any, Optional
@@ -120,11 +121,17 @@ def provision_admin(db: Session, email: str) -> tuple[User, bool]:
     return user, True
 
 
+_ENCODED_SEPARATOR = re.compile(r"%(?:2f|5c|09|0d|0a)", re.IGNORECASE)  # / \ tab CR LF
+
+
 def safe_next(raw: Optional[str], default: str = "/app") -> str:
-    """Only same-site relative paths: no scheme, no //host, no backslash tricks."""
+    """Only same-site relative paths: no scheme, no //host, no backslash tricks, no encoded / \\ tab CR LF
+    (a decode-then-redirect consumer would read those as a host/line break)."""
     if not raw or not isinstance(raw, str) or len(raw) > 300:
         return default
     if not raw.startswith("/") or raw.startswith("//") or "\\" in raw or any(ord(c) < 32 for c in raw):
+        return default
+    if _ENCODED_SEPARATOR.search(raw):
         return default
     return raw
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ brand_name }}{% endblock %}</title>
   <meta name="description" content="{% block description %}Turn long videos into YouTube Shorts, Reels and TikToks with AI. Cut on the sentence, captioned word by word, framed on the speaker, ready to post.{% endblock %}">
-  <link rel="canonical" href="{{ canonical }}">
+  <link rel="canonical" href="{% block canonical %}{{ canonical }}{% endblock %}">
   {%- for lang, href in hreflang|default([]) %}
   <link rel="alternate" hreflang="{{ lang }}" href="{{ href }}">
   {%- endfor %}
@@ -16,7 +16,7 @@
   <meta property="og:site_name" content="{{ brand_name }}">
   <meta property="og:title" content="{{ self.title() }}">
   <meta property="og:description" content="{{ self.description() }}">
-  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:url" content="{{ self.canonical() }}">
   {#- og_image: the page's own card, drawn with its title (scripts/saas_export_static.py og_card_path) #}
   <meta property="og:image" content="{{ og_image|default(public_url ~ '/og.png') }}">
   <meta property="og:image:width" content="1200">

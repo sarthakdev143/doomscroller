@@ -76,45 +76,6 @@ function toStill(reason) {
   probe.loop = requestAnimationFrame(loop);
 }
 
-/** The way in from the first screen (and the header): a cut to it, not a fly-through the whole film. */
-function bindCtas(scroller, scenes) {
-  const veil = document.createElement("div");
-  veil.className = "d-veil";
-  veil.setAttribute("aria-hidden", "true");
-  document.body.append(veil);
-  const state = { t0: 0, jumped: true, active: false };
-  for (const a of document.querySelectorAll("a[data-d-cta]")) {
-    if (a.getAttribute("href") !== "#join") continue; // live: the link goes where it says
-    a.addEventListener("click", (e) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      Object.assign(state, { t0: performance.now(), jumped: false, active: true });
-    });
-  }
-  return (now) => {
-    if (!state.active) return;
-    const t = (now - state.t0) / 1000;
-    // down to black in 0.22 s, cut, back up in 0.42 s
-    let k;
-    if (t < 0.22) k = t / 0.22;
-    else {
-      if (!state.jumped) {
-        state.jumped = true;
-        scroller.jump(scenes.joinTop);
-      }
-      k = 1 - clamp((t - 0.22) / 0.42, 0, 1);
-    }
-    k = k * k * (3 - 2 * k);
-    veil.style.opacity = k.toFixed(3);
-    veil.classList.toggle("is-on", k > 0.001);
-    if (t > 0.7) {
-      state.active = false;
-      veil.style.opacity = "0";
-      veil.classList.remove("is-on");
-    }
-  };
-}
-
 async function boot() {
   if (!storyEl || !loaderEl || !canvas || !stageEl) return;
   if (reduce.matches) return toStill("reduced-motion");
@@ -138,16 +99,6 @@ async function boot() {
   const giveUp = setTimeout(() => {
     if (probe.phase === "load") toStill("timeout");
   }, 25000);
-  if (first) {
-    // the way in is live from the first paint; a jump to the form before the film is ready goes to the calm page
-    // (main.js's own cut to the form only exists once the film runs), where the browser's own jump lands on it
-    for (const a of document.querySelectorAll('a[data-d-cta][href="#join"]')) {
-      a.addEventListener("click", () => {
-        if (probe.phase === "load") toStill("way-in");
-      });
-    }
-  }
-
   const loader = new Loader(loaderEl);
   let loaderRaf = 0;
   const spin = (now) => {
@@ -222,7 +173,6 @@ async function boot() {
   // the recordings scroll the page themselves (and step a fake clock), so they get the browser's own scroll
   const scroller = new Scroller({ smooth: !capture });
   probe.scroller = scroller;
-  const veil = bindCtas(scroller, scenes);
 
   // the first screen's still fades out over the film, which is drawn lit behind it, on the page's own clock
   const still = first ? storyEl.querySelector(".d-scene--1 .d-still") : null;
@@ -332,7 +282,6 @@ async function boot() {
       const tc = performance.now();
       stage.post({ ...story.filmState(), dim: scenes.dim, quality, light: hover && quality < 1 });
       stage.tick();
-      veil(now);
       reveal(now);
       const td = performance.now();
       if (td - t0 > 16 && perf.slow.length < 40) {

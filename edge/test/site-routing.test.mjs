@@ -6,7 +6,8 @@
 // Run: npm test   (from edge/; this file alone: node --test test/site-routing.test.mjs)
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { APP_ORIGIN, isAppPath, isMachinePath, routePath } from "../functions/_lib/app.js";
@@ -56,6 +57,8 @@ describe("route table", () => {
     const re = (rule) => new RegExp(`^${rule.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
     const runsFunctions = (p) => routes.include.some((r) => re(r).test(p)) && !routes.exclude.some((r) => re(r).test(p));
     for (const p of APP_PATHS.filter((x) => !x.includes("%") && !x.startsWith("//"))) assert.equal(runsFunctions(p), true, p);
+    // S2: the export's bookkeeping manifests are not excluded, so the middleware can answer them with 404.
+    for (const p of ["/.static-export.json", "/.sitemap-lastmod.json"]) assert.equal(runsFunctions(p), true, p);
   });
 
   // Every route the FastAPI app serves is either recognised here (so an old link is redirected, not a silent 404) or
@@ -101,6 +104,24 @@ describe("the marketing site on the real runtime", () => {
     const missing = await get("/no-such-page");
     assert.equal(missing.status, 404);
     await missing.arrayBuffer();
+  });
+
+  test("the export's bookkeeping manifests are hidden even when the files sit in public/ (S2)", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "site-manifests-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, "index.html"), "<!doctype html><title>home</title><p>home</p>");
+    writeFileSync(join(dir, ".static-export.json"), '["index.html","secret-bookkeeping"]');
+    writeFileSync(join(dir, ".sitemap-lastmod.json"), '{"secret-bookkeeping":"value"}');
+    const site = await makeSite({ publicDir: dir });
+    t.after(() => site.dispose());
+    for (const p of ["/.static-export.json", "/.sitemap-lastmod.json"]) {
+      const r = await site.dispatchFetch(`${SITE}${p}`, { headers: BROWSER });
+      assert.equal(r.status, 404, p);
+      assert.equal((await r.text()).includes("secret-bookkeeping"), false, p);
+    }
+    const home = await site.dispatchFetch(`${SITE}/`, { headers: BROWSER });
+    assert.equal(home.status, 200);
+    await home.arrayBuffer();
   });
 
   test("an app page a browser opens here is sent to the same path and query on the app origin (302)", async () => {

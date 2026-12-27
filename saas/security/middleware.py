@@ -366,7 +366,10 @@ class SecurityMiddleware:
 
         # 3. origin + CSRF
         if method in _WRITE and in_csrf_scope(path) and not csrf_exempt(path):
-            if not path.endswith("/callback") and not origin_ok(request):
+            # /auth/* writes (login, signup, reset ...) may carry no sid cookie for the token check to bind to,
+            # so they require a same-site Origin/Referer instead of passing when both headers are suppressed (S6).
+            require_origin = path.startswith("/auth/")
+            if not path.endswith("/callback") and not origin_ok(request, require=require_origin):
                 await anyio.to_thread.run_sync(_note, "bad_origin", "medium", ip, path,
                                                {"origin": (request.headers.get("origin") or "")[:200]})
                 await reject(403, "bad_origin", "Cross-site request refused.")

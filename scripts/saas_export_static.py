@@ -312,11 +312,13 @@ def headers_file() -> str:
 
 
 def routes_file(out: Path) -> str:
-    """_routes.json: every non-HTML file is served without invoking a Function, so it costs nothing against the
-    free plan's 100k Function requests a day. HTML pages still go through functions/_middleware.js (CSP nonce)."""
-    root_files = {f.name for f in out.iterdir() if f.is_file()} | {MANIFEST}
+    """_routes.json: every published non-HTML file is served without invoking a Function, so it costs nothing against
+    the free plan's 100k Function requests a day. HTML pages and the export's own bookkeeping manifests still go
+    through functions/_middleware.js (CSP nonce; the middleware answers the manifests with 404, S2)."""
+    root_files = {f.name for f in out.iterdir() if f.is_file()}
     exclude = ["/static/*", "/og/*"] + sorted(f"/{name}" for name in root_files
-                                     if not name.endswith(".html") and name not in ("_headers", "_routes.json"))
+                                     if not name.endswith(".html")
+                                     and name not in ("_headers", "_routes.json", MANIFEST, LASTMOD))
     return json.dumps({"version": 1, "include": ["/*"], "exclude": exclude}, indent=2) + "\n"
 
 

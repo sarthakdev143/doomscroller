@@ -1,7 +1,7 @@
 // Direction E (templates/redesign/e.html). The hero's Short plays muted, on a loop, only while it is on screen; it
 // starts paused under reduced motion or Save-Data (nothing downloads until asked), and its buttons pause or play it
 // and turn its sound on or off (a browser never starts a video with sound by itself); it waits while a modal (the
-// trailer) is open. "Or join with email" goes to the form at #join and puts the cursor in it.
+// trailer) is open.
 
 const video = document.querySelector("[data-e-video]");
 const button = document.querySelector("[data-e-play]");

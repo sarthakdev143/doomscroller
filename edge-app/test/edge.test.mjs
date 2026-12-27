@@ -507,6 +507,22 @@ describe("BMC relay: receive", () => {
     assert.equal((await rows()).length, before);
   });
 
+  test("a future-dated signed event beyond 1 h clock skew is acknowledged but not stored (A-N2)", async () => {
+    const before = (await rows()).length;
+    const now = Math.floor(Date.now() / 1000);
+    for (const skew of [3601, 2 * 3600, 24 * 3600]) {
+      const res = await sendBmc(mf, bmcEvent({ id: 71, created: now + skew }));
+      assert.equal(res.status, 200, String(skew));
+      assert.deepEqual(await res.json(), { ok: true, status: "ignored", detail: "stale event" });
+    }
+    assert.equal((await rows()).length, before);
+    // Within the tolerance the app allows (bmc_relay.py: age < -3600) it is still stored.
+    const ok = await sendBmc(mf, bmcEvent({ id: 72, created: now + 1800 }));
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).stored, true);
+    assert.equal((await rows()).length, before + 1);
+  });
+
   test("dashboard test events (event_id 1, live_mode false) are all kept for the laptop to judge", async () => {
     await sendBmc(mf, bmcEvent({ id: 8, live: false, eventId: 1 }));
     await sendBmc(mf, bmcEvent({ id: 9, live: false, eventId: 1 }));

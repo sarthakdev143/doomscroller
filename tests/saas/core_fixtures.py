@@ -84,7 +84,8 @@ def make_user(db, email: str = None, *, password: str = PASSWORD, verified: bool
 
 def login(client, email: str, password: str = PASSWORD) -> dict:
     client.cookies.clear()
-    r = client.post("/auth/login", json={"email": email, "password": password, **form_fields()})
+    r = client.post("/auth/login", json={"email": email, "password": password, **form_fields()},
+                    headers={"Origin": "http://testserver"})
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True
     return csrf(client)

@@ -7,8 +7,8 @@ pages_build_output_dir = "public"
 compatibility_date = "2026-11-01"
 
 [vars]
-# Public, non-secret settings. Secrets (IP_HASH_SALT, TURNSTILE_SECRET_KEY, BACKUP_TOKEN) are
-# set with `wrangler pages secret put`, never here.
+# Public, non-secret settings. Secrets (BACKUP_TOKEN; optional IP_HASH_SALT) are set with
+# `wrangler pages secret put`, never here. README.md has the deploy steps.
 PUBLIC_URL = "https://doomscroller-studio.pages.dev"
 # Completed off-site backups of the app's database kept in D1 (functions/_lib/backup.js); older ones are pruned when a
 # new one completes.
@@ -16,8 +16,11 @@ BACKUP_KEEP = "12"
 
 [[d1_databases]]
 binding = "DB"
+# Legacy name: this D1 held the waitlist (deleted in a8e3122); the same database now stores only the off-site
+# backups (functions/_lib/backup.js). Keep the name and id as they are: changing either would point Wrangler at a
+# different database. A new project creates its database with this name (README.md).
 database_name = "doomscroller-waitlist"
-# Replace with the id printed by `npx wrangler d1 create doomscroller-waitlist` (README step 3).
+# Replace with the id printed by `npx wrangler d1 create doomscroller-waitlist` (README step 2).
 # Local dev and tests ignore it.
 database_id = "cb17c304-0e4b-4d98-a5ae-6a94cea5aa29"
 migrations_dir = "migrations"

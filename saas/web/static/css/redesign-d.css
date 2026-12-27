@@ -1197,21 +1197,6 @@ html[data-d="film"] .d-head ~ main .d-scene--1 .d-line {
   bottom: calc(10.5vh + 82px);
 }
 
-/* the cut to the way in: down to black, jump, back up (main.js) */
-.d-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 59;
-  background: var(--d-bg);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.d-veil.is-on {
-  visibility: visible;
-}
-
 /* the stage and the pins start below the header */
 html[data-d="film"] .d-stage {
   top: var(--d-head);

@@ -44,5 +44,6 @@ def client(saas_db):
 
     from saas.main import create_app
 
-    with TestClient(create_app()) as c:
+    # Browsers send Origin on every POST; /auth/* writes require it (S6).
+    with TestClient(create_app(), headers={"Origin": "http://testserver"}) as c:
         yield c
