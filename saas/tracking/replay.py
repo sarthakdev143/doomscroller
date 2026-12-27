@@ -6,7 +6,8 @@ The server enforces what t.js is asked to do, so a modified client cannot plant 
 - the page view belongs to that visitor; bots are never recorded;
 - each chunk is <= 1 MB on the wire and <= 8 MB inflated (gzip bombs are cut off mid-stream), a
   JSON array of rrweb events; meta events have their URL reduced to a redacted path;
-- at most `replay_max_session_mb` compressed per session and 500 chunks per page.
+- at most `replay_max_session_mb` compressed per session and per visitor (campaign rotation starts a
+  new session but not a new budget) and 500 chunks per page.
 """
 from __future__ import annotations
 
@@ -128,6 +129,12 @@ def store_chunk(db: Session, *, visitor_id: str, page_id: str, seq: int, body: b
                           ).scalar_one_or_none()
     if existing is not None:
         return existing  # a retried upload: first copy wins
+    if sess is not None and (sess.replay_bytes or 0) + len(gz) > cap:
+        raise ReplayRejected("session_full", 413)
+    visitor_bytes = db.execute(select(func.coalesce(func.sum(ReplayChunk.size_gz), 0))
+                               .where(ReplayChunk.visitor_id == visitor_id)).scalar_one()
+    if visitor_bytes + len(gz) > cap:
+        raise ReplayRejected("session_full", 413)
     chunk = ReplayChunk(visitor_id=visitor_id, session_id=pv.session_id, page_id=page_id, seq=seq,
                         created_at=utcnow(), first_ts=first_ts, last_ts=last_ts, n_events=len(events),
                         size_raw=len(payload), size_gz=len(gz), data=gz)

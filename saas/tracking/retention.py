@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import and_, delete, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.orm import Session
 
 from ..common import utcnow
@@ -27,16 +27,26 @@ def cleanup(db: Session) -> dict:
     rp_cut = now - timedelta(days=settings.replay_retention_days)
     out = {}
     out["replay_chunks"] = db.execute(delete(ReplayChunk).where(ReplayChunk.created_at < rp_cut)).rowcount or 0
-    db.execute(update(PageView).where(PageView.has_replay.is_(True), PageView.started_at < rp_cut)
-               .values(has_replay=False))
-    db.execute(update(TrackSession).where(TrackSession.has_replay.is_(True), TrackSession.started_at < rp_cut)
-               .values(has_replay=False))
+    # Flags follow chunk existence, not the row's own age: a fresh chunk keeps its has_replay.
+    db.execute(update(PageView).where(
+        PageView.has_replay.is_(True),
+        ~select(ReplayChunk.id).where(ReplayChunk.page_id == PageView.id).exists()).values(has_replay=False))
+    db.execute(update(TrackSession).where(
+        TrackSession.has_replay.is_(True),
+        ~select(ReplayChunk.id).where(ReplayChunk.session_id == TrackSession.id).exists()).values(has_replay=False))
     out["events"] = db.execute(delete(TrackEvent).where(TrackEvent.ts < ev_cut)).rowcount or 0
     out["pageviews"] = db.execute(delete(PageView).where(PageView.started_at < ev_cut)).rowcount or 0
     out["sessions"] = db.execute(delete(TrackSession).where(TrackSession.last_seen_at < ev_cut)).rowcount or 0
     out["visitors"] = db.execute(delete(Visitor).where(and_(
         Visitor.last_seen_at < now - timedelta(days=VISITOR_DAYS),
         Visitor.user_id.is_(None)))).rowcount or 0
+    # No FKs in the tracking tables: sweep rows orphaned by the deletes above (and past bugs).
+    out["pageviews"] += db.execute(delete(PageView).where(
+        ~PageView.session_id.in_(select(TrackSession.id)))).rowcount or 0
+    out["events"] += db.execute(delete(TrackEvent).where(
+        TrackEvent.page_id.is_not(None), ~TrackEvent.page_id.in_(select(PageView.id)))).rowcount or 0
+    out["visitor_links"] = db.execute(delete(VisitorLink).where(
+        ~VisitorLink.visitor_id.in_(select(Visitor.id)))).rowcount or 0
     sec_cut = now - timedelta(days=SECURITY_DAYS)
     out["security_events"] = db.execute(delete(SecurityEvent).where(SecurityEvent.created_at < sec_cut)).rowcount or 0
     out["seen_signals"] = db.execute(delete(SeenSignal).where(SeenSignal.last_seen < sec_cut)).rowcount or 0

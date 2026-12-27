@@ -227,6 +227,15 @@ def _security_headers(path: str, nonce: str) -> list[tuple[str, str]]:
     return h
 
 
+def stamp_security_headers(request: Request, response) -> None:
+    """Headers for responses that never pass through send_wrapper (e.g. ServerErrorMiddleware 500s)."""
+    state = request.scope.get("state") or {}
+    nonce = state.get("csp_nonce") or secrets.token_urlsafe(16)
+    for name, value in _security_headers(request.url.path, nonce):
+        if name not in response.headers:
+            response.headers[name] = value
+
+
 # ---- event dedupe -------------------------------------------------------------------------------
 _noted: dict[tuple[str, str], float] = {}
 _noted_lock = threading.Lock()
@@ -317,6 +326,8 @@ class SecurityMiddleware:
                     if name not in headers:
                         headers[name] = value
                 ctype = headers.get("content-type", "")
+                if ctype.startswith("text/html") and "cache-control" not in headers:
+                    headers["cache-control"] = "no-store"
                 if not csrf_valid and ctype.startswith("text/html"):
                     # A-N1: __Host- (host-only, no Domain) so a sibling subdomain cannot plant a
                     # matching cookie (cookie tossing). __Host- REQUIRES Secure + Path=/, so it is
@@ -446,6 +457,7 @@ def _ban_hit(ip: str, vid: str | None) -> str | None:
             if asn and str(asn) in snap.values["asn"]:
                 return "asn"
     except Exception as exc:
+        # Fail open on purpose: ban-state/geo lookup trouble must not turn into blocking every request.
         log.debug("ban check failed: %s", exc)
     return None
 

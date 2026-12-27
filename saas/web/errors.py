@@ -41,15 +41,20 @@ async def not_found(request: Request, exc: StarletteHTTPException):
 
 
 async def server_error(request: Request, exc: Exception):
+    from ..security.middleware import stamp_security_headers  # 500s bypass SecurityMiddleware's send_wrapper
+
     log.exception("unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
     if not _wants_html(request):
-        return JSONResponse({"error": "server_error", "message": "Something went wrong on our side."},
+        resp = JSONResponse({"error": "server_error", "message": "Something went wrong on our side."},
                             status_code=500)
-    try:
-        return _page(request, "errors/500.html", 500)
-    except Exception:  # the page itself failed to render: fall back to text, never a second traceback
-        return JSONResponse({"error": "server_error", "message": "Something went wrong on our side."},
-                            status_code=500)
+    else:
+        try:
+            resp = _page(request, "errors/500.html", 500)
+        except Exception:  # the page itself failed to render: fall back to text, never a second traceback
+            resp = JSONResponse({"error": "server_error", "message": "Something went wrong on our side."},
+                                status_code=500)
+    stamp_security_headers(request, resp)
+    return resp
 
 
 def install(app: FastAPI) -> None:

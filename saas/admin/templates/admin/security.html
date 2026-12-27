@@ -15,6 +15,7 @@
       <button class="adm-btn adm-btn-danger" type="submit">Ban</button>
     </form>
     <div class="adm-card-head"><h2>Active bans <span class="adm-count">{{ s.bans|length }}</span></h2></div>
+    {% if s.asn_inert %}<p class="adm-muted adm-small">ASN bans are inactive: no GeoIP ASN database is configured (SAAS_GEOIP_ASN_DB).</p>{% endif %}
     {% if s.bans %}<div class="adm-table-wrap"><table class="adm-table">
       <thead><tr><th>Kind</th><th>Value</th><th>Reason</th><th>Expires</th><th></th></tr></thead>
       <tbody>{% for b in s.bans %}

@@ -14,6 +14,7 @@ from sqlalchemy import and_, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..common import utcnow
+from ..config import settings
 from ..models.security import Ban, SecurityEvent, SeenSignal
 from ..models.tracking import PageView, TrackEvent, TrackSession, Visitor, VisitorLink
 from . import charts, core_adapter
@@ -380,7 +381,9 @@ def security(db: Session, *, kind: str = "", severity: str = "", ip: str = "", l
                          .where(SecurityEvent.kind == "rate_limited", SecurityEvent.created_at >= day)
                          .order_by(SecurityEvent.created_at.desc()).limit(50)).all()
     bans = db.execute(select(Ban).where(Ban.active.is_(True)).order_by(Ban.created_at.desc()).limit(300)).scalars().all()
+    asn_inert = bool(not settings.geoip_asn_db and any(b.kind == "asn" for b in bans))
     return {"stream": stream, "kinds": charts.bars(kinds), "offenders": offenders, "limited": limited, "bans": bans,
+            "asn_inert": asn_inert,
             "clusters": clusters(db), "signup_clusters": core_adapter.signup_clusters(db)}
 
 

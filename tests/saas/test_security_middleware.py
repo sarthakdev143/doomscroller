@@ -244,3 +244,64 @@ def test_request_state_exposes_nonce_and_csrf(client):
     nonce = r.headers["content-security-policy"].split("'nonce-")[1].split("'")[0]
     assert r.status_code == 200
     assert nonce
+
+
+def test_500_responses_carry_security_headers(client):
+    """#81: ServerErrorMiddleware sits outside SecurityMiddleware, 500s still get every header."""
+    from fastapi.testclient import TestClient
+
+    @client.app.get("/api/__boom")
+    def boom():
+        raise RuntimeError("boom")
+
+    raw = TestClient(client.app, raise_server_exceptions=False)
+    r = raw.get("/api/__boom")
+    assert r.status_code == 500 and r.json()["error"] == "server_error"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_html_responses_are_no_store(client):
+    """#93: HTML pages get Cache-Control: no-store like API/admin routes."""
+    r = client.get("/login")
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_ban_snapshot_keeps_stale_data_and_retries_soon_on_db_error(saas_db, monkeypatch):
+    """#95: a failed DB load must not stamp an empty snapshot fresh for a full TTL."""
+    import time
+
+    from saas.security import bans
+
+    bans.reset_state()
+    bans.add(saas_db, "ip", "203.0.113.50", "test")
+    saas_db.commit()
+    assert bans.ip_banned("203.0.113.50") is True
+    bans._snap.loaded_at = time.time() - 100  # expired
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(bans, "SessionLocal", boom, raising=False)
+    monkeypatch.setattr("saas.db.SessionLocal", boom)
+    assert bans.ip_banned("203.0.113.50") is True  # stale snapshot kept, not replaced by empty
+    age = time.time() - bans._snap.loaded_at
+    assert age > bans._TTL - 2.0  # retry in ~1s, not a fresh 30s stamp
+    bans.reset_state()
+
+
+def test_asn_ban_without_geoip_db_is_flagged(saas_db, monkeypatch):
+    """#95: ASN bans are inert without an ASN DB; the admin security query says so."""
+    from saas.admin import queries
+    from saas.config import settings
+    from saas.security import bans
+
+    monkeypatch.setattr(settings, "geoip_asn_db", "")
+    bans.add(saas_db, "asn", "14061", "test")
+    saas_db.commit()
+    assert queries.security(saas_db)["asn_inert"] is True
+    monkeypatch.setattr(settings, "geoip_asn_db", "GeoLite2-ASN.mmdb")
+    assert queries.security(saas_db)["asn_inert"] is False
