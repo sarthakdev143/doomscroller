@@ -64,3 +64,28 @@ export function planLine(sub, { end = "", grace = "" } = {}) {
     help: false,
   };
 }
+
+/**
+ * #243: { show, message, label } for the BMC portal box, on the same membership states as planLine.
+ * past_due points at updating the payment at BMC (before the formatted grace date when known); an already
+ * cancelled membership (cancel_at_period_end) hides the box because planLine already says so; non-BMC or
+ * ended memberships have no portal box.
+ */
+export function portalCopy(sub, { grace = "" } = {}) {
+  const hidden = { show: false, message: "", label: "" };
+  if (!sub || sub.provider !== "bmc") return hidden;
+  const status = sub.status || "active";
+  if (status === "past_due") {
+    return {
+      show: true,
+      message: `Update your payment at Buy Me a Coffee${grace ? ` before ${grace}` : ""} to keep your plan.`,
+      label: "Update payment at Buy Me a Coffee",
+    };
+  }
+  if (status !== "active" || sub.cancel_at_period_end) return hidden;
+  return {
+    show: true,
+    message: "Cancel your Buy Me a Coffee membership in the portal to stop future billing.",
+    label: "Cancel at Buy Me a Coffee",
+  };
+}

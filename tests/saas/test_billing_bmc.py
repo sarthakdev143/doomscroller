@@ -300,6 +300,50 @@ def test_subscription_view_carries_the_bmc_portal_across_reloads(client, core, s
     assert service.public_subscription(None) is None
 
 
+def test_subscription_view_portal_copy_follows_the_bmc_membership_state(client, core, saas_db, bmc):
+    """#243: past_due and already-cancelled BMC memberships never get the "Cancel ... to stop future billing" copy."""
+    from saas.billing import routes as billing_routes
+
+    t0 = time.time() - 3600
+    now = int(time.time())
+    # past_due (paused at BMC): the portal message points at updating the payment, not cancelling
+    make_user(saas_db, "paused-portal@example.com")
+    assert send(client, "membership.started", membership(340, "paused-portal@example.com", start=t0),
+                created=now - 10).json()["status"] == "processed"
+    assert send(client, "membership.paused", membership(340, "paused-portal@example.com", start=t0, status="paused"),
+                created=now).json()["status"] == "processed"
+    h = login(client, "paused-portal@example.com")
+    view = client.get("/api/billing/subscription").json()
+    assert view["subscription"]["status"] == "past_due" and view["subscription"]["grace_ends_at"]
+    assert view["portal_url"] == "https://buymeacoffee.com/clipper"
+    assert view["message"] == billing_routes.BMC_PORTAL_PAST_DUE_MESSAGE
+    assert "Update your payment at Buy Me a Coffee" in view["message"]
+    r = client.post("/api/billing/subscription/cancel", headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["portal_url"] == view["portal_url"] and body["message"] == view["message"]
+    assert body["subscription"]["status"] == "past_due"  # #212: BMC cancel is still a no-op locally
+    saas_db.expire_all()
+
+    # already cancelled at BMC (cancel_at_period_end): the copy says so, never "Cancel ... to stop future billing"
+    make_user(saas_db, "ended-portal@example.com")
+    assert send(client, "membership.started", membership(341, "ended-portal@example.com", start=t0),
+                created=now - 10).json()["status"] == "processed"
+    cancelled = membership(341, "ended-portal@example.com", start=t0, status="canceled", cancel_at_end="true")
+    assert send(client, "membership.cancelled", cancelled, created=now).json()["status"] == "processed"
+    h2 = login(client, "ended-portal@example.com")
+    view2 = client.get("/api/billing/subscription").json()
+    assert view2["subscription"]["status"] == "active" and view2["subscription"]["cancel_at_period_end"] is True
+    assert view2["portal_url"] == "https://buymeacoffee.com/clipper"
+    assert view2["message"] == billing_routes.BMC_PORTAL_CANCELLED_MESSAGE
+    assert "already cancelled" in view2["message"]
+    r2 = client.post("/api/billing/subscription/cancel", headers=h2)
+    assert r2.status_code == 200
+    body2 = r2.json()
+    assert body2["portal_url"] == view2["portal_url"] and body2["message"] == view2["message"]
+    assert body2["subscription"]["cancel_at_period_end"] is True and body2["subscription"]["status"] == "active"
+
+
 def test_active_bmc_cancel_click_never_traps_the_next_renewal(client, core, saas_db, bmc):
     """#212: the cancel endpoint gives portal guidance only; it must not flag the BMC sub, so the period-end
     sweep never ends a membership BMC is still billing and the next paid renewal still fulfils."""

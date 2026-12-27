@@ -28,6 +28,9 @@ router.include_router(bmc_router)
 
 
 BMC_PORTAL_MESSAGE = "Cancel your Buy Me a Coffee membership in the portal to stop future billing."
+BMC_PORTAL_PAST_DUE_MESSAGE = "Update your payment at Buy Me a Coffee to keep your plan."
+BMC_PORTAL_CANCELLED_MESSAGE = (
+    "Your Buy Me a Coffee membership is already cancelled and stays active until the end of the period.")
 
 
 class CheckoutIn(BaseModel):
@@ -69,8 +72,9 @@ def get_subscription(user: User = Depends(require_user), db: Session = Depends(g
                                          Subscription.status.in_(("active", "past_due")))
            .order_by(Subscription.created_at.desc()).first())
     portal_url = _bmc_portal_url(db, sub) if sub is not None and sub.provider == "bmc" else None
+    message = _bmc_portal_message(sub) if portal_url and sub is not None else None
     return {"subscription": service.public_subscription(sub), "plan": user.plan_slug,
-            "portal_url": portal_url, "message": BMC_PORTAL_MESSAGE if portal_url else None}
+            "portal_url": portal_url, "message": message}
 
 
 @router.post("/api/billing/subscription/cancel")
@@ -80,11 +84,20 @@ def cancel(request: Request, user: User = Depends(require_user), db: Session = D
     db.commit()
     bmc_sub = next((s for s in subs if s.provider == "bmc"), None)
     portal_url = _bmc_portal_url(db, bmc_sub) if bmc_sub is not None else None
-    message = (BMC_PORTAL_MESSAGE if portal_url
+    message = (_bmc_portal_message(bmc_sub) if portal_url and bmc_sub is not None
                else "Your subscription will end at the end of the current period.")
     return {"ok": True, "subscription": service.public_subscription(subs[0]),
             "subscriptions": [service.public_subscription(s) for s in subs],
             "portal_url": portal_url, "message": message}
+
+
+def _bmc_portal_message(sub: Subscription) -> str:
+    """#243: portal guidance matches the membership state (past_due first, as planLine does)."""
+    if sub.status == "past_due":
+        return BMC_PORTAL_PAST_DUE_MESSAGE
+    if sub.cancel_at_period_end:
+        return BMC_PORTAL_CANCELLED_MESSAGE
+    return BMC_PORTAL_MESSAGE
 
 
 def _bmc_portal_url(db: Session, sub: Subscription) -> str:

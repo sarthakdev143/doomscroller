@@ -1,7 +1,7 @@
 // /app/billing: balance, plan and subscription, buy buttons from the catalog, promo code, the ledger.
 import { api, busy, dateTime, el, fail, plural } from "./api.js";
 import { balanceParts, me } from "./app-shell.js";
-import { planLine } from "./billing-plan.js";
+import { planLine, portalCopy } from "./billing-plan.js";
 import { toast } from "./site.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -173,18 +173,20 @@ function renderBalance() {
 }
 
 function portalOf(res) {
-  return res && res.portal_url
-    ? { url: res.portal_url, message: res.message || "Cancel your membership in the portal to stop future billing." }
-    : null;
+  return res && res.portal_url ? { url: res.portal_url } : null;
 }
 
 function renderPortal() {
   const box = $("[data-bill-portal]");
   if (!box) return;
-  if (portal && subscription) {
-    $("[data-bill-portal-message]").textContent = portal.message;
+  // #243: copy and label come from the same membership state planLine uses, so the two never contradict
+  const grace = subscription?.grace_ends_at ? dateTime(subscription.grace_ends_at) : "";
+  const copy = portal && subscription ? portalCopy(subscription, { grace }) : null;
+  if (copy && copy.show) {
+    $("[data-bill-portal-message]").textContent = copy.message;
     const link = $("[data-bill-portal-link]");
     link.href = portal.url;
+    link.textContent = copy.label;
     box.hidden = false;
   } else {
     box.hidden = true;
