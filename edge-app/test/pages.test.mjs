@@ -452,7 +452,7 @@ describe("bodies stream through both hops", () => {
     assert.equal(r.headers["x-csrf-token"], "t");
     assert.equal(r.headers.cookie, "sid=s; csrf=t");
     assert.deepEqual(r.got, { n: whole.length, sha: digest }, "every byte, unchanged");
-    if (r.headers["content-length"] !== undefined) assert.equal(r.headers["content-length"], String(whole.length));
+    assert.equal(r.headers["content-length"], String(whole.length), "the browser's Content-Length reaches the app");
     assert.equal(result.status, 200);
     assert.equal(result.body.sha256, digest);
   });

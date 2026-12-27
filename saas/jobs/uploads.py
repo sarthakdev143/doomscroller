@@ -260,11 +260,16 @@ async def receive(request: Request, db: Session, user: User) -> Upload:
     # #47: reserve declared bytes before streaming, so parallel single-request uploads can't all pass
     # while their temp files are still invisible to quota_used()/_owed_bytes(). Content-Length covers the
     # whole multipart body (framing included), an upper bound on the file: reserving it over-counts by a
-    # few hundred bytes, never under-counts. Absent/lying length still hits the post-stream checks.
+    # few hundred bytes, never under-counts. Lying length still hits the post-stream checks.
     declared = request.headers.get("content-length")
-    reserve = int(declared) if declared and declared.isdigit() else 0
-    if reserve > cap + _OTHER_PARTS_CAP:  # stream_file refuses this as upload_too_large before reading
-        reserve = 0
+    if declared is not None and declared.isdigit():
+        reserve = int(declared)
+        if reserve > cap + _OTHER_PARTS_CAP:  # stream_file refuses this as upload_too_large before reading
+            reserve = 0
+    else:
+        # #180: the edge proxy streams bodies without Content-Length; reserve the most this request can stream
+        # (cap, not the plan's larger whole-file cap) before reading, so parallel no-length uploads cannot all pass.
+        reserve = cap
     if reserve:
         from .chunked import GiB, _owed_bytes, free_disk_bytes, quota_used, size_text
 

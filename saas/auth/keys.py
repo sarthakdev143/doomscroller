@@ -95,17 +95,16 @@ def public(key: ApiKey) -> dict:
 
 
 def rotate(db: Session, user: User, key_id: str) -> Optional[tuple[ApiKey, str]]:
-    """Revoke a live key and issue a replacement with the same name, scopes and lifetime. None if not live."""
-    now = utcnow()
+    """Revoke a live key and issue a replacement with the same name, scopes and expiry (never extended). None if
+    not live; a concurrent rotation of the same key loses the revoke and also answers None (404)."""
     old = (db.query(ApiKey)
            .filter(ApiKey.id == key_id, ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).one_or_none())
-    if old is None or (old.expires_at is not None and old.expires_at <= now):
+    if old is None or (old.expires_at is not None and old.expires_at <= utcnow()):
         return None
-    lifetime = (old.expires_at - old.created_at) if (old.expires_at is not None and old.created_at is not None) else None
     if not revoke(db, user, key_id):
         return None
-    expires_at = now + lifetime if lifetime is not None and lifetime > timedelta(0) else None
-    return create(db, user, old.name, list(old.scopes or []), expires_at=expires_at)
+    # #188: keep the original expiry so rotating cannot extend a key's allowed lifetime.
+    return create(db, user, old.name, list(old.scopes or []), expires_at=old.expires_at)
 
 
 def revoke(db: Session, user: User, key_id: str) -> bool:

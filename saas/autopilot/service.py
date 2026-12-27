@@ -361,10 +361,11 @@ def get_item(db: Session, user: User, item_id: str) -> AutopilotItem:
 def _queued(db: Session, item: AutopilotItem, **values) -> None:
     res = db.execute(update(AutopilotItem).where(AutopilotItem.id == item.id, AutopilotItem.status == "queued")
                      .values(**values).execution_options(synchronize_session=False))
+    if res.rowcount != 1:
+        db.rollback()
+        raise ApiError(409, "already_started", "That Short has already gone out or left the queue.")
     db.commit()
     db.refresh(item)
-    if res.rowcount != 1:
-        raise ApiError(409, "already_started", "That Short has already gone out or left the queue.")
 
 
 def skip_item(db: Session, user: User, item_id: str) -> AutopilotItem:
@@ -387,10 +388,14 @@ def edit_item(db: Session, user: User, item_id: str, body: ItemPatch) -> Autopil
         raise ApiError(400, "time_too_far", "Schedule at most 28 days ahead.")
     if body.title is not None and not body.title.strip():
         raise ApiError(400, "invalid_text", "Give the Short a title.")
-    if body.title is not None or body.description is not None:
-        jobs.update_clip(db, user.id, item.clip_id, title=body.title, description=body.description)
-    if at is not None:
-        _queued(db, item, slot_at=at, pinned=True)
+    edited = body.title is not None or body.description is not None
+    if not edited and at is None:
+        return item
+    if edited:
+        # #183: flush the clip edit without committing; the guarded AutopilotItem update below owns the slot, so
+        # if the Short left the queue meanwhile the rollback discards the clip edit with it.
+        jobs.update_clip(db, user.id, item.clip_id, title=body.title, description=body.description, commit=False)
+    _queued(db, item, **({"slot_at": at, "pinned": True} if at is not None else {"updated_at": now}))
     return item
 
 

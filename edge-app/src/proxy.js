@@ -51,6 +51,10 @@ export function forwardHeaders(incoming) {
     if (k === "authorization" && !appCredential(value)) continue;
     out.append(name, value);
   }
+  // Workers drop Content-Length from a streamed Request; carry the browser's explicit length so the app can
+  // reserve upload quota before the body arrives (#180).
+  const length = (incoming.get("content-length") || "").trim();
+  if (/^\d+$/.test(length)) out.set("Content-Length", length);
   return out;
 }
 

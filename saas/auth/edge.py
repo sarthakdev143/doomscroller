@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import secrets
 import time
 from typing import Optional
 
@@ -64,12 +65,12 @@ class EdgeGate:
             if k.lower() in OURS:
                 found.setdefault(k.lower(), []).append(v)
         if any(len(v) > 1 for v in found.values()):
-            await _deny(send, "edge_headers", "Request refused.")
+            await _deny(scope, send, "edge_headers", "Request refused.")
             return
         secret = settings.edge_secret or ""
         auth = (found.get(H_AUTH) or [b""])[0]
         if not secret or not hmac.compare_digest(auth, secret.encode("utf-8")):
-            await _deny(send, "edge_only", "Use the public site address.")
+            await _deny(scope, send, "edge_only", "Use the public site address.")
             return
         ip = (found.get(H_IP) or [b""])[0].decode("latin-1").strip()
         sig = (found.get(H_SIG) or [b""])[0].decode("latin-1").strip()
@@ -78,7 +79,7 @@ class EdgeGate:
         except ValueError:
             ip = ""
         if not ip or not verify_client_ip(secret, ip, sig):
-            await _deny(send, "bad_client_ip", "Request refused.")
+            await _deny(scope, send, "bad_client_ip", "Request refused.")
             return
         country = (found.get(H_COUNTRY) or [b""])[0].decode("latin-1").strip().upper()
         scope = dict(scope)
@@ -91,14 +92,26 @@ class EdgeGate:
         await self.app(scope, receive, send)
 
 
-async def _deny(send: Send, code: str, message: str) -> None:
+async def _deny(scope: Scope, send: Send, code: str, message: str) -> None:
     body = json.dumps({"error": code, "message": message}).encode("utf-8")
-    await send({"type": "http.response.start", "status": 403,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
-                            (b"cache-control", b"no-store")]})
+    # #182: the gate is outermost, so a denial bypasses send_wrapper; stamp the same security headers here.
+    from ..security.middleware import _security_headers  # late import: avoids an auth <-> security cycle
+
+    nonce = secrets.token_urlsafe(16)
+    headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+               (b"cache-control", b"no-store")]
+    have = {"content-type", "content-length", "cache-control"}
+    for name, value in _security_headers(scope.get("path") or "/", nonce):
+        if name.lower() not in have:
+            headers.append((name.lower().encode("latin-1"), value.encode("latin-1")))
+    await send({"type": "http.response.start", "status": 403, "headers": headers})
     await send({"type": "http.response.body", "body": body})
 
 
 def install(app: FastAPI) -> None:
-    """Add the gate as the outermost middleware (call after every other middleware is installed)."""
+    """Add the gate as the outermost middleware (call after every other middleware is installed).
+
+    Install-order trap: add_middleware wraps the app, so installing EdgeGate before another middleware would put
+    that middleware outside the gate and hide the signed client IP from it. Keep this the last install in create_app.
+    """
     app.add_middleware(EdgeGate)

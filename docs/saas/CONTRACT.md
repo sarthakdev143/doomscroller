@@ -117,7 +117,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /api/me/delete` | `{confirm: "DELETE"}` (recent auth) | `{ok}`; files deleted, row anonymised, sessions/keys revoked |
 | `GET /api/keys` | – | `{keys: [{id, name, prefix, scopes, created_at, expires_at, last_used_at, revoked}]}` |
 | `POST /api/keys` | `{name, scopes?, expires_in_days?}` (verified, recent auth; plan must include `api`; 1–365 days) | 201 `{id, key, prefix, scopes, expires_at}`; `key` is shown once |
-| `POST /api/keys/{id}/rotate` | – (verified, recent auth; plan must include `api`) | 200 `{id, key, ...}` with the same name, scopes and lifetime; the old key is revoked at once |
+| `POST /api/keys/{id}/rotate` | – (verified, recent auth; plan must include `api`) | 200 `{id, key, ...}` with the same name, scopes and expiry (never extended); the old key is revoked at once; a concurrent rotation of the same key answers 404 |
 | `DELETE /api/keys/{id}` | – | `{ok}` |
 
 API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all of those.

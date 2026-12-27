@@ -311,6 +311,8 @@ $A = "https://doomscroller-app.pages.dev"
 curl.exe -s $A/api/me
 #   {"error":"unauthenticated",...}   the app answered through both hops with the visitor's IP
 #   {"error":"bad_client",...}        the visitor's IP did not cross the Pages -> Worker binding: roll back, see Troubleshooting
+curl.exe -s -o NUL -w "%{http_code}\n" $A/healthz                         # 200: app liveness
+curl.exe -s -o NUL -w "%{http_code}\n" $A/signup                          # 200: app signup page
 curl.exe -s -o NUL -w "%{http_code}\n" $A/login                           # 200 (503: tunnel or VPC service, see Troubleshooting)
 curl.exe -sI $A/static/js/app-shell.js | findstr /i "cache-control etag"  # no-cache, and an ETag: from the app
 curl.exe -sI $A/login | findstr /i "content-security-policy"              # the app's own policy: no googletagmanager, no clarity
@@ -384,6 +386,21 @@ there are redirected to the same path on the app origin, programs get a 404 nami
 moves to `/waitlist-admin/`. The deploy republishes the **current** home page (`landing.html`); it does not change
 which design is live (see [Switching the live page to direction D](#switching-the-live-page-to-direction-d)).
 
+> **Incident (wrong-project deploy):** a studio deploy once ran against the app's Pages project (`doomscroller-app`)
+> by mistake, replacing the app origin with the marketing site. `/healthz` stopped answering 200, and the app's
+> `/signup`, `/login` and `/app` looped with a 302 back to themselves, so always confirm both origins after deploying.
+> `scripts/deploy_site.ps1` now refuses unless `edge-app/app-origin.json` names `doomscroller-app`, deploys with
+> `--project-name doomscroller-studio`, and smoke-checks `https://doomscroller-studio.pages.dev/`,
+> `https://doomscroller-app.pages.dev/healthz` and `https://doomscroller-app.pages.dev/signup` (each must be 200).
+> **Never deploy from the wrong directory:** the studio comes only from `edge/` via `scripts/deploy_site.ps1`; the
+> app comes only from `edge-app/pages`. Do not run either project's deploy command against the other project.
+
+Before deploying:
+
+- [ ] Running `scripts\deploy_site.ps1` from the repo root (not from `edge-app/`), with `edge-app/app-origin.json` naming `doomscroller-app` and the deploy output naming `doomscroller-studio`.
+- [ ] After deploying, `deploy_site.ps1`'s smoke check passed: studio `/`, app `/healthz` and app `/signup` all 200.
+- [ ] If the app origin changed instead, roll back step 8 and redeploy the app before changing anything else.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1     # repo root: export, then wrangler pages deploy
 ```
@@ -392,6 +409,10 @@ powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1     # repo root
 
 ```powershell
 $S = "https://doomscroller-studio.pages.dev"
+$A = "https://doomscroller-app.pages.dev"
+curl.exe -s -o NUL -w "%{http_code}\n" $S/            # 200: studio home
+curl.exe -s -o NUL -w "%{http_code}\n" $A/healthz     # 200: app liveness (not the studio export)
+curl.exe -s -o NUL -w "%{http_code}\n" $A/signup      # 200: app signup (302 means the wrong project was deployed)
 curl.exe -sI $S/ | findstr /i "content-security-policy"      # one line, with 'nonce-: the site middleware runs
 curl.exe -s $S/api/waitlist                                  # {"ok":false,"error":"method_not_allowed",...}: the waitlist
 curl.exe -sI "$S/login?next=%2Fapp" | findstr /i "^HTTP location"    # 302 to https://doomscroller-app.pages.dev/login?next=%2Fapp

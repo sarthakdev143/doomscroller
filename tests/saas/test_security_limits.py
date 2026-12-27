@@ -157,3 +157,23 @@ def test_eviction_keeps_blocked_key_when_db_down(saas_db, monkeypatch):
         lim.hit("d", f"other{i}", 100, 60, now=t)
     assert lim.hit("d", "victim", 2, 60, now=t)[0] is False
     assert ("d", "victim", 60) in lim._state
+
+
+def test_eviction_hard_bounds_even_when_every_key_is_blocked(saas_db, monkeypatch):
+    """#185: with the DB down, blocked keys cannot make _state grow past _MAX_KEYS."""
+    from saas.security import dbutil, limits
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(dbutil, "add_to_counter", boom)
+    monkeypatch.setattr(dbutil, "read_counter", boom)
+    monkeypatch.setattr(limits, "_MAX_KEYS", 4)
+    lim = limits.Limiter()
+    t = 1_800_000_000.0
+    for i in range(30):
+        key = f"blocked{i}"
+        assert lim.hit("d", key, 1, 60, now=t)[0] is True
+        assert lim.hit("d", key, 1, 60, now=t)[0] is False  # over the limit: blocked
+        assert len(lim._state) <= 4, f"unbounded after {i + 1} blocked keys"
+        assert ("d", key, 60) in lim._state, "the key just used is kept"
