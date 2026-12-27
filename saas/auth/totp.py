@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..common import utcnow
 from ..config import settings
-from ..models.core import RecoveryCode, TotpSecret, User
+from ..models.core import AuthSession, RecoveryCode, TotpSecret, User
 from .crypto import seal, sha256_hex, unseal
 
 _PURPOSE = "totp"
@@ -81,9 +81,13 @@ def _check(db: Session, row: TotpSecret, code: str, *, at: Optional[float] = Non
 
 
 def confirm_setup(db: Session, user: User, code: str) -> Optional[list[str]]:
-    """Turn 2FA on once the user proves the app works; returns fresh recovery codes."""
+    """Turn 2FA on once the user proves the app works; returns fresh recovery codes.
+    Raises ValueError("already_enabled") when 2FA is already on (#159), so a retry after a lost
+    response is told so (409) instead of the misleading wrong-code 400 — checked before _check."""
     row = db.get(TotpSecret, user.id)
-    if row is None or row.confirmed_at is not None:
+    if row is not None and row.confirmed_at is not None:
+        raise ValueError("already_enabled")
+    if row is None:
         return None
     if not _check(db, row, code):
         return None
@@ -107,6 +111,8 @@ def disable(db: Session, user: User) -> None:
     if row is not None:
         db.delete(row)
     db.query(RecoveryCode).filter(RecoveryCode.user_id == user.id).delete()
+    # #161: a stale mfa_at must not revive as "fresh" when 2FA is later re-enrolled on this session.
+    db.execute(update(AuthSession).where(AuthSession.user_id == user.id).values(mfa_at=None))
     db.flush()
 
 

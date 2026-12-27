@@ -363,6 +363,13 @@ def consume_email_token(db: Session, raw: Optional[str], purpose: str) -> Option
     return tok, user
 
 
+def void_all_email_tokens(db: Session, user_id: str) -> None:
+    """Void every outstanding token for a user (#153): a password reset is the canonical
+    compromised-account response, so a pre-reset magic/verify link in the inbox must die with it."""
+    db.execute(update(EmailToken).where(EmailToken.user_id == user_id,
+                                        EmailToken.used_at.is_(None)).values(used_at=utcnow()))
+
+
 def token_owner(db: Session, raw: Optional[str], purpose: str) -> Optional[User]:
     """Who a (possibly used or expired) token belonged to. Only for choosing a friendlier redirect."""
     if not raw or len(raw) > 200:
@@ -393,6 +400,10 @@ def has_totp(db: Session, user_id: str) -> bool:
 def begin_mfa_challenge(db: Session, user: User, *, method: str, next_path: Optional[str], ip: Optional[str]) -> str:
     raw = random_token(32)
     now = utcnow()
+    # #157: the attempt cap is per user, not per challenge — minting a new challenge voids unused
+    # predecessors (mirrors issue_email_token), so the guessing budget cannot multiply.
+    db.execute(update(MfaChallenge).where(MfaChallenge.user_id == user.id,
+                                          MfaChallenge.used_at.is_(None)).values(used_at=now))
     db.add(MfaChallenge(user_id=user.id, token_hash=sha256_hex(raw), method=method, next_path=next_path,
                         created_at=now, expires_at=now + MFA_CHALLENGE_TTL, ip=ip))
     db.flush()
@@ -434,10 +445,17 @@ def complete_mfa_challenge(db: Session, raw: Optional[str], code: str) -> tuple[
 
 # ---- password change / reset ------------------------------------------------------------------------
 
+def password_matches_current(user: User, candidate: str) -> bool:
+    """#165: resetting/changing to the identical password is refused (one argon2 verify)."""
+    return bool(user.password_hash) and passwords.verify_password(user.password_hash, candidate)
+
+
 def set_password(db: Session, user: User, new_password: str) -> None:
     refusal = passwords.check_new_password(new_password, email=user.email, name=user.name)
     if refusal:
         raise ApiError(400, refusal[0], refusal[1])
+    if password_matches_current(user, new_password):
+        raise ApiError(400, "same_password", "That's your current password. Choose a different one.")
     user.password_hash = passwords.hash_password(new_password)
     user.password_changed_at = utcnow()
     db.flush()
@@ -524,6 +542,20 @@ def export_account(db: Session, user: User) -> dict:
     }
 
 
+def _scrub_email(payload: Any, old_email: str, anon_email: str) -> Any:
+    """Replace the deleted address in a stored webhook payload (#155): the email-named keys and any
+    exact match of the address or its canonical form, at any nesting depth."""
+    targets = {old_email.lower(), canonical_email(old_email)}
+    if isinstance(payload, dict):
+        return {k: anon_email if k.lower() in ("email", "supporter_email") else _scrub_email(v, old_email, anon_email)
+                for k, v in payload.items()}
+    if isinstance(payload, list):
+        return [_scrub_email(v, old_email, anon_email) for v in payload]
+    if isinstance(payload, str) and payload.strip().lower() in targets:
+        return anon_email
+    return payload
+
+
 def _jsonable(v: Any) -> Any:
     if hasattr(v, "isoformat"):
         return v.isoformat()
@@ -549,6 +581,65 @@ def delete_account(db: Session, user: User) -> None:
 
     autopilot_service.forget_user(db, user.id)  # watched channels, their uploads and queue
     job_service.purge_user_content(db, user)
+    # #155: erase the personal data deletion used to leave behind. Collected BEFORE the user row is
+    # anonymised below (signup_fingerprint / visitor_id / email are about to be wiped).
+    from ..models.billing import PendingClaim
+    from ..models.security import Ban, SecurityEvent, SeenSignal
+    from ..models.tracking import Visitor, VisitorLink
+    from ..tracking import retention
+
+    old_email, old_fp = user.email, user.signup_fingerprint
+    visitor_ids = {v.id for v in db.query(Visitor.id).filter(Visitor.user_id == user.id).all()}
+    visitor_ids |= {vid for (vid,) in db.query(VisitorLink.visitor_id).filter(VisitorLink.user_id == user.id).all()}
+    if user.visitor_id:
+        visitor_ids.add(user.visitor_id)
+    for vid in visitor_ids:  # wipes Visitor fields/linkage + its TrackSession/Event/PageView/ReplayChunk/VisitorLink/SeenSignal
+        retention.forget_visitor(db, vid)
+    db.query(VisitorLink).filter(VisitorLink.user_id == user.id).delete()  # links whose visitor row is gone
+    db.execute(update(AuthSession).where(AuthSession.user_id == user.id)
+               .values(ip=None, user_agent=None, country=None))
+    db.query(SeenSignal).filter(SeenSignal.subject_kind == "user",
+                                SeenSignal.subject_id == user.id).delete()
+    db.query(SeenSignal).filter(SeenSignal.kind == "email",
+                                SeenSignal.value.in_([old_email, canonical_email(old_email)])).delete()
+    # SecurityEvent rows SURVIVE (append-only abuse stream, models/security.py "must outlive the user",
+    # 365-day retention purge) but keep no identifiers: ip/fingerprint/visitor wiped; user_id stays as the
+    # opaque key to the anonymised row, like the ledger. Detail JSON holds hashes/reasons, no raw email.
+    se_filters = [SecurityEvent.user_id == user.id]
+    if visitor_ids:
+        se_filters.append(SecurityEvent.visitor_id.in_(visitor_ids))
+    from sqlalchemy import or_
+
+    db.execute(update(SecurityEvent).where(or_(*se_filters))
+               .values(ip=None, fingerprint=None, visitor_id=None))
+    # Bans tied to THIS person (email/visitor/fingerprint values) go with the account; shared
+    # infrastructure bans (ip / asn / email_domain) stay — they may cover many others and are not
+    # this user's profile.
+    ban_values = {"email": [old_email, canonical_email(old_email)],
+                  "fingerprint": [old_fp] if old_fp else [],
+                  "visitor": sorted(visitor_ids)}
+    for kind, values in ban_values.items():
+        if values:
+            db.query(Ban).filter(Ban.kind == kind, Ban.value.in_(values)).delete()
+    try:
+        from ..security import bans as ban_mod
+
+        ban_mod.invalidate()
+    except Exception:  # cache refreshes on its own TTL anyway
+        pass
+    # PendingClaim rows stay (payment accounting, like the ledger) but carry no address any more —
+    # including inside the replay payload.
+    anon_email = f"deleted-{user.id}@deleted.invalid"
+    claims = (db.query(PendingClaim)
+              .filter(or_(PendingClaim.email == old_email,
+                          PendingClaim.email == canonical_email(old_email),
+                          PendingClaim.claimed_by == user.id)).all())
+    for claim in claims:
+        claim.email = anon_email
+        claim.payload = _scrub_email(claim.payload or {}, old_email, anon_email)
+    # FreeGrantFingerprint rows are KEPT deliberately (#155 adjudication): the opaque fingerprint ->
+    # anonymised user_id marker is what stops the same device claiming the free grant again on a fresh
+    # signup; it holds no address, name or journey. (user.signup_fingerprint itself is wiped below.)
     sess_mod.revoke_all(db, user.id, reason="account_deleted")
     db.execute(update(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).values(revoked_at=now))
     db.query(TotpSecret).filter(TotpSecret.user_id == user.id).delete()
