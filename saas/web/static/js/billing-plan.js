@@ -25,14 +25,27 @@ export function planLine(sub, { end = "", grace = "" } = {}) {
     return { text: "Your payment didn’t finish, so your plan isn’t active yet.", cancel: true, help: true };
   }
   if (sub.cancel_at_period_end) {
-    return { text: `Ends ${end}. You keep the minutes already added.`, cancel: true, help: false };
+    // a BMC membership keeps billing until it is cancelled on BMC's portal, so never claim it ends here
+    if (sub.provider === "bmc") {
+      return { text: "Cancellation is handled at Buy Me a Coffee. You keep the minutes already added.", cancel: true, help: false };
+    }
+    return {
+      text: end ? `Ends ${end}. You keep the minutes already added.`
+        : "Ends at the end of this period. You keep the minutes already added.",
+      cancel: true,
+      help: false,
+    };
   }
   if (sub.manual_renewal) {
     return {
-      text: `${sub.label}, ends ${end}. Renews manually: we’ll email you 3 days before it ends.`,
+      text: `${sub.label}${end ? `, ends ${end}` : ""}. Renews manually: we’ll email you 3 days before it ends.`,
       cancel: false,
       help: false,
     };
   }
-  return { text: `${sub.amount} a ${sub.interval === "year" ? "year" : "month"} · renews ${end}`, cancel: false, help: false };
+  return {
+    text: `${sub.amount} a ${sub.interval === "year" ? "year" : "month"} · renews ${end || "automatically"}`,
+    cancel: false,
+    help: false,
+  };
 }

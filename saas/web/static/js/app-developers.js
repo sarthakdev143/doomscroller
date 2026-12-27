@@ -3,7 +3,7 @@ import { api, busy, dateTime, el, fail } from "./api.js";
 import "./app-shell.js";
 
 const $ = (sel) => document.querySelector(sel);
-const isExpired = (k) => Boolean(k.expires_at) && Date.parse(k.expires_at) <= Date.now();
+const isExpired = (k) => typeof k.expired === "boolean" ? k.expired : Boolean(k.expires_at) && Date.parse(k.expires_at) <= Date.now();
 
 function expiryText(k) {
   if (!k.expires_at) return "Never";

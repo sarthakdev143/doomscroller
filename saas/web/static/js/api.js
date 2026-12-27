@@ -213,9 +213,11 @@ export function ago(iso) {
 
 export function dateTime(iso) {
   const t = Date.parse(iso);
-  return Number.isFinite(t)
-    ? new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-    : "";
+  if (!Number.isFinite(t)) return "";
+  const d = new Date(t);
+  const opts = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleString(undefined, opts);
 }
 
 export const STATUS_LABEL = {

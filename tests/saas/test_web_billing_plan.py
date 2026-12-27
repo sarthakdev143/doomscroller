@@ -6,6 +6,7 @@ manual_renewal, canceled/incomplete honest, and only a live auto-renewing plan s
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 JS = ROOT / "saas" / "web" / "static" / "js"
+TEMPLATES = ROOT / "saas" / "web" / "templates" / "app"
 NODE = shutil.which("node")
 
 SPEC = r'''
@@ -72,6 +74,22 @@ assert.equal(r.text, "Your payment didn’t finish, so your plan isn’t active 
 assert.equal(r.cancel, true); assert.equal(r.help, true);
 assert.ok(!/renews/i.test(r.text));
 
+// #191: a subscription with no current_period_end (BMC) omits the date clause instead of rendering "Ends ."
+r = planLine({ ...base, cancel_at_period_end: true }, {});
+assert.equal(r.text, "Ends at the end of this period. You keep the minutes already added.");
+assert.equal(r.cancel, true);
+assert.ok(!r.text.includes("Ends ."));
+r = planLine({ ...base, manual_renewal: true, label: "30-day pass" }, {});
+assert.equal(r.text, "30-day pass. Renews manually: we’ll email you 3 days before it ends.");
+r = planLine(base, {});
+assert.equal(r.text, "$15 a month · renews automatically");
+
+// #191 follow-up: a BMC membership keeps billing on BMC's portal, so the line never claims it ends here
+r = planLine({ ...base, provider: "bmc", cancel_at_period_end: true }, { end });
+assert.equal(r.text, "Cancellation is handled at Buy Me a Coffee. You keep the minutes already added.");
+assert.equal(r.cancel, true);
+assert.ok(!r.text.includes("Ends "));
+
 console.log("ok");
 '''
 
@@ -93,3 +111,22 @@ def test_app_billing_uses_the_plan_line_and_grace_date():
     # the support mailto is shown for the states planLine marks as needing help, hidden otherwise
     assert '[data-bill-help]' in js
     assert "help.hidden = !line.help" in js and "help.hidden = true" in js
+
+
+def test_app_billing_offers_the_bmc_portal_instead_of_faking_a_cancel():
+    """#191: a BMC cancel response carries portal_url + message; the page shows them and never toasts success.
+
+    The GET subscription response carries the same portal fields, so a reload keeps the portal link (#191 review)."""
+    js = (JS / "app-billing.js").read_text(encoding="utf-8")
+    html = (TEMPLATES / "billing.html").read_text(encoding="utf-8")
+    assert re.search(
+        r'if \(res\.portal_url\) \{[\s\S]*?portal = portalOf\(res\)[\s\S]*?\} else \{[\s\S]*?toast\("Your plan ends at the end of this period\."\)',
+        js), "portal_url branch must show the portal and the success toast must stay on the non-BMC branch"
+    assert "function portalOf(res)" in js and "res.portal_url" in js and "res.message" in js
+    assert "portal = sub.status === \"fulfilled\" ? portalOf(sub.value) : null" in js
+    assert "[data-bill-portal]" in js and "[data-bill-portal-link]" in js and "[data-bill-portal-message]" in js
+    assert "link.href = portal.url" in js or ".href = portal.url" in js
+    assert 'data-bill-portal hidden' in html
+    assert 'data-bill-portal-link' in html and 'data-track="billing-cancel-portal"' in html
+    assert 'target="_blank"' in html and 'rel="noopener"' in html
+    assert "Cancel at Buy Me a Coffee" in html

@@ -115,7 +115,7 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /api/me/mfa/recovery-codes` | – (recent auth) | `{recovery_codes}` |
 | `GET /api/me/export` | – | JSON attachment of everything we hold about the user |
 | `POST /api/me/delete` | `{confirm: "DELETE"}` (recent auth) | `{ok}`; files deleted, row anonymised, sessions/keys revoked |
-| `GET /api/keys` | – | `{keys: [{id, name, prefix, scopes, created_at, expires_at, last_used_at, revoked}]}` |
+| `GET /api/keys` | – | `{keys: [{id, name, prefix, scopes, created_at, expires_at, last_used_at, revoked, expired}]}` (`expired` is server-computed: `expires_at` is set and in the past) |
 | `POST /api/keys` | `{name, scopes?, expires_in_days?}` (verified, recent auth; plan must include `api`; 1–365 days) | 201 `{id, key, prefix, scopes, expires_at}`; `key` is shown once |
 | `POST /api/keys/{id}/rotate` | – (verified, recent auth; plan must include `api`) | 200 `{id, key, ...}` with the same name, scopes and expiry (never extended); the old key is revoked at once; a concurrent rotation of the same key answers 404 |
 | `DELETE /api/keys/{id}` | – | `{ok}` |
@@ -595,7 +595,8 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `?country=`, which only changes what the catalog displays.
   `GET /api/billing/ledger?limit=&before=` → `{balance, entries: [{id, kind, amount, balance_after,
   free_minutes, free_shorts, note, job_id, created_at}], next}`, `GET /api/billing/subscription` →
-  `{subscription|null}`,
+  `{subscription|null, plan, portal_url, message}` (`portal_url`/`message` are set for a BMC membership, so the
+  page keeps the BMC portal link across reloads),
   `POST /api/billing/subscription/cancel` → `{ok, subscription, subscriptions, portal_url, message}` (cancels
   every live subscription at period end; `portal_url` is set when a BMC membership needs cancelling on BMC),
   `POST /api/billing/promo {code}` → `{ok, credits_granted?, percent_off?}`,

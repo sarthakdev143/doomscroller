@@ -27,6 +27,9 @@ router.include_router(webhooks_router)
 router.include_router(bmc_router)
 
 
+BMC_PORTAL_MESSAGE = "Cancel your Buy Me a Coffee membership in the portal to stop future billing."
+
+
 class CheckoutIn(BaseModel):
     kind: Literal["plan", "pack"]
     slug: str = Field(max_length=40)
@@ -65,7 +68,9 @@ def get_subscription(user: User = Depends(require_user), db: Session = Depends(g
     sub = (db.query(Subscription).filter(Subscription.user_id == user.id,
                                          Subscription.status.in_(("active", "past_due")))
            .order_by(Subscription.created_at.desc()).first())
-    return {"subscription": service.public_subscription(sub), "plan": user.plan_slug}
+    portal_url = _bmc_portal_url(db, sub) if sub is not None and sub.provider == "bmc" else None
+    return {"subscription": service.public_subscription(sub), "plan": user.plan_slug,
+            "portal_url": portal_url, "message": BMC_PORTAL_MESSAGE if portal_url else None}
 
 
 @router.post("/api/billing/subscription/cancel")
@@ -75,7 +80,7 @@ def cancel(request: Request, user: User = Depends(require_user), db: Session = D
     db.commit()
     bmc_sub = next((s for s in subs if s.provider == "bmc"), None)
     portal_url = _bmc_portal_url(db, bmc_sub) if bmc_sub is not None else None
-    message = ("Cancel your Buy Me a Coffee membership in the portal to stop future billing." if portal_url
+    message = (BMC_PORTAL_MESSAGE if portal_url
                else "Your subscription will end at the end of the current period.")
     return {"ok": True, "subscription": service.public_subscription(subs[0]),
             "subscriptions": [service.public_subscription(s) for s in subs],

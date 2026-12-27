@@ -265,6 +265,39 @@ def test_membership_periods_renewals_and_cancellation(client, core, saas_db, bmc
     assert saas_db.get(User, u.id).plan_slug == "free"
 
 
+def test_subscription_view_carries_the_bmc_portal_across_reloads(client, core, saas_db, bmc):
+    """#191 review: GET /api/billing/subscription keeps portal_url/message so a reload still shows the BMC portal."""
+    from saas.billing import routes as billing_routes
+
+    make_user(saas_db, "portal@example.com")
+    assert send(client, "membership.started", membership(320, "portal@example.com", start=time.time() - 3600)
+                ).json()["status"] == "processed"
+    h = login(client, "portal@example.com")
+    view = client.get("/api/billing/subscription").json()
+    assert view["portal_url"] == "https://buymeacoffee.com/clipper"
+    assert view["message"] == billing_routes.BMC_PORTAL_MESSAGE
+    r = client.post("/api/billing/subscription/cancel", headers=h)
+    assert r.status_code == 200 and r.json()["portal_url"] == view["portal_url"]
+    assert r.json()["message"] == view["message"]
+    saas_db.expire_all()
+    after = client.get("/api/billing/subscription").json()
+    assert after["subscription"]["cancel_at_period_end"] is True
+    assert after["portal_url"] == view["portal_url"] and after["message"] == view["message"]
+    # a non-BMC subscription gets no portal fields
+    from saas.billing import service
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    u = saas_db.query(User).filter_by(email="portal@example.com").one()
+    saas_db.add(Subscription(user_id=u.id, plan_slug="starter", interval="month", status="active", provider="dev",
+                             currency="USD", amount_minor=1500, monthly_credits=150))
+    saas_db.query(Subscription).filter_by(provider="bmc").update({"status": "canceled"})
+    saas_db.commit()
+    other = client.get("/api/billing/subscription").json()
+    assert other["portal_url"] is None and other["message"] is None
+    assert service.public_subscription(None) is None
+
+
 def test_refund_reverses_credits(client, core, saas_db, bmc):
     from saas.billing import ledger
 
