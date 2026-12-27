@@ -510,9 +510,31 @@ def _daily_cap(db: Session, user: User, now: datetime) -> None:
         raise ApiError(429, "too_many_posts", "That's the most posts we schedule for one account in a day.")
 
 
+def post_by_idempotency_key(db: Session, user_id: str, key: Optional[str]) -> Optional[PublishPost]:
+    if not key:
+        return None
+    return (db.query(PublishPost).filter(PublishPost.user_id == user_id, PublishPost.idempotency_key == key)
+            .order_by(PublishPost.created_at).first())
+
+
+def replay_post(db: Session, user_id: str, key: Optional[str],
+                fingerprint: Optional[str]) -> Optional[PublishPost]:
+    """#217: a retried keyed create returns the original post in any state; another payload is a 409."""
+    post = post_by_idempotency_key(db, user_id, key)
+    if post is None:
+        return None
+    if post.request_fingerprint != fingerprint:
+        raise ApiError(409, "idempotency_conflict",
+                       f"That Idempotency-Key was already used for post {post.id} with a different request.",
+                       post_id=post.id)
+    return post
+
+
 def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at: Any = None,
                 title: Optional[str] = None, caption: Optional[str] = None, tags: Optional[list] = None,
-                options: Optional[dict] = None, mode: str = "direct", via: str = "web") -> PublishPost:
+                options: Optional[dict] = None, mode: str = "direct", via: str = "web",
+                idempotency_key: Optional[str] = None,
+                request_fingerprint: Optional[str] = None) -> PublishPost:
     from ..jobs import service as jobs
 
     if user.status != "active":
@@ -560,12 +582,17 @@ def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at
                        status="scheduled", mode=mode, run_at=run_at, publish_at=publish_at,
                        requested_at=_parse_at(at) or now, title=t, caption=c, tags=g, options=clean,
                        dedupe_key=f"{clip.id}:{conn.id}", via=via if via in ("web", "api", "mcp", "autopilot") else "web",
+                       idempotency_key=idempotency_key or None, request_fingerprint=request_fingerprint,
                        created_at=now)
     db.add(post)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
+        # #217: a concurrent same-key create committed first (unique user+key): return theirs / 409 on mismatch.
+        existing = replay_post(db, user.id, idempotency_key, request_fingerprint)
+        if existing is not None:
+            return existing
         raise ApiError(409, "already_posted", f"This clip is already posted or queued for that "
                        f"{LABELS[platform]} account.")
     return post

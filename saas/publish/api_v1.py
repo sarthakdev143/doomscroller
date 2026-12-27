@@ -7,6 +7,8 @@ where they finish in TikTok's own app: TikTok's direct-post rules require our po
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -17,7 +19,7 @@ from ..auth import compat
 from ..auth.deps import ApiPrincipal, require_api_key
 from ..auth.errors import ApiError, ApiRoute
 from ..db import get_db
-from ..models.publish import LIVE_POST_STATUSES, POST_STATUSES, PublishConnection, PublishPost
+from ..models.publish import POST_STATUSES, PublishConnection, PublishPost
 from . import service
 
 router = APIRouter(prefix="/api/v1/publish", route_class=ApiRoute)
@@ -61,33 +63,37 @@ def list_posts(clip_id: Optional[str] = None, status: Optional[Literal[POST_STAT
     return {"posts": [_view(db, r) for r in rows], "next": rows[-1].id if len(rows) == limit else None}
 
 
+def _request_fingerprint(body: PostIn) -> str:
+    raw = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 @router.post("/posts", status_code=201)
 def create_post(body: PostIn, request: Request, p: ApiPrincipal = Depends(require_api_key("publish:write")),
                 db: Session = Depends(get_db)):
     _any(p)
-    compat.rate_limit(request, "publish_post", 60, 3600, key=f"user:{p.user_id}")
     from ..jobs.routes import _idempotency_key
 
     key = _idempotency_key(request)
-    live = (db.query(PublishPost)
-            .filter(PublishPost.user_id == p.user_id, PublishPost.clip_id == body.clip_id,
-                    PublishPost.connection_id == body.account_id, PublishPost.status.in_(LIVE_POST_STATUSES))
-            .order_by(PublishPost.created_at.desc()).first()) if key else None
-    if live is not None:
-        # Replay before create_post's caps/time/reconnect checks, so a retry after a lost 201 cannot be refused.
-        return _view(db, live)
+    fingerprint = _request_fingerprint(body) if key else None
+    # #217: replay before the rate limiter and create_post's caps/time checks, so a keyed retry in any state
+    # (even canceled/failed, whose dedupe_key is gone) returns the original post and never 429s.
+    replayed = service.replay_post(db, p.user_id, key, fingerprint)
+    if replayed is not None:
+        return _view(db, replayed)
+    compat.rate_limit(request, "publish_post", 60, 3600, key=f"user:{p.user_id}")
     try:
         post = service.create_post(db, p.user, clip_id=body.clip_id, connection_id=body.account_id, at=body.at,
                                    title=body.title, caption=body.caption, tags=body.tags, options=body.options,
-                                   mode="inbox", via="api")
+                                   mode="inbox", via="api", idempotency_key=key, request_fingerprint=fingerprint)
     except ApiError as exc:
-        # A retry carrying an Idempotency-Key after a lost 201: the clip's live post already holds the slot, so
-        # answer with it (as MCP post_clip does) instead of a conflict with no post id.
+        # A fresh key on a clip already live from a keyless create (web/MCP/legacy): answer with that post,
+        # as before, instead of a conflict with no post id.
         if exc.code != "already_posted" or not key:
             raise
         post = (db.query(PublishPost)
                 .filter(PublishPost.user_id == p.user_id, PublishPost.clip_id == body.clip_id,
-                        PublishPost.connection_id == body.account_id)
+                        PublishPost.connection_id == body.account_id, PublishPost.idempotency_key.is_(None))
                 .order_by(PublishPost.created_at.desc()).first())
         if post is None:
             raise
