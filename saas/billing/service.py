@@ -64,9 +64,11 @@ def add_months(dt: datetime, months: int) -> datetime:
 
 
 def from_unix(ts) -> Optional[datetime]:
+    if isinstance(ts, bool):
+        return None
     try:
         return datetime.fromtimestamp(int(ts), tz=timezone.utc)
-    except (TypeError, ValueError, OSError):
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
 
 
@@ -513,9 +515,12 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                                 amount_minor, currency, period_start: Optional[datetime],
                                 period_end: Optional[datetime], first: bool, collected_minor=None,
                                 collect_minor: Optional[int] = None, stale: bool = False,
-                                record_item: Optional[tuple[str, str, str, int]] = None) -> str:
+                                record_item: Optional[tuple[str, str, str, int]] = None,
+                                keep_lifecycle: bool = False) -> str:
     """A paid subscription period (first or renewal). Returns processed | duplicate | rejected.
-    `stale` (#223/#224) records the captured money only: no plan/period/lifecycle writes and no credits."""
+    `stale` (#223/#224) records the captured money only: no plan/period/lifecycle writes and no credits.
+    `keep_lifecycle` (#231/#232) grants a paid period that is older than a newer lifecycle snapshot while
+    preserving that snapshot's status/cancel flags (except incomplete, which a paid period activates)."""
     existing = existing_payment_for_ref(db, sub.provider, provider_ref)
     if existing is not None and existing.status in PAID_STATUSES:
         return "duplicate"
@@ -573,6 +578,10 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
         db.flush()
         return "processed"
 
+    keep = None
+    if keep_lifecycle:
+        keep = (sub.status, sub.cancel_at_period_end, sub.canceled_at,
+                user.plan_slug if user.plan_slug == "free" else None)  # Dodo on_hold dropped the plan to free
     now = utcnow()
     start = period_start or now
     end = period_end or add_months(start, 12 if sub.interval == "year" else 1)
@@ -593,6 +602,13 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     plan = catalog.get_plan(db, sub.plan_slug)
     payment.credits = sub.monthly_credits or (plan.monthly_credits if plan else 0)
     _after_first_payment(db, user, payment, collected_minor=collected_minor)
+    if keep is not None:
+        status, keep_cancel, keep_canceled_at, keep_free = keep
+        if status != "incomplete":
+            sub.status = status
+        sub.cancel_at_period_end, sub.canceled_at = keep_cancel, keep_canceled_at
+        if keep_free and status not in ("active", "incomplete"):
+            user.plan_slug = keep_free
     db.flush()
     return "processed"
 

@@ -201,6 +201,11 @@ def _snapshot_stale(sub: Subscription, created) -> bool:
             or (sub.last_snapshot_at is not None and created < sub.last_snapshot_at))
 
 
+def _snapshot_newer(sub: Subscription, created) -> bool:
+    """#231/#232/#224: an older paid event still grants its money/period but keeps the newer snapshot's lifecycle state."""
+    return created is not None and sub.last_snapshot_at is not None and created < sub.last_snapshot_at
+
+
 def _paid_stale(sub: Subscription, created, period_end=None) -> bool:
     """#223/#231: a paid invoice/charge is stale against the paid-grant watermark only; a newer
     snapshot event that granted nothing never makes a later-delivered renewal/switch stale. The one
@@ -259,6 +264,7 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
     # it never migrates the plan or trims/grants credits (the newer event already did that).
     start, end = _stripe_invoice_period(obj)
     stale = _paid_stale(sub, created, end)
+    snapshot_newer = _snapshot_newer(sub, created)
     keep_status = sub.status if stale else None
     keep_flags = (sub.cancel_at_period_end, sub.canceled_at) if stale else None
     keep_period = (sub.current_period_start, sub.current_period_end) if stale else None
@@ -308,7 +314,7 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
         amount_minor=obj.get("amount_paid"), currency=obj.get("currency"), period_start=start, period_end=end,
         first=(reason == "subscription_create"), collected_minor=obj.get("amount_paid"),
         collect_minor=paid_exact if stale_record else prorated_paid,
-        stale=stale_record, record_item=stale_item if stale_record else None)
+        stale=stale_record, record_item=stale_item if stale_record else None, keep_lifecycle=snapshot_newer)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)  # a rejected switch never leaves the sub half-migrated
     if result == "processed":
@@ -520,11 +526,13 @@ def _rp_subscription_charged(db: Session, payload: dict, created=None) -> tuple[
     first = sub.status == "incomplete"
     period_start, period_end = from_unix(ent.get("current_start")), from_unix(ent.get("current_end"))
     stale = _paid_stale(sub, created, period_end)
+    snapshot_newer = _snapshot_newer(sub, created)
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(pay["id"]), provider_payment_id=str(pay["id"]), amount_minor=pay.get("amount"),
         currency=pay.get("currency"), period_start=period_start,
         period_end=period_end, first=first, collected_minor=pay.get("amount"),
-        collect_minor=(service._exact_int(pay.get("amount")) if stale else None), stale=stale)
+        collect_minor=(service._exact_int(pay.get("amount")) if stale else None), stale=stale,
+        keep_lifecycle=snapshot_newer)
     if result == "processed" and not stale:
         _stamp_sub(sub, created)
     return result, sub.id
@@ -668,7 +676,8 @@ def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
 
 
 def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
-                 total=None, collected_minor=None, stale: bool = False, record_item=None) -> str:
+                 total=None, collected_minor=None, stale: bool = False, record_item=None,
+                 keep_lifecycle: bool = False) -> str:
     """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
     existing = _dodo_paid(db, dodo_payment_id)
     if existing is not None:
@@ -680,7 +689,7 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
         currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete",
         collected_minor=collected_minor, stale=stale,
         collect_minor=(service._exact_int(amount_minor) if stale else None),
-        record_item=record_item if stale else None)
+        record_item=record_item if stale else None, keep_lifecycle=keep_lifecycle)
     paid = _dodo_paid(db, dodo_payment_id) if result == "processed" and total is not None else None
     if paid is not None:
         paid.meta = {**(paid.meta or {}), "dodo_total": int(total)}  # with tax: scales a partial refund
@@ -746,6 +755,7 @@ def _dodo_payment_succeeded(db: Session, data: dict, created=None) -> tuple[str,
         # #232: payment.succeeded is a paid-money event ordered by the signed envelope timestamp;
         # a stale one records its captured money only and never mutates plan/period/link/cancel state.
         stale = _paid_stale(sub, created, end)
+        snapshot_newer = _snapshot_newer(sub, created)
         if linked and not stale:
             sub.provider_subscription_id = str(ext)
         amount = pre_tax
@@ -796,7 +806,7 @@ def _dodo_payment_succeeded(db: Session, data: dict, created=None) -> tuple[str,
                 record_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
         result = _dodo_charge(db, sub, str(data.get("payment_id")), amount_minor=amount, currency=data.get("currency"),
                               start=start, end=end, total=total, collected_minor=amount,
-                              stale=stale, record_item=record_item)
+                              stale=stale, record_item=record_item, keep_lifecycle=snapshot_newer)
         if before is not None and result != "processed":
             _restore_plan_state(sub, before)
         if result == "processed" and not stale:
@@ -829,6 +839,7 @@ def _dodo_subscription_renewed(db: Session, data: dict, created=None) -> tuple[s
         return "ignored", "no payment in event"
     start, end = _iso(data.get("previous_billing_date")), _iso(data.get("next_billing_date"))
     stale = _paid_stale(sub, created, end)
+    snapshot_newer = _snapshot_newer(sub, created)
     before = None
     mapped = None
     amount = service._exact_int(data.get("recurring_pre_tax_amount"))
@@ -845,7 +856,7 @@ def _dodo_subscription_renewed(db: Session, data: dict, created=None) -> tuple[s
     result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
                           currency=data.get("currency"), start=start, end=end,
                           collected_minor=data.get("recurring_pre_tax_amount"),
-                          stale=stale, record_item=record_item)
+                          stale=stale, record_item=record_item, keep_lifecycle=snapshot_newer)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)
     if result == "processed" and not stale:

@@ -185,6 +185,127 @@ def test_232_dodo_stale_plan_change_records_money_only_no_downgrade_or_trim(clie
     assert (paid.status, paid.amount_minor, paid.credits) == ("paid", 3900, 0)
 
 
+# ---- #231/#232/#224 newer snapshots survive delayed older paid events -----------------------------
+
+def test_231_stripe_delayed_older_renewal_keeps_newer_cancel_snapshot(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c7ordstripe@example.com")
+    pay = stripe_buy(client, saas_db, "c7ordstripe@example.com")
+    assert stripe_post(client, stripe_session(pay, sub="sub_c7ord_s")).json()["status"] == "processed"
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    assert stripe_post(client, stripe_invoice(
+        "in_c7ord_s1", "sub_c7ord_s", reason="subscription_create", amount=1500, start=t0, end=t0 + month,
+        created=base)).json()["status"] == "processed"
+    cancel = {"id": "evt_c7ord_sc", "type": "customer.subscription.updated", "created": base + 20,
+              "data": {"object": {"id": "sub_c7ord_s", "status": "active", "cancel_at_period_end": True}}}
+    assert stripe_post(client, cancel).json()["status"] == "processed"
+    renewal = stripe_invoice("in_c7ord_s2", "sub_c7ord_s", reason="subscription_cycle", amount=1500,
+                             start=t0 + month, end=t0 + 2 * month, created=base + 10)
+    r = stripe_post(client, renewal)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 2
+    assert ledger.balance(saas_db, u.id) == 300
+    paid = saas_db.query(Payment).filter_by(provider_order_id="in_c7ord_s2").one()
+    assert paid.status == "paid" and paid.credits == 150
+
+
+def test_232_dodo_delayed_older_renewal_keeps_newer_cancel_snapshot(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c7orddodo@example.com")
+    pay = _dodo_buy(client, saas_db, dodo, "c7orddodo@example.com")
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    first = dodo_pay(dodo, pay.provider_order_id, amount=1500, tax=150, sub_ext="sub_c7ord_d",
+                     charge_type="new", start=t0)
+    first["timestamp"] = _iso(base)
+    assert dodo_post(client, first).json()["status"] == "processed"
+    cancel = {"type": "subscription.cancelled", "timestamp": _iso(base + 20), "data": {
+        "payload_type": "Subscription", "subscription_id": "sub_c7ord_d", "status": "active",
+        "cancel_at_next_billing_date": True}}
+    assert dodo_post(client, cancel).json()["status"] == "processed"
+    renewal = _dodo_paid_event("sub_c7ord_d", "pay_c7ord_d2", total=1650, tax=150, charge_type="renewal",
+                               start=t0 + month, end=t0 + 2 * month, timestamp=base + 10)
+    r = dodo_post(client, renewal)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 2
+    assert ledger.balance(saas_db, u.id) == 300
+    paid = saas_db.query(Payment).filter_by(provider_order_id="pay_c7ord_d2").one()
+    assert paid.status == "paid" and paid.credits == 150
+
+
+def test_232_dodo_delayed_older_renewed_keeps_newer_on_hold_snapshot(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c7ordhold@example.com")
+    pay = _dodo_buy(client, saas_db, dodo, "c7ordhold@example.com")
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    first = dodo_pay(dodo, pay.provider_order_id, amount=1500, tax=150, sub_ext="sub_c7ord_h",
+                     charge_type="new", start=t0)
+    first["timestamp"] = _iso(base)
+    assert dodo_post(client, first).json()["status"] == "processed"
+    hold = _dodo_ended("sub_c7ord_h", "on_hold", timestamp=base + 20)
+    assert dodo_post(client, hold).json()["status"] == "processed"
+    renewal = _dodo_renewed("sub_c7ord_h", "pay_c7ord_h2", amount=1500, start=t0 + month,
+                            end=t0 + 2 * month, timestamp=base + 10)
+    r = dodo_post(client, renewal)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "past_due" and sub.canceled_at is not None
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 2
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    assert ledger.balance(saas_db, u.id) == 300
+    paid = saas_db.query(Payment).filter_by(provider_order_id="pay_c7ord_h2").one()
+    assert paid.status == "paid" and paid.credits == 150
+
+
+def test_224_razorpay_delayed_older_charge_keeps_newer_halted_snapshot(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Price, Subscription
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_c7ord"}
+    saas_db.commit()
+    u = make_user(saas_db, "c7ordrzp@example.com")
+    pay = _buy_in(client, "c7ordrzp@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    first = _sub_event("subscription.charged", ext, pay_id="pay_c7ord_r1", start=t0, end=t0 + month)
+    first["created_at"] = base
+    assert rzp_post(client, first, event_id="evt_c7ord_r1").json()["status"] == "processed"
+    halt = _sub_event("subscription.halted", ext)
+    halt["created_at"] = base + 20
+    assert rzp_post(client, halt, event_id="evt_c7ord_rh").json()["status"] == "processed"
+    saas_db.expire_all()
+    canceled_at = saas_db.get(Subscription, sub.id).canceled_at
+    renewal = _sub_event("subscription.charged", ext, pay_id="pay_c7ord_r2",
+                         start=t0 + month, end=t0 + 2 * month)
+    renewal["created_at"] = base + 10
+    r = rzp_post(client, renewal, event_id="evt_c7ord_r2")
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "past_due" and sub.canceled_at == canceled_at
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 2
+    assert ledger.balance(saas_db, u.id) == 300
+    paid = saas_db.query(Payment).filter_by(provider_payment_id="pay_c7ord_r2").one()
+    assert paid.status == "paid" and paid.credits == 150
+
+
 # ---- #233 ------------------------------------------------------------------------------------------
 
 def test_233_dodo_numeric_epoch_stale_cancel_is_ignored(client, core, saas_db, dodo):
@@ -252,7 +373,7 @@ def test_233_stripe_missing_or_unparseable_snapshot_timestamp_is_ignored(client,
     assert stripe_post(client, stripe_invoice(
         "in_c7miss_1", "sub_c7miss", reason="subscription_create", amount=1500, start=t0, end=t0 + month,
         created=base)).json()["status"] == "processed"
-    for bad in (None, "not-a-timestamp"):
+    for bad in (None, "not-a-timestamp", 10 ** 30):
         ev = {"id": f"evt_c7miss_{bad}", "type": "customer.subscription.updated",
               "data": {"object": {"id": "sub_c7miss", "status": "past_due", "cancel_at_period_end": True}}}
         if bad is not None:
