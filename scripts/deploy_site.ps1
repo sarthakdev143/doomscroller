@@ -7,6 +7,18 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# Fail the deploy loudly if the site origin stops answering with the right project (#121). A wrong-project
+# deploy once left the app origin serving the studio's files, redirecting every app path to itself.
+function Assert-Status([string]$Url, [int]$Want) {
+  $code = ""
+  for ($i = 0; $i -lt 5; $i++) {
+    $code = ((& curl.exe -s -o NUL -w "%{http_code}" --max-time 20 $Url) -join "").Trim()
+    if ($LASTEXITCODE -eq 0 -and $code -eq "$Want") { return }
+    Start-Sleep -Seconds 2
+  }
+  throw "deploy smoke failed: $Url answered $code, expected $Want"
+}
+
 $env:SAAS_ENV_FILE = ""
 $env:SAAS_BRAND_NAME = "doomscroller"
 $env:SAAS_PUBLIC_URL = "https://doomscroller-studio.pages.dev"
@@ -30,6 +42,7 @@ $env:SAAS_MAX_UPLOAD_GB = "5"
 # The app has its own origin, set in one place (edge-app\app-origin.json; docs/saas/go-live.md). The landing page's
 # API and MCP examples name it, and the export points every link into the app (sign in, start, Google) at it.
 $appProject = ([IO.File]::ReadAllText("$root\edge-app\app-origin.json") | ConvertFrom-Json).pages_project
+if ($appProject -ne "doomscroller-app") { throw "edge-app\app-origin.json names '$appProject'; expected doomscroller-app" }
 $env:SAAS_APP_URL = "https://$appProject.pages.dev"
 $env:SAAS_API_BASE_URL = "$env:SAAS_APP_URL/api/v1"
 # Fill these in when you have them (empty = that script is left out of the pages).
@@ -45,3 +58,9 @@ if ($LASTEXITCODE -ne 0) { throw "export failed" }
 Set-Location "$root\edge"
 npx --no-install wrangler pages deploy public --project-name doomscroller-studio --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { throw "deploy failed" }
+
+# Post-deploy smoke (#121): the studio origin and the app origin both still answer as themselves.
+Assert-Status "https://doomscroller-studio.pages.dev/" 200
+Assert-Status "$env:SAAS_APP_URL/healthz" 200
+Assert-Status "$env:SAAS_APP_URL/signup" 200
+Write-Host "deploy smoke ok: studio / and app /healthz, /signup answer 200"

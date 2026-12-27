@@ -15,7 +15,7 @@
 //   GET  /api/clips/{id}           the clip (download_url is the newest version)
 // Spec times are on the timeline of the spec's cut (the clip's own until the transcript is edited), whatever the
 // trim. A stored spec lists only what differs from the first render ({} = as first made).
-import { STATUS_LABEL, ago, api, el, plural } from "../api.js";
+import { STATUS_LABEL, ago, api, busy, el, plural } from "../api.js";
 import "../app-shell.js";
 import { ambient } from "../app-media.js";
 import { toast } from "../site.js";
@@ -52,6 +52,8 @@ const ui = {
   unavailable: $("[data-ed-unavailable]"),
   unavailableTitle: $("[data-ed-unavailable-title]"),
   unavailableText: $("[data-ed-unavailable-text]"),
+  retry: $("[data-ed-retry]"),
+  sourceNote: $("[data-ed-source-note]"),
   body: $("[data-ed-body]"),
   version: $("[data-version]"),
   compare: $("[data-compare]"),
@@ -182,7 +184,7 @@ function readEdit(raw) {
     language: String(raw.language || ""),
     captionPreview: raw.caption_preview === "hi" ? "hi" : "en",
     layout: raw.layout === "fill" ? "fill" : "framed",
-    sourceUrl: typeof preview.url === "string" ? preview.url : raw.preview_url || "",
+    sourceUrl: preview.url === null ? "" : typeof preview.url === "string" ? preview.url : raw.preview_url || "",
     cutaways: Array.isArray(preview.broll) ? preview.broll.filter(isObj)
       .map((c) => ({ at: finite(c.at, NaN), seconds: finite(c.seconds, 0), url: typeof c.url === "string" ? c.url : "" })) : [],
     burnedIn: Boolean(preview.burned_in),
@@ -520,17 +522,22 @@ function unavailable(err) {
   ui.body.hidden = true;
   ui.render.disabled = true;
   ui.download.hidden = err.status === 404;
+  ui.sourceNote.hidden = true;
   ui.state.textContent = "";
+  ui.retry.hidden = err.status === 404 || err.status === 409; // nothing a retry can fix
   ui.unavailable.hidden = false;
   ui.unavailableTitle.textContent = err.status === 404 ? "This clip isn’t here." : "This clip can’t be edited.";
   ui.unavailableText.textContent = err.status === 404
     ? "It may have been deleted, or it belongs to another account."
     : err.message || "Try again in a minute.";
+  ui.unavailableTitle.focus();
 }
 
 /* ---- loading ---------------------------------------------------------------------------------- */
 
 async function load() {
+  const retrying = !ui.unavailable.hidden;
+  ui.state.textContent = "Loading the clip…";
   let raw;
   try {
     [raw, clip] = await Promise.all([api(`/api/clips/${enc}/edit`), api(`/api/clips/${enc}`)]);
@@ -544,6 +551,9 @@ async function load() {
     unavailable({ status: 409, message: "This clip has no length to edit." });
     return;
   }
+  ui.unavailable.hidden = true;
+  ui.body.hidden = false;
+  ui.sourceNote.hidden = Boolean(edit.sourceUrl);
   firstLength = duration;
   ctx = {
     duration,
@@ -613,6 +623,7 @@ async function load() {
   onChange(store.state, "load");
   fillVersions();
   ui.play.disabled = false;
+  if (retrying) ui.play.focus(); // the Retry button just disappeared; land focus in the editor
   await showView("preview", { at: rendered.trim.start_s });
   // Renders started before this page loaded (another tab, or before a reload): follow them here.
   const running = formats.filter((f) => f.active).map((f) => f.active);
@@ -733,6 +744,7 @@ async function adoptRender(mine) {
 
 ui.undo.addEventListener("click", () => store?.undo());
 ui.redo.addEventListener("click", () => store?.redo());
+ui.retry.addEventListener("click", () => busy(ui.retry, () => load()));
 ui.render.addEventListener("click", render);
 ui.play.addEventListener("click", () => player.toggle());
 ui.mute.addEventListener("click", () => {

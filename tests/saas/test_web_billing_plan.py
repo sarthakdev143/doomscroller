@@ -1,0 +1,95 @@
+"""The plan line on /app/billing (saas/web/static/js/billing-plan.js), tested in node (#122, #123).
+
+planLine is pure so the branch order is asserted directly: past_due first, cancel_at_period_end before
+manual_renewal, canceled/incomplete honest, and only a live auto-renewing plan says "renews".
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+JS = ROOT / "saas" / "web" / "static" / "js"
+NODE = shutil.which("node")
+
+SPEC = r'''
+import assert from "node:assert/strict";
+import { planLine } from "./billing-plan.js";
+
+const end = "30 Sep 2026";
+const grace = "14 Oct 2026";
+const base = { status: "active", amount: "$15", interval: "month", label: "Monthly",
+  cancel_at_period_end: false, manual_renewal: false };
+
+// nothing to say without a subscription
+assert.deepEqual(planLine(null), { text: "", cancel: false, help: false });
+assert.deepEqual(planLine(undefined), { text: "", cancel: false, help: false });
+
+// a live plan says when it renews and when it ends
+let r = planLine(base, { end });
+assert.equal(r.text, "$15 a month · renews 30 Sep 2026");
+assert.equal(r.cancel, false); assert.equal(r.help, false);
+r = planLine({ ...base, interval: "year" }, { end });
+assert.equal(r.text, "$15 a year · renews 30 Sep 2026");
+
+// a manual pass says it renews by hand and can still be cancelled
+r = planLine({ ...base, manual_renewal: true, label: "30-day pass" }, { end });
+assert.equal(r.text, "30-day pass, ends 30 Sep 2026. Renews manually: we’ll email you 3 days before it ends.");
+assert.equal(r.cancel, false); assert.equal(r.help, false);
+
+// #122: cancel_at_period_end wins over manual_renewal, so a cancelled pass never says it renews
+r = planLine({ ...base, manual_renewal: true, cancel_at_period_end: true, label: "30-day pass" }, { end });
+assert.equal(r.text, "Ends 30 Sep 2026. You keep the minutes already added.");
+assert.equal(r.cancel, true);
+assert.ok(!/renews/i.test(r.text));
+r = planLine({ ...base, cancel_at_period_end: true }, { end });
+assert.equal(r.text, "Ends 30 Sep 2026. You keep the minutes already added.");
+assert.equal(r.cancel, true);
+
+// #123: past_due names the date the plan ends unless it clears, and never "renews <past date>"
+r = planLine({ ...base, status: "past_due", cancel_at_period_end: true, manual_renewal: true },
+  { end: "1 Sep 2026", grace });
+assert.equal(r.text, "Your last payment didn’t go through — your plan ends 14 Oct 2026 unless it clears.");
+assert.equal(r.cancel, true); assert.equal(r.help, true);
+assert.ok(!/renews/i.test(r.text));
+// no grace date sent: falls back to the period end; no dates at all: plain words, never invented
+r = planLine({ ...base, status: "past_due" }, { end });
+assert.equal(r.text, `Your last payment didn’t go through — your plan ends ${end} unless it clears.`);
+r = planLine({ ...base, status: "past_due" }, {});
+assert.equal(r.text, "Your last payment didn’t go through — your plan will end soon unless it clears.");
+
+// canceled and incomplete say what happened, offer support when the payment needs it, never claim a renewal
+r = planLine({ ...base, status: "canceled", manual_renewal: true, cancel_at_period_end: true }, { end });
+assert.equal(r.text, "Your plan has ended. You keep the minutes already added.");
+assert.equal(r.cancel, true); assert.equal(r.help, false);
+assert.ok(!/renews/i.test(r.text));
+r = planLine({ ...base, status: "incomplete" }, { end });
+assert.equal(r.text, "Your payment didn’t finish, so your plan isn’t active yet.");
+assert.equal(r.cancel, true); assert.equal(r.help, true);
+assert.ok(!/renews/i.test(r.text));
+
+console.log("ok");
+'''
+
+
+@pytest.mark.skipif(NODE is None, reason="node not installed")
+def test_plan_line_branches(tmp_path):
+    shutil.copyfile(JS / "billing-plan.js", tmp_path / "billing-plan.js")
+    (tmp_path / "package.json").write_text(json.dumps({"type": "module"}), encoding="utf-8")
+    (tmp_path / "spec.js").write_text(SPEC, encoding="utf-8")
+    r = subprocess.run([NODE, str(tmp_path / "spec.js")], capture_output=True, text=True, encoding="utf-8",
+                       cwd=tmp_path, stdin=subprocess.DEVNULL, timeout=60)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stderr or r.stdout
+
+
+def test_app_billing_uses_the_plan_line_and_grace_date():
+    js = (JS / "app-billing.js").read_text(encoding="utf-8")
+    assert 'from "./billing-plan.js"' in js and "planLine(subscription" in js
+    assert "grace_ends_at" in js
+    # the support mailto is shown for the states planLine marks as needing help, hidden otherwise
+    assert '[data-bill-help]' in js
+    assert "help.hidden = !line.help" in js and "help.hidden = true" in js

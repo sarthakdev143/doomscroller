@@ -1208,3 +1208,55 @@ def test_rzp_halted_before_first_charge_ages_out_and_unblocks_checkout(client, c
     r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
                     headers={**h, "CF-IPCountry": "IN"})
     assert r.status_code == 200, r.text
+
+
+def test_billing_return_reports_unmatched_instead_of_pending_for_a_foreign_or_unknown_id(client, core, saas_db):
+    """#127: an id that is not this account's gets its own notice, never a forever "pending"."""
+    make_user(saas_db, "return-a@example.com")
+    make_user(saas_db, "return-b@example.com")
+    a = _buy_in(client, "return-a@example.com", saas_db, kind="pack", slug="pack-60")
+    b = _buy_in(client, "return-b@example.com", saas_db, kind="pack", slug="pack-60")
+    login(client, "return-a@example.com")
+    # an open payment of their own is still pending: a webhook or reconciliation may yet settle it
+    r = client.get(f"/billing/return?payment_id={a.id}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app/billing?status=pending"
+    # an id that does not exist, or belongs to another account, is unmatched (not pending, not a 500)
+    for pid in ("pay_doesnotexist", b.id):
+        r = client.get(f"/billing/return?payment_id={pid}", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/app/billing?status=unmatched", pid
+    # signed out, the id is not looked up at all: still pending, and nothing about the id leaks
+    client.cookies.clear()
+    r = client.get(f"/billing/return?payment_id={b.id}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app/billing?status=pending"
+
+
+def test_public_subscription_says_when_a_past_due_plan_ends(client, core, saas_db):
+    """#123: the billing page gets the real grace end, so past_due never shows a stale renewal date."""
+    from datetime import datetime, timezone
+
+    from saas.billing import service
+    from saas.models.billing import Subscription
+
+    t0 = datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc)
+    cases = [
+        ("grace", dict(status="past_due", current_period_end=t0, canceled_at=None, cancel_at_period_end=False),
+         (t0 + service.PAST_DUE_GRACE).isoformat()),
+        ("cancelled", dict(status="past_due", current_period_end=t0, canceled_at=None, cancel_at_period_end=True),
+         t0.isoformat()),
+        ("halted", dict(status="past_due", current_period_end=None, canceled_at=t1, cancel_at_period_end=False),
+         (t1 + service.PAST_DUE_GRACE).isoformat()),
+        ("active", dict(status="active", current_period_end=t0, canceled_at=None, cancel_at_period_end=False), None),
+    ]
+    for i, (who, fields, expected) in enumerate(cases):
+        email = f"{who}-grace@example.com"
+        u = make_user(saas_db, email)
+        sub = Subscription(user_id=u.id, plan_slug="starter", interval="month", provider="stripe",
+                           provider_subscription_id=f"sub_{who}_{i}", currency="USD", amount_minor=1500,
+                           monthly_credits=150, current_period_start=t0 - timedelta(days=30), **fields)
+        saas_db.add(sub)
+        saas_db.commit()
+        login(client, email)
+        got = client.get("/api/billing/subscription").json()["subscription"]
+        assert got["status"] == fields["status"], who
+        assert got["grace_ends_at"] == expected, who

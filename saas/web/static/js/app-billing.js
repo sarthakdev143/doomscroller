@@ -1,6 +1,7 @@
 // /app/billing: balance, plan and subscription, buy buttons from the catalog, promo code, the ledger.
 import { api, busy, dateTime, el, fail, plural } from "./api.js";
 import { balanceParts, me } from "./app-shell.js";
+import { planLine } from "./billing-plan.js";
 import { toast } from "./site.js";
 
 const $ = (sel) => document.querySelector(sel);
@@ -173,11 +174,13 @@ function renderBalance() {
 function renderPlan() {
   const subLine = $("[data-bill-sub]");
   const cancel = $("[data-bill-cancel]");
+  const help = $("[data-bill-help]");
   if (subFailed) {
     $("[data-bill-plan]").textContent = "";
     subLine.textContent = "Couldn’t load your plan. ";
     subLine.append(retryButton(load));
     cancel.hidden = true;
+    help.hidden = true;
     return;
   }
   const freeOnly = account ? balanceParts(account).unit.startsWith("free") : false;
@@ -185,15 +188,15 @@ function renderPlan() {
   if (!subscription) {
     subLine.textContent = freeOnly ? "" : "Pay as you go.";
     cancel.hidden = true;
+    help.hidden = true;
     return;
   }
   const end = subscription.current_period_end ? dateTime(subscription.current_period_end) : "";
-  subLine.textContent = subscription.manual_renewal
-    ? `${subscription.label}, ends ${end}. Renews manually: we'll email you 3 days before it ends.`
-    : subscription.cancel_at_period_end
-      ? `Ends ${end}. You keep the minutes already added.`
-      : `${subscription.amount} a ${subscription.interval === "year" ? "year" : "month"} · renews ${end}`;
-  cancel.hidden = subscription.cancel_at_period_end || subscription.status === "canceled";
+  const grace = subscription.grace_ends_at ? dateTime(subscription.grace_ends_at) : "";
+  const line = planLine(subscription, { end, grace });
+  subLine.textContent = line.text;
+  cancel.hidden = line.cancel;
+  help.hidden = !line.help;
 }
 
 $("[data-bill-cancel]").addEventListener("click", async (e) => {

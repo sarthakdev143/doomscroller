@@ -2,6 +2,7 @@
 // plain words, and the queue by day with skip, edit and post now. Every rule is the server's (/api/autopilot).
 import { api, busy, el, fail, plural } from "./api.js";
 import "./app-shell.js";
+import { clampDaily } from "./autopilot-plan.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const tpl = $("[data-ap-channel-tpl]");
@@ -26,11 +27,17 @@ function fill(form, ch) {
   const f = form.elements;
   const o = ch.options || {};
   f.enabled.checked = !!ch.enabled;
+  const daily = clampDaily(ch.daily_posts, overview.plan.daily_posts);
   f.daily_posts.textContent = "";
-  for (let n = 1; n <= Math.max(1, overview.plan.daily_posts); n += 1) {
+  for (let n = 1; n <= daily.max; n += 1) {
     f.daily_posts.append(el("option", { value: n, text: plural(n, "Short", "Shorts") }));
   }
-  f.daily_posts.value = String(ch.daily_posts);
+  f.daily_posts.value = String(daily.value);
+  const dailyNotice = $("[data-ap-daily-notice]", form);
+  dailyNotice.textContent = daily.over
+    ? `Saved at ${plural(daily.wanted, "Short", "Shorts")} a day, but your plan allows ${plural(daily.max, "Short", "Shorts")}. Saving keeps ${plural(daily.value, "Short", "Shorts")} a day.`
+    : "";
+  reveal(dailyNotice, daily.over);
   f.post_times.value = (ch.post_times || []).join(", ");
   f.clips.value = o.clips === "auto" ? "" : o.clips;
   f.clips.placeholder = "As many as the video holds";
@@ -196,7 +203,8 @@ function editRow(item, base) {
 function table(items) {
   return el("div", { class: "table-wrap" }, el("table", { class: "table" },
     el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "num", text: "Time" }), el("th", { scope: "col", text: "Short" }),
-      el("th", { scope: "col", text: "Status" }), el("th", { scope: "col", text: "" }))),
+      el("th", { scope: "col", text: "Status" }),
+      el("th", { scope: "col", class: "actions" }, el("span", { class: "visually-hidden", text: "Actions" })))),
     el("tbody", {}, items.map(itemRow))));
 }
 

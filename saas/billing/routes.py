@@ -115,7 +115,9 @@ def billing_return(request: Request, payment_id: Optional[str] = None, ref: Opti
                 razorpay_sync.reconcile(db, p)
             elif p.provider == "dodo":
                 dodo_sync.reconcile(db, p)
-        if p is not None:
+        if p is None:
+            status = "unmatched"  # an id that is not this account's: never wait forever on "pending"
+        else:
             status = "paid" if p.status == "paid" else ("failed" if p.status in ("failed", "canceled") else "pending")
     return RedirectResponse(f"/app/billing?status={status}", status_code=303)
 

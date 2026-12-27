@@ -341,6 +341,23 @@ def _clear_previous(out: Path) -> None:
     manifest.unlink()
 
 
+# Pages an older export wrote before the manifest existed (or before they were dropped), never in anyone's list.
+# Only these files are removed, never anything else in the folder or _redirects; empty parent folders go too.
+LEGACY_STALE = ("waitlist/thanks/index.html",)
+
+
+def _clear_legacy(out: Path) -> None:
+    out_dir = out.resolve()
+    for rel in LEGACY_STALE:
+        path = out / rel  # never resolved: unlink a symlink itself, not what it points at
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+            folder = path.parent
+            while folder.resolve() != out_dir and out_dir in folder.resolve().parents and not any(folder.iterdir()):
+                folder.rmdir()
+                folder = folder.parent
+
+
 def exported_asset(out: Path):
     """asset() for the export: '/static/x.css' -> '/static/x.css?v=<hash of the exported bytes>'.
 
@@ -475,6 +492,7 @@ def export(out: Path, *, brand: str, public_url: str, support_email: str = "", g
     if not isinstance(previous_lastmod, dict):
         previous_lastmod = {}
     _clear_previous(out)
+    _clear_legacy(out)
 
     if landing == "d":
         d_media(strict=True)  # before anything is written: the home page never ships footage without its words

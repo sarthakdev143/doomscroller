@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 
@@ -204,6 +205,18 @@ def test_billing_status_notices(signed_in):
     assert "Payment received" in signed_in.get("/app/billing?status=paid").text
     assert "didn’t go through" in signed_in.get("/app/billing?status=failed").text
     assert "Payment received" not in signed_in.get("/app/billing?status=bogus").text
+    # #127: an unmatched payment id gets its own notice pointing at support, never a forever "pending"
+    unmatched = signed_in.get("/app/billing?status=unmatched").text
+    assert "match that payment" in unmatched and "with your payment id" in unmatched
+    assert 'data-track="billing-unmatched-support"' in unmatched and 'href="mailto:' in unmatched
+    assert "match that payment" not in signed_in.get("/app/billing?status=bogus").text
+
+
+def test_billing_page_offers_past_due_support(signed_in):
+    """#123: the plan line can ask for help, and the page carries the support mailto it reveals."""
+    html = signed_in.get("/app/billing").text
+    assert "data-bill-help hidden" in html
+    assert 'data-track="billing-pay-support"' in html and 'href="mailto:' in html
 
 
 def test_developers_page_points_at_this_deployment(signed_in):
@@ -212,6 +225,49 @@ def test_developers_page_points_at_this_deployment(signed_in):
     html = signed_in.get("/app/developers").text
     assert f"{settings.public_url.rstrip('/')}/mcp" in html
     assert "dsk_live_YOUR_KEY" in html and "claude mcp add --transport http" in html
+
+
+def test_developers_page_offers_key_expiry_and_names_secrets(signed_in):
+    """#124 and #131: pick an expiry on create, show an Expires column, and name the secret being shown."""
+    html = signed_in.get("/app/developers").text
+    select = html[html.index('name="expires_in_days"'):]
+    select = select[:select.index("</select>")]
+    assert 'data-track="dev-key-expiry"' in select
+    for value, label in (("", "Never"), ("30", "In 30 days"), ("90", "In 90 days"), ("365", "In 1 year")):
+        assert f'<option value="{value}">{label}</option>' in select
+    assert '<th scope="col">Expires</th>' in html and 'colspan="6"' in html
+    assert "data-key-new-title" in html and "data-hook-new-title" in html
+
+
+def test_developers_script_covers_expiry_expired_keys_and_rotation():
+    root = Path(__file__).resolve().parents[2]
+    js = (root / "saas" / "web" / "static" / "js" / "app-developers.js").read_text(encoding="utf-8")
+    # create sends the chosen expiry, and omits it for "Never"
+    assert "if (days) body.expires_in_days = Number(days);" in js
+    # expired keys are shown expired (not as live) and get no rotate button
+    assert "Date.parse(k.expires_at) <= Date.now()" in js
+    assert "`Expired ${dateTime(k.expires_at)}`" in js
+    assert "if (!expired) {" in js
+    # rotate confirms first, posts to the rotate endpoint and labels the one-time secret with the key name
+    assert "Rotate the key" in js and "/api/keys/${encodeURIComponent(k.id)}/rotate" in js
+    assert 'showKeySecret(res.key, res.name || k.name, "rotated")' in js
+    assert 'action === "rotated"' in js and "rotated. The old key stops working now" in js
+    # webhook signing secrets name the endpoint and whether they were created or rotated
+    assert 'showSecret(res.secret, h.url, "rotated")' in js
+    assert 'showSecret(res.secret, res.endpoint?.url || url, "created")' in js
+    assert "Signing secret for ${url} rotated." in js and "Signing secret for ${url} created." in js
+
+
+def test_settings_delete_copy_matches_privacy_retention(signed_in):
+    """#132: the delete copy says what the privacy policy says is kept after deletion."""
+    root = Path(__file__).resolve().parents[2]
+    privacy = (root / "saas" / "web" / "templates" / "legal" / "privacy.html").read_text(encoding="utf-8")
+    settings = signed_in.get("/app/settings").text
+    for text, where in ((privacy, "privacy"), (settings, "settings")):
+        flat = " ".join(text.split())
+        assert "payment records as tax law requires" in flat, where
+        assert "one-way hash of your email" in flat, where
+    assert "Deleting can’t be undone." in settings
 
 
 def test_new_job_page_offers_every_contract_option(signed_in):

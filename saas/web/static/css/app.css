@@ -2130,9 +2130,9 @@ ul.notes {
     font-size: 13px;
   }
 
-  /* API keys: the name and its revoke button, then the key, its scopes, when it was last used */
+  /* API keys: the name and its buttons, then the key, its scopes, when it was last used and when it expires */
   .table--keys tr {
-    grid-template-areas: "name actions" "key actions" "scopes scopes" "used used";
+    grid-template-areas: "name actions" "key actions" "scopes scopes" "used used" "expires expires";
     align-items: center;
   }
 
@@ -2151,6 +2151,11 @@ ul.notes {
 
   .table--keys .t-used {
     grid-area: used;
+    font-size: 13px;
+  }
+
+  .table--keys .t-expires {
+    grid-area: expires;
     font-size: 13px;
   }
 
