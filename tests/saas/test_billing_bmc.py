@@ -344,6 +344,52 @@ def test_subscription_view_portal_copy_follows_the_bmc_membership_state(client, 
     assert body2["subscription"]["cancel_at_period_end"] is True and body2["subscription"]["status"] == "active"
 
 
+def test_bmc_paused_then_cancelled_at_period_end_gets_the_ending_copy(client, core, saas_db, bmc):
+    """#245: started -> paused (past_due) -> cancelled with cancel_at_end=true is reachable; the membership
+    ends at period end regardless, so the ending copy wins over update-payment in both GET and POST."""
+    from datetime import timedelta
+
+    from saas.billing import routes as billing_routes, service
+    from saas.common import utcnow
+    from saas.models.billing import Subscription
+    from saas.models.core import User
+
+    t0 = time.time() - 3600
+    now = int(time.time())
+    u = make_user(saas_db, "paused-ended@example.com")
+    assert send(client, "membership.started", membership(342, "paused-ended@example.com", start=t0),
+                created=now - 10).json()["status"] == "processed"
+    assert send(client, "membership.paused",
+                membership(342, "paused-ended@example.com", start=t0, status="paused"),
+                created=now - 5).json()["status"] == "processed"
+    cancelled = membership(342, "paused-ended@example.com", start=t0, status="canceled", cancel_at_end="true")
+    assert send(client, "membership.cancelled", cancelled, created=now).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).filter_by(provider="bmc").one()
+    assert sub.status == "past_due" and sub.cancel_at_period_end is True
+    h = login(client, "paused-ended@example.com")
+    view = client.get("/api/billing/subscription").json()
+    assert view["subscription"]["status"] == "past_due"
+    assert view["subscription"]["cancel_at_period_end"] is True
+    assert view["subscription"]["grace_ends_at"] == view["subscription"]["current_period_end"]
+    assert view["portal_url"] == "https://buymeacoffee.com/clipper"
+    assert view["message"] == billing_routes.BMC_PORTAL_CANCELLED_MESSAGE
+    assert "already cancelled" in view["message"] and "Update your payment" not in view["message"]
+    r = client.post("/api/billing/subscription/cancel", headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["portal_url"] == view["portal_url"]
+    assert body["message"] == billing_routes.BMC_PORTAL_CANCELLED_MESSAGE
+    assert body["subscription"]["status"] == "past_due"
+    assert body["subscription"]["cancel_at_period_end"] is True
+    # already cancelled: the period-end sweep ends it at period end, not after the past_due grace
+    assert service.expire_ended_subscriptions(saas_db, utcnow() + timedelta(days=31)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+
+
 def test_active_bmc_cancel_click_never_traps_the_next_renewal(client, core, saas_db, bmc):
     """#212: the cancel endpoint gives portal guidance only; it must not flag the BMC sub, so the period-end
     sweep never ends a membership BMC is still billing and the next paid renewal still fulfils."""

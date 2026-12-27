@@ -548,9 +548,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   user at period end: Stripe/Dodo are cancelled at the provider and flagged, BMC memberships are left
   unchanged (never flagged locally, since BMC keeps billing until cancelled there and a later BMC renewal
   must still fulfil) and the response carries the BMC `portal_url` (the configured `SAAS_BMC_PAGE_URL` or
-  the mapped plan's `bmc_url`) plus a state-specific message: finish cancellation on BMC for an active
-  membership, update the payment at BMC for a `past_due` one, or "already cancelled" when
-  `cancel_at_period_end` is set (#243). A
+  the mapped plan's `bmc_url`) plus a state-specific message: "already cancelled" when
+  `cancel_at_period_end` is set (even if `past_due`: it ends at period end regardless, #243/#245), else
+  finish cancellation on BMC for an active membership or update the payment at BMC for a `past_due` one. A
   provider-confirmed plan switch (a BMC membership for a new period mapped to another plan, Stripe
   `invoice.paid` with `billing_reason=subscription_update`, Dodo `payment.succeeded` with
   `charge_type=plan_change`) migrates the subscription to the new plan, credits, interval and
@@ -599,9 +599,9 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `GET /api/billing/ledger?limit=&before=` → `{balance, entries: [{id, kind, amount, balance_after,
   free_minutes, free_shorts, note, job_id, created_at}], next}`, `GET /api/billing/subscription` →
   `{subscription|null, plan, portal_url, message}` (`portal_url`/`message` are set for a BMC membership, so the
-  page keeps the BMC portal link across reloads; #243: `message` matches the membership state — cancel
-  guidance for active, update-payment guidance for `past_due`, "already cancelled" for
-  `cancel_at_period_end`),
+  page keeps the BMC portal link across reloads; #243: `message` matches the membership state — "already
+  cancelled" for `cancel_at_period_end` (takes precedence over `past_due`, #245), else cancel guidance for
+  active or update-payment guidance for `past_due`),
   `POST /api/billing/subscription/cancel` → `{ok, subscription, subscriptions, portal_url, message}` (cancels
   non-BMC live subscriptions at period end; BMC memberships are unchanged and `portal_url`/message point
   the member at BMC per that same state; the billing page hides the in-app cancel for any live BMC

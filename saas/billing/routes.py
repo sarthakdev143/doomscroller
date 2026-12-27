@@ -92,11 +92,12 @@ def cancel(request: Request, user: User = Depends(require_user), db: Session = D
 
 
 def _bmc_portal_message(sub: Subscription) -> str:
-    """#243: portal guidance matches the membership state (past_due first, as planLine does)."""
-    if sub.status == "past_due":
-        return BMC_PORTAL_PAST_DUE_MESSAGE
+    """#243/#245: portal guidance matches the membership state. An already cancelled membership ends at
+    period end regardless of past_due, so the ending copy wins (as planLine does)."""
     if sub.cancel_at_period_end:
         return BMC_PORTAL_CANCELLED_MESSAGE
+    if sub.status == "past_due":
+        return BMC_PORTAL_PAST_DUE_MESSAGE
     return BMC_PORTAL_MESSAGE
 
 
