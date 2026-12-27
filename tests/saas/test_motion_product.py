@@ -519,6 +519,51 @@ def test_the_check_applies_only_sure_fixes_and_flags_the_rest(monkeypatch):
     assert all(c["flagged"] for c in out["checks"].values()) and out["post"]["title"] == "Moon"
 
 
+@pytest.mark.parametrize("bad", [
+    {"claims": 5},
+    {"claims": {"x": 1}},
+    {"claims": "not-a-list"},
+    {"claims": ["junk", 5, None]},
+    {"claims": ["junk", 5, None], "post": "nope"},
+    ["not", "a", "dict"],
+    "text",
+])
+def test_a_malformed_check_reply_degrades_to_unchecked_every_beat(monkeypatch, bad):
+    """#254: a valid-JSON reply of the wrong shape must never crash check(); every beat is unchecked."""
+    from app.clipper import ai
+    from app.motion import review
+
+    script = _facts()
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: bad)
+    out = review.check(script, topic="moon", lang="en")
+    assert out["script"] == script
+    assert set(out["checks"]) == {b["id"] for b in review.beats(script)}
+    assert all(c["verdict"] == "unchecked" and c["flagged"] for c in out["checks"].values())
+    assert out["post"]["title"] == "Moon"
+
+
+def test_a_claim_with_odd_field_types_is_coerced_not_crashed(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    reply = {"claims": [{"id": "scenes.1", "verdict": ["ok"], "confidence": {"n": 1}, "note": {"a": 1},
+                         "source": 5, "fix": ["nope"]}, "junk", 5, None]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(_facts(), topic="moon", lang="en")
+    entry = out["checks"]["scenes.1"]
+    assert entry["verdict"] == "unsure" and entry["confidence"] == 0 and entry["flagged"]
+    assert entry["source"] == "5" and out["checks"]["scenes.0"]["verdict"] == "unchecked"
+
+
+def test_a_malformed_rewrite_reply_returns_none_instead_of_raising(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    for bad in (["not", "a", "dict"], "text", {"beat": "not-a-dict"}, {"beat": None}):
+        monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: bad)
+        assert review.rewrite(_facts(), "scenes.1", topic="moon", lang="en", tone="curious") is None
+
+
 def test_a_fix_the_template_cannot_take_is_not_applied(monkeypatch):
     from app.clipper import ai
     from app.motion import review
