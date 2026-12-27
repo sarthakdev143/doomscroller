@@ -96,6 +96,10 @@ AUTH_ERRORS: dict[str, dict] = {
         "kicker": "Different account", "title": "That’s a different Google account.",
         "message": "To confirm it’s you, choose the Google account you’re signed in with ({hint}).",
         "retry": "Choose that account", "links": [{"href": "/app", "label": "Back to the app", "track": "app"}]},
+    "generic_failed": {
+        "kicker": "Didn’t finish", "title": "Sign-in didn’t finish.",
+        "message": "Something went wrong while signing you in. Start again, or email us if it keeps happening.",
+        "retry": "", "links": [_HOME, _support_link()]},
 }
 
 
@@ -108,7 +112,7 @@ def _error_page(request: Request, db: Session, user: Optional[User], code: str):
     if code == "reauth_other_account" and user is not None:
         hint = policy.mask_email(user.email)
     if code not in AUTH_ERRORS:
-        code = "google_failed"
+        code = "generic_failed"
     problem = dict(AUTH_ERRORS[code], code=code)
     problem["message"] = problem["message"].replace("{hint}", hint or "your account")
     return _auth_page(request, "auth/error.html", "auth-error", problem=problem, retry_next=nxt,

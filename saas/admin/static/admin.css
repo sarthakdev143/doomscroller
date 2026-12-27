@@ -981,8 +981,8 @@ a.adm-stat:hover .adm-stat-value {
     overflow-wrap: anywhere;
   }
 
-  /* the column's name sits beside the cell's content, which flows as it does in a table (a status and its invite
-     code stay together, not one per grid cell with the second under the name) */
+  /* the column's name sits beside the cell's content, which flows as it does in a table (a status and its detail
+     stay together, not one per grid cell with the second under the name) */
   .adm-table td[data-label] {
     position: relative;
     padding-left: calc(6.5rem + 12px);

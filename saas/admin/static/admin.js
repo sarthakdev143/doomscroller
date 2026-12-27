@@ -5,7 +5,7 @@
  *  data-confirm       asks first; data-redirect goes somewhere after success, else the page reloads
  *  table[data-live]   polls that URL every 5s and redraws the rows (text only, never HTML)
  *  tr[data-href]      the whole row is a link
- *  [data-copy-text]   copies that text (an invite link) to the clipboard, or shows it to copy by hand
+ *  [data-copy-text]   copies that text to the clipboard, or shows it to copy by hand
  *  table.adm-table    each cell carries its column's name (data-label), so on a phone a row stacks as name/value
  *                     pairs instead of the table scrolling sideways; live tables are relabelled as they redraw
  */

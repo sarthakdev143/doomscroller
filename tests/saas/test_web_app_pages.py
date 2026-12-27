@@ -119,6 +119,21 @@ def test_login_handles_mfa_token_next_and_notices(client):
     assert "data-mfa-form" in html and 'name="code"' in html
 
 
+def test_unknown_login_error_renders_a_distinct_generic_page(client):
+    """#18: an unknown ?error= code must not be mislabelled as a Google failure."""
+    r = client.get("/login?error=bogus_code_xyz")
+    assert r.status_code == 200
+    assert 'data-auth-error="generic_failed"' in r.text
+    assert "Something went wrong between us and Google" not in r.text
+    assert 'href="/"' in r.text and 'href="mailto:' in r.text
+    assert "bogus_code_xyz" not in r.text
+
+
+def test_known_login_error_still_renders_its_own_page(client):
+    r = client.get("/login?error=google_failed")
+    assert r.status_code == 200 and 'data-auth-error="google_failed"' in r.text
+
+
 def test_google_button_only_when_configured(client, monkeypatch):
     assert "/auth/google/start" not in client.get("/login").text
     from saas.auth import google

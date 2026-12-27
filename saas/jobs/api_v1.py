@@ -105,9 +105,12 @@ def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_
 @router.get("/jobs")
 def list_jobs(status: Optional[str] = None, limit: int = 20, before: Optional[str] = None,
               p: ApiPrincipal = Depends(require_api_key("jobs:read")), db: Session = Depends(get_db)):
-    rows = service.list_jobs(db, p.user_id, status=status, limit=limit, before=before)
+    cap = max(1, min(limit, 100))
+    rows = service.list_jobs(db, p.user_id, status=status, limit=cap + 1, before=before)
+    has_more = len(rows) > cap
+    rows = rows[:cap]
     return {"jobs": [service.job_view(db, j, include_clips=False) for j in rows],
-            "next": rows[-1].id if len(rows) == max(1, min(limit, 100)) else None}
+            "next": rows[-1].id if has_more else None}
 
 
 @router.get("/jobs/{job_id}")
@@ -163,9 +166,12 @@ def remake(job_id: str, request: Request, p: ApiPrincipal = Depends(require_api_
 @router.get("/clips")
 def list_clips(job_id: Optional[str] = None, limit: int = 50, before: Optional[str] = None,
                p: ApiPrincipal = Depends(require_api_key("clips:read")), db: Session = Depends(get_db)):
-    rows = service.list_clips(db, p.user_id, job_id=job_id, limit=limit, before=before)
+    cap = max(1, min(limit, 200))
+    rows = service.list_clips(db, p.user_id, job_id=job_id, limit=cap + 1, before=before)
+    has_more = len(rows) > cap
+    rows = rows[:cap]
     return {"clips": [service.clip_view(c, signed=True) for c in rows],
-            "next": rows[-1].id if len(rows) == max(1, min(limit, 200)) else None}
+            "next": rows[-1].id if has_more else None}
 
 
 @router.get("/clips/{clip_id}")

@@ -143,6 +143,13 @@ def test_secret_paths_and_query_strings_are_redacted(client, saas_db, notice):
     assert token not in stored and "a@b.c" not in stored
 
 
+def test_removed_invite_path_is_not_redacted():
+    """#19: waitlist/invite are gone; /invite/<segment> is not a secret path any more."""
+    from saas.tracking.ingest import clean_path
+
+    assert clean_path("/invite/AbCdEfGhIjKl") == "/invite/AbCdEfGhIjKl"
+
+
 def test_props_are_capped_primitives(client, saas_db, notice):
     from saas.models.tracking import TrackEvent
 

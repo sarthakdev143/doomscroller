@@ -2,9 +2,8 @@
 
 A-M1 (2026-12-25 audit): the event is written inside a SAVEPOINT of the caller's session.
 Committing or rolling back the caller's whole transaction from a logging helper silently
-persists (or destroys) unrelated work — e.g. a blocked signup used to commit an invite
-redemption flushed earlier in the same request, consuming the invite while refusing the
-signup (CRITIQUE.md A-M1).
+persists (or destroys) unrelated work — e.g. a blocked signup used to commit work flushed
+earlier in the same request while refusing the signup (CRITIQUE.md A-M1).
 
 Semantics:
 - `commit=False` (default): the event joins the caller's transaction. If the caller later

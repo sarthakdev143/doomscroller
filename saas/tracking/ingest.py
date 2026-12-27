@@ -44,7 +44,7 @@ TYPES = STORED | AGGREGATE_ONLY
 VITALS = {"LCP", "CLS", "INP", "FCP", "TTFB"}
 
 _TOKENISH = re.compile(r"^[A-Za-z0-9_\-]{20,}$")
-_SECRET_PATHS = re.compile(r"^/(reset|verify-email|verify|invite|magic|auth/[^/]+/callback)(/|$)")
+_SECRET_PATHS = re.compile(r"^/(reset|verify-email|verify|magic|auth/[^/]+/callback)(/|$)")
 _KEEP_QUERY = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "gclid",
                "fbclid", "msclkid", "ttclid", "li_fat_id", "via")
 
