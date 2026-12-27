@@ -30,7 +30,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import or_, update
+from sqlalchemy import and_, or_, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.clipper import languages
@@ -135,10 +135,13 @@ def customer_note(warning: str) -> str:
 
 class Worker:
     def __init__(self, engine: Optional[Engine] = None, *, session_factory: sessionmaker = SessionLocal,
-                 worker_id: Optional[str] = None, stop_event: Optional[threading.Event] = None):
+                 worker_id: Optional[str] = None, stop_event: Optional[threading.Event] = None,
+                 privileged: bool = False):
         self.engine = engine or get_engine()
         self.sessions = session_factory
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
+        # privileged: settles jobs it did not claim (the render monitor's finalizer: worker_id "render").
+        self.privileged = privileged
         self.stop = stop_event or threading.Event()
         self._last_maintenance = 0.0
         self._last_retention = 0.0
@@ -180,7 +183,10 @@ class Worker:
     def _update(self, job_id: str, **values) -> int:
         db = self.sessions()
         try:
-            res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES)).values(**values))
+            cond = [Job.id == job_id, Job.status.in_(RUNNING_STATUSES)]
+            if not self.privileged:  # only the worker that owns the claim may write it
+                cond.append(Job.worker_id == self.worker_id)
+            res = db.execute(update(Job).where(*cond).values(**values))
             db.commit()
             return int(res.rowcount or 0)
         finally:
@@ -496,6 +502,12 @@ class Worker:
         try:
             job = db.get(Job, job_id)
             if job is None or job.status not in RUNNING_STATUSES:
+                # The job ended while the engine ran: no row will name the new files, so remove them. A queued
+                # retry overwrites the same deterministic path itself; do not race a replacement worker.
+                if job is None or job.status in FINAL_STATUSES:
+                    storage.remove_file(storage.relative(vid))
+                    if thumb_rel:
+                        storage.remove_file(thumb_rel)
                 return
             clip = (db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id,
                                           Clip.deleted_at.is_(None)).one_or_none())
@@ -513,11 +525,27 @@ class Worker:
                                                meter=result.get("meter"))
                 return
             now = utcnow()
-            res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
+            cond = [Job.id == job_id, Job.status.in_(RUNNING_STATUSES), Job.cancel_requested.is_(False)]
+            if not self.privileged:  # only the worker that owns the claim may settle it
+                cond.append(Job.worker_id == self.worker_id)
+            res = db.execute(update(Job).where(*cond)
                              .values(status="done", stage="done", progress=1.0, finished_at=now,
                                      credits_charged=job.credits_reserved, meter=_safe_meter(result.get("meter"))))
-            if res.rowcount != 1:
+            if res.rowcount != 1:  # a cancel landed after the check above: drop the new files and end canceled
                 db.rollback()
+                state = db.query(Job.worker_id, Job.status, Job.cancel_requested).filter(Job.id == job_id).one_or_none()
+                if state is not None and not self.privileged:
+                    owner, status, canceled = state
+                    if status in RUNNING_STATUSES and owner != self.worker_id:
+                        return  # another worker re-claimed it: its files and state are not ours to touch
+                    if status not in FINAL_STATUSES and not canceled:
+                        return  # queued for a retry, which overwrites the same path itself
+                storage.remove_file(storage.relative(vid))
+                if thumb_rel:
+                    storage.remove_file(thumb_rel)
+                self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.",
+                                           meter=result.get("meter"))
+                self._release_inputs(job_id)
                 return
             duration = float(result.get("duration_s") or clip.duration_s or 0)
             db.add(ClipVersion(clip_id=clip.id, user_id=clip.user_id, version=version, path=storage.relative(vid),
@@ -603,6 +631,8 @@ class Worker:
             job = db.get(Job, job_id)
             if job is None or job.status == "queued":
                 return  # waiting for AI capacity: the fetched source stays for the next try (yt-dlp reuses it)
+            if not self.privileged and job.status in RUNNING_STATUSES and job.worker_id not in (None, self.worker_id):
+                return  # a stale worker must not delete the inputs its replacement is rendering from
             storage.remove_tree(storage.job_dir(job.user_id, job.id) / "work")
             if job.status in ("failed", "canceled") and job.kind != "rerender":
                 storage.remove_tree(storage.job_dir(job.user_id, job.id))
@@ -618,7 +648,7 @@ class Worker:
         finally:
             db.close()
 
-    def _succeed(self, job_id: str, result: dict, out_dir: Path) -> None:
+    def _succeed(self, job_id: str, result: dict, out_dir: Path, *, remote: bool = False) -> None:
         clips_in = result.get("clips") if isinstance(result, dict) else None
         if not clips_in:
             self._fail(job_id, "no_clips", "We couldn't find any good moments in that video. Your credits were returned.",
@@ -667,6 +697,14 @@ class Worker:
                 actual_s = float(src.get("duration_s") or 0)
             except (TypeError, ValueError):
                 actual_s = 0.0
+            # A remote runner's report is untrusted: charge on the duration probed at creation (the accepted
+            # quote), not what it claims (#136). A local engine measures the file we fetched ourselves.
+            probed_s = float(job.source_duration_s or 0)
+            if remote and probed_s > 0:
+                if actual_s > 0 and abs(actual_s - probed_s) > budget.TOLERANCE_S:
+                    log.warning("job %s: runner reported a %.1fs source; probed %.1fs (charged on the probed length)",
+                                job_id, actual_s, probed_s)
+                actual_s = probed_s
             # max(ceil(source minutes), 3 x ceil(finished minutes)), measured. The hold must cover it: topped up as
             # far as the balance goes, else only the Shorts it pays for are kept (saas.jobs.budget.fit).
             free = job.funding == "free"
@@ -725,14 +763,20 @@ class Worker:
                 self._release_inputs(job_id)
                 return
             now = utcnow()
-            res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES))
+            cond = [Job.id == job_id, Job.status.in_(RUNNING_STATUSES), Job.cancel_requested.is_(False)]
+            if not self.privileged:  # only the worker that owns the claim may settle it
+                cond.append(Job.worker_id == self.worker_id)
+            res = db.execute(update(Job).where(*cond)
                              .values(status="done", stage="done", progress=1.0, finished_at=now, credits_charged=charge,
                                      credits_reserved=ledger.held(db, job_id)["minutes"],
                                      charge_basis=basis, shorts_charged=shorts, notes=notes,
                                      meter=_safe_meter(_with_earlier_spend(job, result.get("meter"))),
                                      source_title=(str(src.get("title"))[:300] if src.get("title") else job.source_title)))
-            if res.rowcount != 1:
+            if res.rowcount != 1:  # a cancel landed after the check above: take the canceled path instead
                 db.rollback()
+                self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.",
+                                           meter=result.get("meter"))
+                self._release_inputs(job_id)
                 return
             for r in rows:
                 db.add(r)
@@ -781,7 +825,11 @@ class Worker:
         try:
             now = utcnow()
             meter = _with_earlier_spend(db.get(Job, job_id), meter)
-            res = db.execute(update(Job).where(Job.id == job_id, Job.status.in_(RUNNING_STATUSES + ("queued",)))
+            cond = [Job.id == job_id, Job.status.in_(RUNNING_STATUSES + ("queued",))]
+            if not self.privileged:  # only the owner (or a queued job being canceled) may end it
+                cond.append(or_(Job.worker_id == self.worker_id,
+                                and_(Job.status == "queued", Job.cancel_requested.is_(True))))
+            res = db.execute(update(Job).where(*cond)
                              .values(status=status, stage=status, finished_at=now, credits_charged=0,
                                      credits_reserved=0,
                                      error_code=code, error_message=message[:500], meter=_safe_meter(meter)))
@@ -877,15 +925,20 @@ class Worker:
         try:
             from ..models.render import HELD, RenderDispatch
 
-            cutoff = utcnow() - timedelta(minutes=settings.job_stuck_minutes)
+            now = utcnow()
+            cutoff = now - timedelta(minutes=settings.job_stuck_minutes)
+            now_ts = int(now.timestamp())
             stuck = (db.query(Job).filter(Job.status.in_(RUNNING_STATUSES),
                                           or_(Job.heartbeat_at.is_(None), Job.heartbeat_at < cutoff)).limit(100).all())
             for job in stuck:
                 # A hand-off the monitor still holds (a runner is on it, or waiting for a fallback) settles the
                 # job itself; requeuing it here would run a second copy beside the live one. A "local" hand-off
                 # is not held: its worker owns the job heartbeat, so a stale one means that worker died.
-                if db.query(RenderDispatch.id).filter(RenderDispatch.job_id == job.id,
-                                                      RenderDispatch.state.in_(HELD)).first() is not None:
+                # Skip only while the hand-off shows liveness: a dead monitor leaves a stale one behind, and
+                # skipping it past the token's life would strand the job forever (#139).
+                held = db.query(RenderDispatch).filter(RenderDispatch.job_id == job.id,
+                                                       RenderDispatch.state.in_(HELD)).all()
+                if any(d.token_exp > now_ts or d.created_at > cutoff for d in held):
                     continue
                 failed_now = False
                 old_hb = job.heartbeat_at

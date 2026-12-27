@@ -6,7 +6,7 @@ caller's user id in saas.jobs.service, so another account's ids answer 404.
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
@@ -128,9 +128,11 @@ def create_job(body: JobIn, request: Request, user: User = Depends(require_verif
 
 @router.get("/api/jobs")
 def list_jobs(status: Optional[str] = None, limit: int = 20, before: Optional[str] = None,
+              kind: Literal["clip", "rerender", "all"] = "clip",
               user: User = Depends(require_user), db: Session = Depends(get_db)):
     cap = max(1, min(limit, 100))
-    rows = service.list_jobs(db, user.id, status=status, limit=cap + 1, before=before)
+    rows = service.list_jobs(db, user.id, status=status, limit=cap + 1, before=before,
+                             kind=None if kind == "all" else kind)
     has_more = len(rows) > cap
     rows = rows[:cap]
     return {"jobs": [service.job_view(db, j, include_clips=False) for j in rows],

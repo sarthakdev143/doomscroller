@@ -61,7 +61,7 @@ def finalizer(sessions: sessionmaker):
     """A Worker used only for its endings (_succeed, _fail, _finish_without_clips, _release_inputs)."""
     from ..jobs.worker import Worker
 
-    return Worker(engine=_NoEngine(), session_factory=sessions, worker_id="render")
+    return Worker(engine=_NoEngine(), session_factory=sessions, worker_id="render", privileged=True)
 
 
 def acquire_lease(db: Session, holder: str, ttl_s: int) -> bool:

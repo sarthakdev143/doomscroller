@@ -103,13 +103,20 @@ def highlights_copy(clip: Clip) -> dict:
 
 
 def _links(clip: Clip, signed: bool) -> dict:
+    thumb = storage.resolve(clip.thumbnail_path)
+    has_thumb = thumb is not None and thumb.is_file()
     if signed:
         video, exp = storage.signed_file_url(clip.id, "video")
-        return {"video_url": video, "download_url": storage.signed_file_url(clip.id, "download")[0],
-                "thumbnail_url": storage.signed_file_url(clip.id, "thumbnail")[0],
-                "zip_url": storage.signed_file_url(clip.id, "package")[0], "links_expire_at": exp}
-    return {"video_url": f"/api/clips/{clip.id}/video", "download_url": f"/api/clips/{clip.id}/download",
-            "thumbnail_url": f"/api/clips/{clip.id}/thumbnail", "zip_url": f"/api/clips/{clip.id}/package.zip"}
+        links = {"video_url": video, "download_url": storage.signed_file_url(clip.id, "download")[0]}
+        if has_thumb:
+            links["thumbnail_url"] = storage.signed_file_url(clip.id, "thumbnail")[0]
+        links.update({"zip_url": storage.signed_file_url(clip.id, "package")[0], "links_expire_at": exp})
+        return links
+    links = {"video_url": f"/api/clips/{clip.id}/video", "download_url": f"/api/clips/{clip.id}/download"}
+    if has_thumb:
+        links["thumbnail_url"] = f"/api/clips/{clip.id}/thumbnail"
+    links["zip_url"] = f"/api/clips/{clip.id}/package.zip"
+    return links
 
 
 _FRAMES = {"9:16": "1080x1920 MP4 (9:16)", "1:1": "1080x1080 MP4 (1:1)", "4:5": "1080x1350 MP4 (4:5)",
@@ -154,7 +161,7 @@ def _safe_stem(clip: Clip) -> str:
 def build_zip(clip: Clip, tz: Optional[str]) -> Path:
     """Write the package zip to a temp file and return its path (the caller deletes it)."""
     video = storage.resolve(clip.path)
-    if video is None or not video.is_file():
+    if video is None or not video.is_file() or video.stat().st_size <= 0:
         raise FileNotFoundError(clip.id)
     thumb = storage.resolve(clip.thumbnail_path)
     pkg = build(clip, tz)

@@ -383,7 +383,8 @@ def offer_motion(worker, job_id: str, *, options: dict, script: dict, watermark_
             return Outcome(False, reason="backend_local")
         spec = {"options": dict(options or {}), "watermark_text": watermark_text, "script": dict(script or {})}
         row, reason = start_run(db, origin="saas", job_id=job_id, user_id=job.user_id, source_rel="", source_size=0,
-                                meta={}, spec=spec, assets=[], capabilities={"motion": True}, mode="motion")
+                                meta={}, spec=spec, assets=[], capabilities={"motion": True}, mode="motion",
+                                owner_worker=worker.worker_id)
         if row is None:
             event(db, "waiting", job_id=job_id, detail=f"motion: {reason}")
             db.commit()
@@ -444,7 +445,7 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
                                 source_size=int(prepared.get("size_bytes") or 0), meta=meta, spec=spec,
                                 assets=_assets(user_id, logo_path, custom_memes),
                                 capabilities=needed_capabilities(prepared.get("capabilities"), options),
-                                prepare_meter=dict(prepared.get("meter") or {}))
+                                prepare_meter=dict(prepared.get("meter") or {}), owner_worker=worker.worker_id)
         if row is not None:
             return Outcome(True, prepared)
         if reason == "superseded":  # the job was claimed again meanwhile: the monitor cancels the run
@@ -458,7 +459,8 @@ def _dispatch(worker, job_id: str, user_id: str, prepared: dict, *, options, wat
 
 def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel: str, source_size: int, meta: dict,
               spec: dict, assets: list, capabilities: dict, prepare_meter: Optional[dict] = None,
-              code_ref: Optional[str] = None, mode: str = "render") -> tuple[Optional[RenderDispatch], str]:
+              code_ref: Optional[str] = None, mode: str = "render",
+              owner_worker: Optional[str] = None) -> tuple[Optional[RenderDispatch], str]:
     """Dispatch one run to the best target, trying the next one when GitHub refuses. Shared by customer jobs
     (`origin="saas"`) and the owner's channel pipeline (`origin="owner"`, app/clipper/remote.py), so both draw on the
     same targets, caps and health. `mode` is the workflow's input: "motion" also installs the motion stack.
@@ -478,7 +480,8 @@ def start_run(db: Session, *, origin: str, job_id: str, user_id: str, source_rel
                              state="dispatching", code_ref=(code_ref or render_settings.gha_code_ref).strip(),
                              token_exp=exp, source_path=source_rel, source_meta=meta, source_size=int(source_size or 0),
                              assets=assets, spec=spec, capabilities=dict(capabilities or {}),
-                             prepare_meter=dict(prepare_meter or {}), owner_seen_at=utcnow() if origin == "owner" else None)
+                             prepare_meter=dict(prepare_meter or {}), owner_worker=owner_worker,
+                             owner_seen_at=utcnow() if origin == "owner" else None)
         db.add(row)
         db.commit()
         token = tokens.mint_job_token(row.id, job_id, exp)
@@ -554,9 +557,19 @@ def run_fallback(worker) -> bool:
             return False
         if not _guarded(db, row.id, ("fallback",), state="local", local_worker=worker.worker_id):
             return True
+        # A fallen-back job is rendered here without being claimed: stamp this worker as its owner so its
+        # guarded writes/releases pass (a stale worker from before the fallback cannot). Only the claimant that
+        # handed it off may be taken over; a job re-claimed after recovery already has a live owner.
+        cond = [Job.id == row.job_id, Job.status.in_(RUNNING_STATUSES)]
+        if row.owner_worker:  # null on hand-offs from before owner_worker was recorded
+            cond.append(Job.worker_id == row.owner_worker)
+        res = db.execute(update(Job).where(*cond).values(worker_id=worker.worker_id))
+        db.commit()
         job = db.get(Job, row.job_id)
-        if job is None or job.status not in RUNNING_STATUSES:
-            _guarded(db, row.id, ("local",), state="closed", finished_at=utcnow(), reason="the job had already ended")
+        if res.rowcount != 1 or job is None or job.status not in RUNNING_STATUSES:
+            _guarded(db, row.id, ("local",), state="closed", finished_at=utcnow(),
+                     reason=("the job has another owner" if job is not None and job.status in RUNNING_STATUSES
+                             else "the job had already ended"))
             return True
         prepared = prepared_from(row)
         dispatch_id, job_id = row.id, row.job_id
