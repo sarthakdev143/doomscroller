@@ -109,8 +109,18 @@
   --focus-on-dark: #ffa066;
   --selection: rgba(255, 94, 31, 0.45);
 
+  /* floating glass chrome, warm ambient glows and accent rings (sheets read these, never raw hexes) */
+  --glass: rgba(15, 15, 17, 0.72);
+  --glass-strong: rgba(10, 10, 11, 0.86);
+  --scrim: rgba(5, 5, 6, 0.82);
+  --glow-hero: radial-gradient(closest-side, rgba(255, 94, 31, 0.2), rgba(255, 94, 31, 0) 72%);
+  --glow-soft: radial-gradient(closest-side, rgba(255, 94, 31, 0.11), rgba(255, 94, 31, 0) 75%);
+  --accent-glow: rgba(255, 94, 31, 0.55);
+  --accent-ring: rgba(255, 94, 31, 0.28);
+
   /* ---- type ------------------------------------------------------------------------------ */
   --font-sans: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --font-deva: "Noto Sans Devanagari", "Nirmala UI", "Mangal", sans-serif;
 

@@ -132,15 +132,20 @@ def test_the_page_wears_d(monkeypatch):
     assert "/static/css/pricing-d.css" in sheets
     assert "/static/css/pages.css" not in sheets and "/static/css/redesign-d.css" not in sheets
     preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', html)
-    assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2"]
+    # theme-marketing: the merged look preloads the foundation's display face beside Inter (tokens.css Archivo)
+    assert preloads == ["/static/fonts/inter-latin-wght-normal.woff2", "/static/fonts/archivo-latin-wdth-normal.woff2"]
     assert re.search(r'<body class="page-d page-pricing">', html)
-    assert '<meta name="theme-color" content="#07070a">' in html
+    assert '<meta name="theme-color" content="#0a0a0b">' in html
     assert re.findall(r"<h1\b", html) == ["<h1"]
     css = CSS.read_text(encoding="utf-8")
-    for classic in ("Archivo", "Plex", "var(--font-sans)", "#ffe500", "yellow", "var(--accent"):
-        assert classic not in css, classic
-    hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))}
-    assert hexes <= {"#07070a", "#ede6d9", "#e8352c", "#000", "#fff"}, hexes
+    # theme-marketing: the sheet reads its colours/type through the foundation tokens (tokens.css) instead of D's
+    # hard-coded hexes, so the classic-look bans only guard against stray raw old values and other faces.
+    stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    for classic in ("Plex", "Syne", "Space Grotesk", "#ffe500", "yellow", "--d-bg: #", "--d-red: #"):
+        assert classic not in stripped, classic
+    assert "--d-display: var(--font-sans)" in css and "--d-red: var(--accent)" in css
+    hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", stripped)}
+    assert hexes <= {"#000"}, hexes
 
 
 def test_every_price_is_the_catalogs_and_nothing_is_badged(monkeypatch):
@@ -316,8 +321,10 @@ def test_d_calls_to_action_share_one_shape():
         return m.group(1)
 
     d, legal, pricing = (p.read_text(encoding="utf-8") for p in (CSS_D, CSS_LEGAL, CSS))
-    for css in (d, legal, pricing):
-        assert "--d-radius: 8px;" in css
+    assert "--d-radius: 8px;" in d
+    # theme-marketing: the merged look makes every marketing CTA a pill (--radius-pill); classic D keeps 8px
+    for css in (legal, pricing):
+        assert "--d-radius: var(--radius-pill);" in css
     assert "border-radius: var(--d-radius)" in rule(d, ".d-cta")
     assert "border-radius: var(--d-radius)" in rule(d, ".page-d .consent .btn")
     assert "border-radius: var(--d-radius)" in rule(legal, ".page-legal .ld-cta")

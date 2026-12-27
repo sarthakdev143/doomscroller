@@ -1,6 +1,7 @@
-/* The content pages (templates/pages/: comparisons, guides, use cases, the Hindi page, the developer docs) in landing
-   direction D's look: near-black stage, warm off-white ink, heavy Inter for the title and the section heads, Inter
-   for the rest, and one recording red, kept for what is ours (our column, our bar, the dot on a question).
+/* The content pages (templates/pages/: comparisons, guides, use cases, the Hindi page, the developer docs) in the
+   merged 8x.social + kaleidly.com look: near-black stage, cool off-white ink, Inter body text, giant condensed
+   uppercase Archivo display lines, orange pill CTAs with a soft glow and floating glass pill header, raised panels
+   with hairline rings, and one orange accent kept for what is ours (our column, our bar, the dot on a question).
    Loaded after tokens/base/components (base.html's core styles, which the consent banner and the skip link build on);
    every rule is scoped to body.page-content so it wins over the classic look without touching it.
 
@@ -27,53 +28,54 @@
 }
 
 body.page-content {
-  --d-bg: #07070a;
-  --d-ink: #ede6d9;
-  --d-ink-2: rgba(237, 230, 217, 0.7);
-  --d-ink-3: rgba(237, 230, 217, 0.52);
-  --d-hair: rgba(237, 230, 217, 0.1);
-  --d-hair-2: rgba(237, 230, 217, 0.18);
-  --d-panel: rgba(237, 230, 217, 0.04);
-  --d-red: #e8352c;
-  --d-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --d-display: "Inter", "Content Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display-weight: 650;
-  --display-tracking: -0.025em;
-  --d-text: "Inter", "Content Devanagari", ui-sans-serif, system-ui, sans-serif;
-  --d-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --ct-head: 64px;
+  --d-bg: var(--bg);
+  --d-ink: var(--ink);
+  --d-ink-2: var(--ink-2);
+  --d-ink-3: var(--ink-3);
+  --d-hair: var(--rule);
+  --d-hair-2: var(--rule-2);
+  --d-panel: var(--bg-1);
+  --d-red: var(--accent);
+  --d-ease: var(--ease-out);
+  --d-display: "Content Devanagari", var(--font-sans);
+  --display-weight: 850;
+  --display-tracking: var(--tracking-display);
+  --d-text: "Content Devanagari", var(--font-body);
+  --d-mono: var(--font-mono);
+  --ct-head: var(--header-h);
   --ct-pad: clamp(16px, 4vw, 56px);
   --ct-max: 1200px;
 }
 
 :root:has(body.page-content) {
-  background: #07070a;
+  background: var(--bg);
   color-scheme: dark;
-  scroll-padding-top: calc(64px + 24px);
+  scroll-padding-top: 88px;
 }
 
 body.page-content {
   background: var(--d-bg);
   color: var(--d-ink);
   font-family: var(--d-text);
-  font-stretch: normal;
+  font-stretch: var(--stretch-text);
   font-size: 17px;
   line-height: 1.6;
 }
 
 .page-content ::selection {
-  background: rgba(232, 53, 44, 0.42);
+  background: var(--selection);
   color: var(--d-ink);
 }
 
 .page-content :focus-visible {
-  outline: 1px solid var(--d-ink);
-  outline-offset: 4px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--radius-1);
 }
 
 .page-content a {
   color: inherit;
-  text-decoration-color: rgba(237, 230, 217, 0.4);
+  text-decoration-color: var(--ink-3);
   text-underline-offset: 0.2em;
 }
 
@@ -95,6 +97,7 @@ body.page-content {
 .page-content .skip-link {
   background: var(--d-ink);
   color: var(--d-bg);
+  border-radius: var(--radius-pill);
   font: 600 13px / 1 var(--d-text);
 }
 
@@ -122,33 +125,44 @@ body.page-content {
   padding-inline: var(--ct-pad);
 }
 
-/* ---- header: a solid band the page scrolls under ------------------------------------------------------------ */
+/* ---- header: a floating glass pill the page scrolls under ----------------------------------------------- */
 
 .page-content .ct-head {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: var(--d-bg);
-  border-bottom: 1px solid rgba(237, 230, 217, 0.08);
+  padding-block: 12px;
+  background: transparent;
+  pointer-events: none;
 }
 
 .page-content .ct-head__in {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  width: calc(100% - 2 * var(--space-4));
+  max-width: calc(var(--ct-max) + 2 * var(--space-4));
   height: var(--ct-head);
+  padding-inline: 10px 8px;
+  border: 1px solid var(--d-hair);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: var(--shadow-1);
 }
 
 .page-content .ct-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   min-height: 44px;
-  color: var(--d-ink-2);
-  font: 520 11px / 1 var(--d-text);
-  letter-spacing: 0.2em;
+  color: var(--d-ink);
+  font: 600 12px / 1 var(--d-text);
+  letter-spacing: 0.22em;
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
@@ -165,6 +179,7 @@ body.page-content {
   color: var(--d-ink);
 }
 
+/* the way in: a quiet outlined pill in the header, the orange pill with a soft glow at the end */
 .page-content .ct-cta,
 .page-content .ct-pill {
   display: inline-flex;
@@ -172,13 +187,13 @@ body.page-content {
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 0 20px;
-  border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: var(--d-radius, 0px);  /* square, like every CTA on D pages */
+  padding: 0 22px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
   color: var(--d-ink);
-  font: 560 12px / 1 var(--d-text);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font: 600 13px / 1 var(--d-text);
+  letter-spacing: -0.005em;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -186,23 +201,28 @@ body.page-content {
 .page-content .ct-cta {
   min-height: 40px;
   padding: 0 18px;
-  font-size: 11px;
 }
 
 .page-content .ct-cta:hover,
 .page-content .ct-pill:hover {
-  border-color: var(--d-ink);
+  border-color: var(--rule-3);
+  background: var(--bg-2);
 }
 
 .page-content .ct-pill--solid {
-  border-color: var(--d-ink);
-  background: var(--d-ink);
-  color: var(--d-bg);
+  border-color: var(--rule-2);
+  background: linear-gradient(180deg, var(--accent-hot), var(--accent) 62%);
+  color: var(--accent-ink);
+  font-weight: 650;
+  box-shadow: var(--glow-accent);
 }
 
-.page-content .ct-pill--solid:hover {
-  background: transparent;
-  color: var(--d-ink);
+.page-content .ct-pill--solid:hover,
+.page-content .ct-pill--solid:focus-visible {
+  border-color: var(--rule-3);
+  background: linear-gradient(180deg, var(--accent-hot), var(--accent-hot) 62%);
+  color: var(--accent-ink);
+  box-shadow: 0 14px 32px -10px var(--accent-ring), var(--glow-accent);
 }
 
 /* ---- the opening: title and answer, over one of the film's stills when the export ships them --------------- */
@@ -213,6 +233,19 @@ body.page-content {
   overflow: hidden;
   padding-block: clamp(56px, 9vw, 132px) clamp(48px, 7vw, 104px);
   border-bottom: 1px solid var(--d-hair);
+}
+
+/* a warm orange light behind the opening words */
+.page-content .ct-hero::before {
+  content: "";
+  position: absolute;
+  top: -22%;
+  left: -12%;
+  z-index: -1;
+  width: min(72vw, 800px);
+  aspect-ratio: 1;
+  background: var(--glow-hero);
+  pointer-events: none;
 }
 
 .page-content .ct-hero__still {
@@ -236,8 +269,8 @@ body.page-content {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(90deg, #07070a 0%, rgba(7, 7, 10, 0.92) 34%, rgba(7, 7, 10, 0.4) 70%, rgba(7, 7, 10, 0.55) 100%),
-    linear-gradient(0deg, #07070a 0%, rgba(7, 7, 10, 0) 40%);
+    linear-gradient(90deg, var(--d-bg) 0%, rgba(10, 10, 11, 0.92) 34%, rgba(10, 10, 11, 0.4) 70%, rgba(10, 10, 11, 0.55) 100%),
+    linear-gradient(0deg, var(--d-bg) 0%, rgba(10, 10, 11, 0) 40%);
 }
 
 .page-content .ct-hero__in {
@@ -269,12 +302,13 @@ body.page-content {
   max-width: 15ch;
   margin: 22px 0 0;
   font-family: var(--d-display);
-    font-size: clamp(44px, 5.4vw + 12px, 96px);
+  font-size: clamp(44px, 5.4vw + 12px, 96px);
   font-weight: var(--display-weight);
-  font-stretch: normal;
+  font-stretch: var(--stretch-display);
   font-synthesis: none;
-  line-height: 1.02;
+  line-height: 1.03;
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -297,7 +331,7 @@ body.page-content {
 /* ---- sections ---------------------------------------------------------------------------------------------- */
 
 .page-content .ct-sec {
-  padding-block: clamp(56px, 7vw, 104px);
+  padding-block: var(--section);
   border-bottom: 1px solid var(--d-hair);
 }
 
@@ -305,11 +339,13 @@ body.page-content {
   max-width: 20ch;
   margin: 16px 0 0;
   font-family: var(--d-display);
-    font-size: clamp(34px, 2.6vw + 16px, 56px);
+  font-size: clamp(34px, 2.6vw + 16px, 56px);
   font-weight: var(--display-weight);
+  font-stretch: var(--stretch-display);
   font-synthesis: none;
-  line-height: 1.06;
+  line-height: 1.03;
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   color: var(--d-ink);
   text-wrap: balance;
 }
@@ -482,11 +518,11 @@ body.page-content {
 }
 
 .page-content .ct-bar__track {
-  fill: rgba(237, 230, 217, 0.08);
+  fill: var(--d-hair);
 }
 
 .page-content .ct-bar__fill {
-  fill: rgba(237, 230, 217, 0.5);
+  fill: var(--d-ink-3);
 }
 
 .page-content .ct-bar__value {
@@ -509,13 +545,16 @@ body.page-content {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
+  overflow: hidden;
   background: var(--d-hair);
   border: 1px solid var(--d-hair);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-1);
 }
 
 .page-content .ct-choose__col {
   padding: clamp(24px, 3vw, 40px);
-  background: var(--d-bg);
+  background: var(--d-panel);
 }
 
 .page-content .ct-choose__col--us .ct-h3::before {
@@ -566,8 +605,9 @@ body.page-content {
 }
 
 .page-content .ct-step__n {
-  color: var(--d-ink-3);
+  color: var(--accent-text);
   font: var(--display-weight) 44px / 1 var(--d-display);
+  font-stretch: var(--stretch-display);
   letter-spacing: var(--display-tracking);
   font-variant-numeric: lining-nums;
 }
@@ -601,6 +641,8 @@ body.page-content {
   background: #000;
   object-fit: cover;
   border: 1px solid var(--d-hair);
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-2);
 }
 
 .page-content .ct-short__title {
@@ -686,7 +728,7 @@ body.page-content {
 }
 
 .page-content .ct-sources li:target {
-  background: rgba(232, 53, 44, 0.1);
+  background: var(--accent-wash);
 }
 
 /* hairlines drawn by each card, so a short last row leaves no filled gap */
@@ -695,6 +737,10 @@ body.page-content {
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: 1px;
   padding: 1px;
+  overflow: hidden;
+  border: 1px solid var(--d-hair);
+  border-radius: var(--radius-panel);
+  background: var(--d-panel);
 }
 
 .page-content .ct-more__list > li {
@@ -708,19 +754,26 @@ body.page-content {
   height: 100%;
   min-height: 96px;
   padding: 22px 24px;
-  background: var(--d-bg);
+  background: var(--d-panel);
   text-decoration: none;
 }
 
 .page-content .ct-more__link:hover {
-  background: #07070a;
-  box-shadow: inset 0 0 0 1px var(--d-ink);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--rule-3);
+}
+
+/* the rounded grid clips its edges, so the focus ring is drawn inside the card instead of under the clip */
+.page-content .ct-more__link:focus-visible {
+  outline-offset: -3px;
 }
 
 .page-content .ct-more__name {
   color: var(--d-ink);
-  font: var(--display-weight) 24px / 1.15 var(--d-display);
+  font: var(--display-weight) 24px / 1.1 var(--d-display);
+  font-stretch: var(--stretch-display);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
 }
 
 .page-content .ct-more__sub {
@@ -749,8 +802,11 @@ body.page-content {
 .page-content .ct-code {
   margin: 0;
   max-width: 56rem;
-  border: 1px solid var(--d-hair-2);
+  overflow: hidden;
+  border: 1px solid var(--d-hair);
+  border-radius: var(--radius-3);
   background: var(--d-panel);
+  box-shadow: var(--shadow-1);
 }
 
 .page-content .ct-code__label {
@@ -808,9 +864,11 @@ body.page-content {
 
 .page-content .ct-join__line {
   margin: 0;
-  font: var(--display-weight) clamp(44px, 5vw + 12px, 92px) / 1.02 var(--d-display);
+  font: var(--display-weight) clamp(44px, 5vw + 12px, 92px) / 0.92 var(--d-display);
+  font-stretch: var(--stretch-display);
   font-synthesis: none;
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   color: var(--d-ink);
 }
 
@@ -828,10 +886,10 @@ body.page-content {
   bottom: 24px;
   width: min(24rem, calc(100% - 48px));
   padding: 20px 22px;
-  border: 1px solid rgba(237, 230, 217, 0.18);
-  border-radius: 0;
-  background: rgba(7, 7, 10, 0.94);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius-panel);
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-3);
   color: var(--d-ink);
   font: 400 13px / 1.5 var(--d-text);
   color-scheme: dark;
@@ -853,13 +911,11 @@ body.page-content {
 .page-content .consent .btn {
   height: 42px;
   padding: 0 16px;
-  border: 1px solid rgba(237, 230, 217, 0.3);
-  border-radius: var(--d-radius, 0px);  /* as on the home page's banner */
+  border: 1px solid var(--rule-3);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--d-ink);
-  font: 520 11px / 1 var(--d-text);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font: 600 13px / 1 var(--d-text);
   cursor: pointer;
 }
 
@@ -875,9 +931,10 @@ body.page-content {
 .page-content:lang(hi) .ct-join__line,
 .page-content:lang(hi) .ct-more__name {
   font-family: "Content Devanagari", var(--d-display);
-  font-weight: var(--display-weight);
-  letter-spacing: var(--display-tracking);
+  font-weight: 700;
+  letter-spacing: 0;
   line-height: 1.22;
+  text-transform: none;
 }
 
 .page-content:lang(hi) .ct-kicker,
@@ -919,7 +976,7 @@ body.page-content {
   }
 
   .page-content .ct-hero--still::after {
-    background: linear-gradient(0deg, #07070a 8%, rgba(7, 7, 10, 0.82) 55%, rgba(7, 7, 10, 0.55) 100%);
+    background: linear-gradient(0deg, var(--d-bg) 8%, rgba(10, 10, 11, 0.82) 55%, rgba(10, 10, 11, 0.55) 100%);
   }
 
   .page-content .ct-bar {
@@ -1055,8 +1112,8 @@ body.page-content {
   .page-content .ct-cta {
     min-height: 36px;
     padding: 0 14px;
-    font-size: 10px;
-    letter-spacing: 0.12em;
+    font-size: 12px;
+    letter-spacing: -0.005em;
   }
 
   .page-content .ct-hero__go .ct-pill {

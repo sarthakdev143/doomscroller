@@ -467,11 +467,13 @@ def test_ds_look_without_ds_weight(site):
         assert "/static/css/redesign-d.css" not in sheets and "/static/css/site.css" in sheets, path
         assert "/static/css/pages.css" not in sheets, path
         preloads = re.findall(r'<link rel="preload" href="([^"]+)" as="font"', head)
-        want = ["/static/fonts/inter-latin-wght-normal.woff2"]
-        if path == "/hi/":  # its copy is mostly Devanagari: preload that face too, not just the Latin one
+        # theme-marketing: the merged look preloads the foundation's display face beside Inter (tokens.css Archivo)
+        want = ["/static/fonts/inter-latin-wght-normal.woff2",
+                "/static/fonts/archivo-latin-wdth-normal.woff2"]
+        if path == "/hi/":  # its copy is mostly Devanagari: preload that face too, not just the Latin ones
             want.append("/static/fonts/noto-sans-devanagari-devanagari-wght-normal.woff2")
         assert preloads == want, path
-        assert '<meta name="theme-color" content="#07070a">' in head, path
+        assert '<meta name="theme-color" content="#0a0a0b">' in head, path
         scripts = [s.split("?")[0] for s in re.findall(r'<script[^>]* src="([^"]+)"', page)]
         assert scripts == ["/static/js/site.js"], (path, scripts)
         assert "d-loader" not in page and "data-d-film" not in page and "/static/js/d/" not in page, path
@@ -481,10 +483,14 @@ def test_ds_look_without_ds_weight(site):
         assert 'style="' not in _body(page), path
         assert len(page.encode()) < 90_000, (path, len(page.encode()))
     css = (ROOT / "saas" / "web" / "static" / "css" / "content-d.css").read_text(encoding="utf-8")
-    hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))}
-    assert hexes <= {"#07070a", "#ede6d9", "#e8352c", "#000"}, hexes
-    for classic in ("Archivo", "Plex", "var(--font-sans)", "var(--font-mono)", "#ffe500", "yellow"):
-        assert classic not in css, classic
+    # theme-marketing: the sheet reads its stage/ink/accent and Archivo/Plex faces through the foundation tokens
+    # (tokens.css); only the video frame's black is its own literal.
+    stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", stripped)}
+    assert hexes <= {"#000"}, hexes
+    for classic in ("#ffe500", "yellow", "--d-red: #", "--d-bg: #"):
+        assert classic not in stripped, classic
+    assert "--d-display: \"Content Devanagari\", var(--font-sans)" in css and "--d-text: \"Content Devanagari\", var(--font-body)" in css
     assert "U+20B9" not in css, "the rupee sign would pull the Devanagari face onto every English page"
 
 

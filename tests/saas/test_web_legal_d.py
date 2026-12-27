@@ -312,12 +312,14 @@ def test_the_layout_keeps_its_review_notes_and_dates_line():
 @pytest.mark.parametrize("slug", SLUGS)
 def test_d_faces_are_preloaded_and_the_classic_ones_are_not(slug):
     page = _parse(_render(slug))
-    assert page.preloads == ["/static/fonts/inter-latin-wght-normal.woff2"]
+    # theme-marketing: the merged look preloads the foundation's display face beside Inter (tokens.css Archivo)
+    assert page.preloads == ["/static/fonts/inter-latin-wght-normal.woff2",
+                             "/static/fonts/archivo-latin-wdth-normal.woff2"]
     sheets = [s.split("?")[0] for s in page.stylesheets]
     assert "/static/css/legal-d.css" in sheets
     assert "/static/css/pages.css" not in sheets and "/static/css/redesign-d.css" not in sheets
     assert page.body_class.split() == ["page-d", "page-legal"]
-    assert page.theme_color == "#07070a"
+    assert page.theme_color == "#0a0a0b"
     assert len(page.ids) == len(set(page.ids)), "the contents are drawn twice, so neither copy may carry an id"
 
 
@@ -325,8 +327,12 @@ def test_nothing_on_the_page_asks_for_a_classic_face():
     css = CSS.read_text(encoding="utf-8")
     for face in ("inter-latin-wght-normal.woff2",):
         assert f'url("/static/fonts/{face}")' in css
-    for classic in ("Archivo", "Plex", "var(--font-sans)", "var(--font-mono)", "var(--font-deva)"):
-        assert classic not in css, classic
+    # theme-marketing: display and mono now come from the foundation's --font-sans (Archivo) and --font-mono
+    # (IBM Plex Mono) via the scoped --d-* vars, so only the sheet's own raw face names are banned here.
+    stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    for classic in ("Plex", "Syne", "Space Grotesk", "var(--font-deva)", "Archivo"):
+        assert classic not in stripped, classic
+    assert "--d-display: var(--font-sans)" in css and "--d-mono: var(--font-mono)" in css
     rules = _rule_map(css)
     assert "font-family: var(--d-text)" in rules["body.page-legal"]
     assert "font-family: var(--d-mono)" in rules[".page-legal code"], "code would fall back to IBM Plex Mono"
@@ -337,16 +343,18 @@ def test_nothing_on_the_page_asks_for_a_classic_face():
 def test_no_yellow_one_red():
     css = CSS.read_text(encoding="utf-8")
     lowered = css.lower()
-    for token in ("--accent", "#ffe500", "#fff6b0", "yellow", "var(--selection)", "var(--focus", "var(--paper)",
-                  "var(--ink"):
+    # theme-marketing: no yellow, and the one orange accent arrives only through tokens.css (--accent/--selection/
+    # --focus); the sheet itself hard-codes no old recording red.
+    for token in ("#ffe500", "#fff6b0", "yellow", "#e8352c", "#ede6d9", "#07070a"):
         assert token not in lowered, token
+    assert "--d-red: var(--accent)" in css and "--d-bg: var(--bg)" in css
     hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{3,8}\b", re.sub(r"/\*.*?\*/", "", css, flags=re.S))}
-    assert hexes <= {"#07070a", "#ede6d9", "#e8352c", "#000"}, hexes
+    assert hexes <= {"#000"}, hexes
     rgbas = {m.replace(" ", "") for m in re.findall(r"rgba\(([^)]*)\)", css)}
-    assert {r.rsplit(",", 1)[0] for r in rgbas} <= {"237,230,217", "232,53,44", "7,7,10", "0,0,0"}, rgbas
+    assert not rgbas, rgbas
     rules = _rule_map(css)
-    assert "rgba(232, 53, 44" in rules[".page-legal ::selection"], "base.css's yellow selection is replaced"
-    assert "outline: 1px solid var(--d-ink)" in rules[".page-legal :focus-visible"]
+    assert "background: var(--selection)" in rules[".page-legal ::selection"], "base.css's yellow selection is replaced"
+    assert "outline: 2px solid var(--focus)" in rules[".page-legal :focus-visible"]
 
 
 # ---- header and footer ----------------------------------------------------------------------------------------
