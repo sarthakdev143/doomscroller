@@ -456,7 +456,7 @@ def test_google_rejects_bad_nonce_and_unverified_email(core, monkeypatch):
 
     monkeypatch.setattr(core, "google_client_id", "cid")
     good = {"iss": "accounts.google.com", "aud": "cid", "sub": "1", "email": "a@b.com", "email_verified": True,
-            "exp": time.time() + 60, "nonce": "n1"}
+            "exp": time.time() + 60, "iat": time.time(), "nonce": "n1"}
     assert google.validate_id_token(_id_token(good), nonce="n1")["sub"] == "1"
     for bad, nonce in (({**good, "nonce": "other"}, "n1"), ({**good, "aud": "evil"}, "n1"),
                        ({**good, "iss": "https://evil"}, "n1"), ({**good, "exp": time.time() - 3600}, "n1"),

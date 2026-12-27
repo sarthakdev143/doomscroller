@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import Request
-from sqlalchemy import delete, update
+from sqlalchemy import String, cast, delete, or_, update
 from sqlalchemy.orm import Session
 
 from ..common import client_country, client_ip, utcnow
@@ -589,6 +589,7 @@ def delete_account(db: Session, user: User) -> None:
     from ..tracking import retention
 
     old_email, old_fp = user.email, user.signup_fingerprint
+    anon_email = f"deleted-{user.id}@deleted.invalid"
     visitor_ids = {v.id for v in db.query(Visitor.id).filter(Visitor.user_id == user.id).all()}
     visitor_ids |= {vid for (vid,) in db.query(VisitorLink.visitor_id).filter(VisitorLink.user_id == user.id).all()}
     if user.visitor_id:
@@ -604,14 +605,23 @@ def delete_account(db: Session, user: User) -> None:
                                 SeenSignal.value.in_([old_email, canonical_email(old_email)])).delete()
     # SecurityEvent rows SURVIVE (append-only abuse stream, models/security.py "must outlive the user",
     # 365-day retention purge) but keep no identifiers: ip/fingerprint/visitor wiped; user_id stays as the
-    # opaque key to the anonymised row, like the ledger. Detail JSON holds hashes/reasons, no raw email.
+    # opaque key to the anonymised row, like the ledger. Detail JSON holds hashes/reasons; any legacy row
+    # carrying the raw address (e.g. payment_unmatched_captured, #201) is scrubbed right below.
     se_filters = [SecurityEvent.user_id == user.id]
     if visitor_ids:
         se_filters.append(SecurityEvent.visitor_id.in_(visitor_ids))
-    from sqlalchemy import or_
-
     db.execute(update(SecurityEvent).where(or_(*se_filters))
                .values(ip=None, fingerprint=None, visitor_id=None))
+    # #201: redact the deleted address from any surviving SecurityEvent.detail (exact value/key match).
+    detail_text = cast(SecurityEvent.detail, String)
+    se_rows = (db.query(SecurityEvent)
+               .filter(or_(detail_text.ilike(f"%{old_email}%"),
+                           detail_text.ilike(f"%{canonical_email(old_email)}%"))).all())
+    for ev in se_rows:
+        if isinstance(ev.detail, dict):
+            cleaned = _scrub_email(ev.detail, old_email, anon_email)
+            if cleaned != ev.detail:
+                ev.detail = cleaned
     # Bans tied to THIS person (email/visitor/fingerprint values) go with the account; shared
     # infrastructure bans (ip / asn / email_domain) stay — they may cover many others and are not
     # this user's profile.
@@ -629,7 +639,6 @@ def delete_account(db: Session, user: User) -> None:
         pass
     # PendingClaim rows stay (payment accounting, like the ledger) but carry no address any more —
     # including inside the replay payload.
-    anon_email = f"deleted-{user.id}@deleted.invalid"
     claims = (db.query(PendingClaim)
               .filter(or_(PendingClaim.email == old_email,
                           PendingClaim.email == canonical_email(old_email),

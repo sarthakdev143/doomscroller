@@ -433,6 +433,18 @@ def magic_consume(token: str, request: Request, db: Session = Depends(get_db)):
     if policy.google_only():
         return _to_google_login()
     compat.rate_limit(request, "magic_consume", 20, 900)
+    peeked = service.peek_email_token(db, token, "magic")
+    if peeked is not None:
+        _ptok, puser = peeked
+        current = sessions.from_request(db, request)
+        if current is not None and current[1].id != puser.id:
+            # #202: same guard as the GET page and verify POST (#162) — refuse BEFORE consuming, so the
+            # link still works after signing out of the other account.
+            db.rollback()
+            return _page(request, "Already signed in",
+                         "<h1>You're signed in to another account</h1>"
+                         "<p>Sign out first, then open the link from your email again.</p>"
+                         "<p><a href=\"/app\">Back to the app</a></p>")
     found = service.consume_email_token(db, token, "magic")
     if found is None:
         code = _magic_gone_code(db, token)  # #163: account_disabled copy is reachable, not dead
@@ -803,6 +815,7 @@ def change_password(body: PasswordChangeIn, request: Request, user: User = Depen
     elif not sessions.recently_authenticated(sess):
         raise ApiError(403, "reauth_required", "Confirm it's you first.")
     service.set_password(db, user, body.new_password)
+    service.void_all_email_tokens(db, user.id)  # #200: outstanding magic/reset links die with the old password
     sessions.revoke_all(db, user.id, reason="password_changed", except_id=sess.id)
     raw = sessions.rotate(db, sess)
     sess.reauth_at = utcnow()
