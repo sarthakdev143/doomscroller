@@ -13,6 +13,7 @@ import logging
 import re
 import secrets
 import unicodedata
+from bisect import bisect_right
 from datetime import timedelta
 from typing import Any, Optional
 
@@ -581,10 +582,11 @@ def export_account(db: Session, user: User) -> dict:
 # letter or punycode (xn--) TLD. A maximal match can glue prose (CJK on either side, key=value / URL
 # prefixes) or the next address across a second '@', so _email_spans resolves matches through
 # canonical gates and retries bounded sub-spans at separator/glue boundaries.
-# Quantifiers are bounded (RFC local 254 / label 63 / labels 126) so the regex scan stays linear on
-# long adversarial runs such as "x@" + "a" * 100000 instead of backtracking quadratically.
-_EMAIL_TOKEN = re.compile(
-    r"[A-Za-z0-9_!#$%&'*+/=?^`{|}~.\-\u0080-\U0010FFFF]{1,254}@"
+# Quantifiers are bounded (RFC local 254 / label 63 / labels 126); the local run is scanned directly
+# so one failed token costs one anchored domain match instead of a retry at every start position.
+_LOCAL_ASCII = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+                         "!#$%&'*+/=?^`{|}~.-")
+_EMAIL_DOMAIN = re.compile(
     r"(?:(?:[^\W_]|[\u0300-\u036F]|-){1,63}\.){1,126}"
     r"(?:[xX][nN]--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,63})")
 _MAX_TRIM = 254  # max local part length; covers any glued prose inside a legal local-part window
@@ -593,7 +595,7 @@ _LEAD_TRIM_ASCII = frozenset("!#$&'*/=?^`{|}~")  # atext specials the pre-#244 A
 # #259: key=value / query / URL-path separators a maximal span absorbs into its local part. Not '+',
 # '.', '-', '_', '!', "'" or '*' (alias/local-part chars: other mailboxes must stay byte-identical).
 _SPLIT_AFTER = frozenset("=/?#&")
-_MAX_RETRY = 8  # bounded regex retries per failed maximal span (#261)
+_MAX_RETRY = 8  # bounded retries per failed maximal span (#261)
 _MAX_DOMAIN_CUTS = 64  # #261: non-ASCII glue eaten inside a TLD (regex TLD max 63 chars)
 
 
@@ -602,11 +604,21 @@ def _canon_domain(domain: str) -> str:
     if "xn--" in domain:
         labels = []
         for label in domain.split("."):
-            if label.startswith("xn--"):
+            if label.startswith("xn--") and len(label) <= 63:
+                # #270: manual punycode decode for IDNA2008 A-labels the IDNA2003 codec rejects
+                # (xn--strae-oqa = straße). Kept in decoded form (ß != ss), verified to match
+                # normalise_email's stored form; bogus A-labels are left as written (below).
                 try:
-                    label = label.encode("ascii").decode("idna")
+                    dec = unicodedata.normalize(
+                        "NFC", label[4:].encode("ascii").decode("punycode")).lower()
                 except (UnicodeError, ValueError):
-                    pass
+                    dec = ""
+                # Plain-ASCII decodes (xn--abc-) and control/separator decodes (xn--a -> \x80)
+                # are not real A-labels (normalise_email rejects them): keep the label as written.
+                if dec and not dec.isascii() and not any(
+                        unicodedata.category(c) in ("Cc", "Cs") or c in ".@\\_" or c.isspace()
+                        for c in dec):
+                    label = dec
             labels.append(label)
         domain = ".".join(labels)
     return "gmail.com" if domain in _GMAIL else domain
@@ -668,17 +680,44 @@ def _resolve_span(text: str, s: int, e: int, target_local: str, target_domain: s
     return None if i is None else (i, j)
 
 
+def _token_at(text: str, s: int) -> Optional[tuple[int, int, int]]:
+    """Anchor a maximal address token at s: (start, end, at) or None (local run up to 254 then @domain)."""
+    at, limit = s, min(len(text), s + 254)
+    while at < limit and (ord(text[at]) >= 0x80 or text[at] in _LOCAL_ASCII):
+        at += 1
+    if at == s or at >= len(text) or text[at] != "@":
+        return None
+    m = _EMAIL_DOMAIN.match(text, at + 1)
+    return None if m is None else (s, m.end(), at)
+
+
 def _email_spans(text: str, canon: str):
     """Yield (start, end) spans in `text` of address spellings whose canonical inbox is `canon`.
     One iterator serves the mention gate, the scrubber and dict-key path so they always agree."""
     target_local, _, target_domain = canon.partition("@")
     gmail = target_domain == "gmail.com"
+    n = len(text)
+    sep_starts = [i + 1 for i, c in enumerate(text) if c in _SPLIT_AFTER and i + 1 < n]
+    budget = _MAX_RETRY + n  # #271: total retry attempts per text, however many failed tokens
+    # (one per char: a dense 8-sep/15-char failed span burns 0.53 attempts/char, so n/2 starved a
+    # late glued target; n keeps work linear while always leaving budget for later spans)
     pos = 0
-    while pos < len(text):
-        m = _EMAIL_TOKEN.search(text, pos)
-        if not m:
+    while pos < n:
+        at = text.find("@", pos)
+        if at < 0:
             return
-        s, e = m.span()
+        limit = max(pos, at - 254)
+        s = at
+        while s > limit and (ord(text[s - 1]) >= 0x80 or text[s - 1] in _LOCAL_ASCII):
+            s -= 1
+        if s == at:
+            pos = at + 1
+            continue
+        m = _EMAIL_DOMAIN.match(text, at + 1)
+        if m is None:
+            pos = at + 1
+            continue
+        e = m.end()
         if e - s > _MAX_EMAIL_SPAN:
             pos = e
             continue
@@ -687,21 +726,37 @@ def _email_spans(text: str, canon: str):
             yield hit
             pos = hit[1]
             continue
-        # #259/#261: the maximal token may glue a key/URL prefix or swallow the next address's local
-        # through a second '@'. Retry bounded regex matches at separator / non-ASCII boundaries inside.
+        # #259/#261/#269: the maximal token may glue a key/URL prefix (valid retry after =/?#&) or
+        # swallow a following address's local after a completed ASCII domain plus non-ASCII prose glue.
+        # A retry never starts inside the local part of a longer non-ASCII mailbox (joséalice@).
+        glue = -1
+        g = at + 1
+        while g < e and ord(text[g]) < 0x80:
+            g += 1
+        if g < e and "." in text[at + 1:g] and text[g - 1].isalnum():
+            k = g
+            while k < e and ord(text[k]) >= 0x80:
+                k += 1
+            if k < e:
+                glue = k
+        sep_lo, si = bisect_right(sep_starts, s), bisect_right(sep_starts, e - 1) - 1
         hit = None
         starts = 0
-        for k in range(e - 1, s, -1):
-            ch = text[k - 1]
-            if ch not in _SPLIT_AFTER and ord(ch) < 0x80:
-                continue
+        while budget > 0 and starts < _MAX_RETRY and (si >= sep_lo or glue > 0):
+            sep_k = sep_starts[si] if si >= sep_lo else -1
+            if sep_k > glue:
+                k = sep_k
+                si -= 1
+            elif glue > sep_k:
+                k, glue = glue, -1
+            else:
+                k, si, glue = sep_k, si - 1, -1
             starts += 1
-            if starts > _MAX_RETRY:
-                break
-            m2 = _EMAIL_TOKEN.match(text, k)
-            if m2 is None:
+            budget -= 1
+            token = _token_at(text, k)
+            if token is None:
                 continue
-            s2, e2 = m2.span()
+            s2, e2, _ = token
             if e2 - s2 > _MAX_EMAIL_SPAN:
                 continue
             hit = _resolve_span(text, s2, e2, target_local, target_domain, gmail)
@@ -711,7 +766,9 @@ def _email_spans(text: str, canon: str):
             yield hit
             pos = hit[1]
         else:
-            pos = e
+            # #271: advance past this token's '@' only, so a glued following address in the same
+            # maximal span is rescanned as its own token instead of being skipped wholesale.
+            pos = at + 1
 
 
 def _scrub_email_text(text: str, canon: str, anon_email: str) -> str:
