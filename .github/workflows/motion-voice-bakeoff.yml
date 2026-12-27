@@ -85,7 +85,7 @@ jobs:
           mkdir -p bake .voice-cache && ln -sfn "$PWD/.voice-cache" bake/.voice-cache
           /usr/bin/time -v python scripts/motion_voice_bakeoff.py synth ${{ matrix.engine }} bake/out 2> time.txt || (tail -40 time.txt; exit 1)
           grep -E "Elapsed|Maximum resident" time.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always() && steps.want.outputs.go
         with:
           name: voice-${{ matrix.engine }}
@@ -124,7 +124,7 @@ jobs:
         run: |
           python scripts/motion_voice_bakeoff.py score out
           cat out/results.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: voice-bakeoff
           path: out

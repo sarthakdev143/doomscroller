@@ -79,7 +79,7 @@ jobs:
           /usr/bin/time -v python -m app.motion.cartoon.short render app/motion/cartoon/samples/lightning_storyboard.json out 2> time.txt || (tail -60 time.txt; exit 1)
           grep -E "User time|System time|Elapsed|Maximum resident" time.txt | tee out/time.txt
           python -c "import json; r = json.load(open('out/render.json')); print(json.dumps({k: r[k] for k in ('seconds', 'cpu_s_per_video_s', 'words_per_s', 'critic')}, indent=1))"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: cartoon-short
           path: |
