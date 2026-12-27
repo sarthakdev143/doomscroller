@@ -9,7 +9,7 @@ from __future__ import annotations
 import secrets
 import string
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
 from fastapi import Request
@@ -30,6 +30,7 @@ DEFAULT_SCOPES = ("jobs:read", "jobs:write", "clips:read", "clips:write", "billi
 OPT_IN_SCOPES = ("publish:read", "publish:write", "webhooks:read", "webhooks:write")
 ALL_SCOPES = DEFAULT_SCOPES + OPT_IN_SCOPES
 MAX_KEYS_PER_USER = 10
+MAX_EXPIRY_DAYS = 365
 _ALPHABET = string.ascii_letters + string.digits
 _TOUCH_EVERY = timedelta(seconds=60)
 
@@ -58,17 +59,28 @@ def plan_allows_api(db: Session, user: User) -> bool:
     return bool(plan and (plan.features or {}).get("api"))
 
 
-def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] = None) -> tuple[ApiKey, str]:
+def expiry_from_days(days: Optional[int]) -> Optional[datetime]:
+    if days is None:
+        return None
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_EXPIRY_DAYS:
+        raise ApiError(400, "invalid_expiry", f"expires_in_days must be between 1 and {MAX_EXPIRY_DAYS}.")
+    return utcnow() + timedelta(days=days)
+
+
+def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] = None, *,
+           expires_in_days: Optional[int] = None, expires_at: Optional[datetime] = None) -> tuple[ApiKey, str]:
     wanted = list(dict.fromkeys(scopes)) if scopes else list(DEFAULT_SCOPES)
     bad = [s for s in wanted if s not in ALL_SCOPES]
     if bad:
         raise ApiError(400, "invalid_scope", f"Unknown scope: {bad[0]}.", allowed=list(ALL_SCOPES))
+    if expires_in_days is not None:
+        expires_at = expiry_from_days(expires_in_days)
     live = db.query(ApiKey).filter(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).count()
     if live >= MAX_KEYS_PER_USER:
         raise ApiError(409, "too_many_keys", f"You can have at most {MAX_KEYS_PER_USER} active keys. Revoke one first.")
     raw = _generate()
     key = ApiKey(user_id=user.id, name=(name or "API key").strip()[:80], prefix=raw[: len(KEY_PREFIX) + 6],
-                 secret_hash=sha256_hex(raw), scopes=wanted)
+                 secret_hash=sha256_hex(raw), scopes=wanted, expires_at=expires_at)
     db.add(key)
     db.flush()
     return key, raw
@@ -77,8 +89,23 @@ def create(db: Session, user: User, name: str, scopes: Optional[Iterable[str]] =
 def public(key: ApiKey) -> dict:
     return {"id": key.id, "name": key.name, "prefix": key.prefix + "…", "scopes": list(key.scopes or []),
             "created_at": key.created_at.isoformat(),
+            "expires_at": key.expires_at.isoformat() if key.expires_at else None,
             "last_used_at": key.last_used_at.isoformat() if key.last_used_at else None,
             "revoked": key.revoked_at is not None}
+
+
+def rotate(db: Session, user: User, key_id: str) -> Optional[tuple[ApiKey, str]]:
+    """Revoke a live key and issue a replacement with the same name, scopes and lifetime. None if not live."""
+    now = utcnow()
+    old = (db.query(ApiKey)
+           .filter(ApiKey.id == key_id, ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).one_or_none())
+    if old is None or (old.expires_at is not None and old.expires_at <= now):
+        return None
+    lifetime = (old.expires_at - old.created_at) if (old.expires_at is not None and old.created_at is not None) else None
+    if not revoke(db, user, key_id):
+        return None
+    expires_at = now + lifetime if lifetime is not None and lifetime > timedelta(0) else None
+    return create(db, user, old.name, list(old.scopes or []), expires_at=expires_at)
 
 
 def revoke(db: Session, user: User, key_id: str) -> bool:

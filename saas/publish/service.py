@@ -532,6 +532,9 @@ def create_post(db: Session, user: User, *, clip_id: str, connection_id: str, at
     if platform != "tiktok":
         mode = "direct"
     elif via in ("api", "mcp", "autopilot"):
+        if mode == "direct":
+            raise ApiError(400, "mode_not_allowed",
+                           "TikTok posts from the API, MCP and Autopilot go to the creator's inbox; use mode 'inbox'.")
         mode = "inbox"  # TikTok's posting screen is ours to show; programs send to the creator's inbox instead
     if platform == "tiktok" and mode == "inbox" and "video.upload" not in (conn.scopes or []):
         raise ApiError(409, "reconnect_required", "Connect TikTok again to allow sending to your inbox.")

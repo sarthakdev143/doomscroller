@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import os
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LEASE_MARGIN_S = 5  # a claimed send must finish this long before its lease expires
 
 
 class WebhookSettings(BaseSettings):
@@ -50,6 +53,14 @@ class WebhookSettings(BaseSettings):
     credits_low_threshold: int = 60
     credits_check_seconds: int = 60
     allow_insecure_localhost: bool = False
+
+    @model_validator(mode="after")
+    def _lease_must_outlive_timeout(self):
+        if self.lease_seconds <= self.timeout_s + LEASE_MARGIN_S:
+            raise ValueError(
+                f"SAAS_WEBHOOK_LEASE_SECONDS ({self.lease_seconds}) must exceed SAAS_WEBHOOK_TIMEOUT_S "
+                f"({self.timeout_s:g}) by at least {LEASE_MARGIN_S}s, or a slow send can be claimed twice.")
+        return self
 
     @property
     def retry_delays(self) -> list[int]:

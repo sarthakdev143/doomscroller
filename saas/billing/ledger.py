@@ -37,6 +37,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
+from ..auth.errors import ApiError
 from ..common import utcnow
 from ..models.billing import CreditAccount, CreditEntry
 
@@ -378,9 +379,10 @@ def entries(db: Session, user_id: str, *, limit: int = 50, before: Optional[str]
     if before:
         anchor = db.execute(select(CreditEntry.created_at, CreditEntry.id)
                             .where(CreditEntry.id == before, CreditEntry.user_id == user_id)).first()
-        if anchor:
-            q = q.where(or_(CreditEntry.created_at < anchor[0],
-                            and_(CreditEntry.created_at == anchor[0], CreditEntry.id < anchor[1])))
+        if anchor is None:
+            raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload your ledger.")
+        q = q.where(or_(CreditEntry.created_at < anchor[0],
+                        and_(CreditEntry.created_at == anchor[0], CreditEntry.id < anchor[1])))
     q = q.order_by(CreditEntry.created_at.desc(), CreditEntry.id.desc()).limit(max(1, min(limit, 200)))
     return list(db.execute(q).scalars())
 

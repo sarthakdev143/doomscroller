@@ -810,3 +810,17 @@ def test_ledger_and_payments_endpoints_are_scoped(client, core, saas_db):
     assert client.get("/api/billing/payments").json()["payments"] == []
     assert a.id not in json.dumps(client.get("/api/billing/referrals").json())
     assert h
+
+
+def test_ledger_endpoint_rejects_bogus_and_foreign_cursor(client, core, saas_db):
+    from saas.models.billing import CreditEntry
+
+    a = make_user(saas_db, "lca@example.com", credits=7)
+    make_user(saas_db, "lcb@example.com", credits=3)
+    h = login(client, "lcb@example.com")
+    r = client.get("/api/billing/ledger?before=nope", headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
+    foreign = saas_db.query(CreditEntry).filter(CreditEntry.user_id == a.id).one().id
+    r = client.get(f"/api/billing/ledger?before={foreign}", headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "bad_cursor"
+    assert len(client.get("/api/billing/ledger", headers=h).json()["entries"]) == 1

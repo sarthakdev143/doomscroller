@@ -115,8 +115,9 @@ the owner's `.env` (it reads `SAAS_*` / `.env.saas`) and never writes `doomscrol
 | `POST /api/me/mfa/recovery-codes` | – (recent auth) | `{recovery_codes}` |
 | `GET /api/me/export` | – | JSON attachment of everything we hold about the user |
 | `POST /api/me/delete` | `{confirm: "DELETE"}` (recent auth) | `{ok}`; files deleted, row anonymised, sessions/keys revoked |
-| `GET /api/keys` | – | `{keys: [{id, name, prefix, scopes, created_at, last_used_at, revoked}]}` |
-| `POST /api/keys` | `{name, scopes?}` (verified; plan must include `api`) | 201 `{id, key, prefix, scopes}`; `key` is shown once |
+| `GET /api/keys` | – | `{keys: [{id, name, prefix, scopes, created_at, expires_at, last_used_at, revoked}]}` |
+| `POST /api/keys` | `{name, scopes?, expires_in_days?}` (verified, recent auth; plan must include `api`; 1–365 days) | 201 `{id, key, prefix, scopes, expires_at}`; `key` is shown once |
+| `POST /api/keys/{id}/rotate` | – (verified, recent auth; plan must include `api`) | 200 `{id, key, ...}` with the same name, scopes and lifetime; the old key is revoked at once |
 | `DELETE /api/keys/{id}` | – | `{ok}` |
 
 API key scopes: `jobs:read`, `jobs:write`, `clips:read`, `clips:write`, `billing:read`. Default: all of those.
@@ -915,7 +916,7 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
     (`Retry-After` first) and stalls rather than fails when the connection or the studio is away; it resumes on
     `online`, every 30 s, or on Resume. After a reload, choosing the same file again finds its open session by size
     and the first received part's hash and sends only what is missing.
-- `GET/POST/DELETE /api/keys` (API keys; secret shown once).
+- `GET/POST/DELETE /api/keys`, `POST /api/keys/{id}/rotate` (API keys; optional expiry; secret shown once).
 - Public API: `/api/v1/*` mirrors jobs/clips/balance with Bearer keys. MCP at `/mcp` (streamable HTTP).
   - `GET /api/v1/balance` → `{balance, plan}`; `POST /api/v1/estimate {url}`; `POST /api/v1/jobs`
     `{source_url | upload_id, options}`; uploads (`jobs:write`): `POST /api/v1/uploads` (one request, up to

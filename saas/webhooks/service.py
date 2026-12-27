@@ -290,10 +290,12 @@ def list_deliveries(db: Session, user_id: str, endpoint_id: str, *, limit: int =
         q = q.filter(WebhookDelivery.status == status)
     if before:
         anchor = (db.query(WebhookDelivery.created_at, WebhookDelivery.id)
-                  .filter(WebhookDelivery.id == before, WebhookDelivery.user_id == user_id).first())
-        if anchor:
-            q = q.filter(or_(WebhookDelivery.created_at < anchor[0],
-                             and_(WebhookDelivery.created_at == anchor[0], WebhookDelivery.id < anchor[1])))
+                  .filter(WebhookDelivery.id == before, WebhookDelivery.user_id == user_id,
+                          WebhookDelivery.endpoint_id == endpoint_id).first())
+        if anchor is None:
+            raise ApiError(400, "bad_cursor", "That page cursor is not valid. Reload the delivery log.")
+        q = q.filter(or_(WebhookDelivery.created_at < anchor[0],
+                         and_(WebhookDelivery.created_at == anchor[0], WebhookDelivery.id < anchor[1])))
     return q.order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc()).limit(max(1, min(int(limit), 100))).all()
 
 

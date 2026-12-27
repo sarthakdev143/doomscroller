@@ -79,7 +79,7 @@
     <div class="adm-table-wrap"><table class="adm-table">
       <thead><tr><th>When</th><th>What</th><th class="num">Amount</th><th>Status</th></tr></thead>
       <tbody>{% for p in payments %}
-        <tr><td class="adm-muted">{{ h.ago(p.created_at) }}</td><td>{{ p.kind }} {{ p.item_slug }}</td><td class="num">{{ h.money(p.amount_minor, p.currency) }}</td><td><span class="chip chip-plain">{{ p.status }}</span></td></tr>
+        <tr><td class="adm-muted">{{ h.ago(p.created_at) }}</td><td>{{ p.kind }} {{ p.item_slug }}</td><td class="num">{{ h.money(p.amount_minor, p.currency) }}</td><td><span class="chip chip-plain">{{ p.status }}</span>{% if (p.meta or {}).get('mismatch') %}{% set mm = p.meta.mismatch %} <span class="chip chip-bad">amount mismatch</span> <span class="adm-small">expected {{ mm.expected[0] }} {{ mm.expected[1] }}, got {{ mm.got[0] }} {{ mm.got[1] }} · ref {{ mm.ref }}</span>{% endif %}</td></tr>
       {% endfor %}
       {% for e in ledger %}
         <tr><td class="adm-muted">{{ h.ago(e.created_at) }}</td><td>{{ e.kind }} <span class="adm-small">{{ e.note or '' }}</span></td>
