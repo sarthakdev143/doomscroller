@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
@@ -225,13 +225,15 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
     if sub is None:
         raise RetryLater("subscription not linked yet")
     # #209 review: a delayed older invoice still records money/credits, but never rewrites the newer
-    # status/cancel snapshot or rewinds a newer period.
+    # status/cancel snapshot or rewinds a newer period. #223: a stale update/cycle records money only —
+    # it never migrates the plan or trims/grants credits (the newer event already did that).
     stale = created is not None and sub.last_event_at is not None and created < sub.last_event_at
     keep_status = sub.status if stale else None
     keep_flags = (sub.cancel_at_period_end, sub.canceled_at) if stale else None
     keep_period = (sub.current_period_start, sub.current_period_end) if stale else None
     before = None
     prorated_paid = None
+    stale_item = None
     if reason == "subscription_update" and sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
         # #147: the provider confirmed a plan switch; map the invoice line's price to a catalog plan and
         # validate the collected amount BEFORE migrating or recording anything (a wrong amount mutates nothing).
@@ -248,10 +250,13 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
             if linked:
                 sub.provider_subscription_id = None  # a rejected switch links nothing
             return "rejected", "no matching plan price"
-        before = _plan_state(sub)
-        _migrate_plan(sub, mapped[0], mapped[1])
-        if paid != mapped[1].amount_minor:
-            prorated_paid = paid
+        if stale:
+            stale_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
+        else:
+            before = _plan_state(sub)
+            _migrate_plan(sub, mapped[0], mapped[1])
+            if paid != mapped[1].amount_minor:
+                prorated_paid = paid
     elif reason == "subscription_cycle" and sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
         # #205: a later full-price cycle at a different known plan (the switch's update was lost or
         # rejected) migrates the subscription instead of rejecting every invoice against the stale price.
@@ -259,16 +264,21 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
         mapped = catalog.plan_for_price(db, unit, obj.get("currency"), interval or sub.interval)
         paid = service._exact_int(obj.get("amount_paid"))
         if mapped is not None and paid == mapped[1].amount_minor \
-                and str(obj.get("currency") or "").upper() == mapped[1].currency.upper() \
-                and (mapped[1].amount_minor != sub.amount_minor or mapped[0].slug != sub.plan_slug):
-            before = _plan_state(sub)
-            _migrate_plan(sub, mapped[0], mapped[1])
+                and str(obj.get("currency") or "").upper() == mapped[1].currency.upper():
+            if stale:
+                stale_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
+            elif mapped[1].amount_minor != sub.amount_minor or mapped[0].slug != sub.plan_slug:
+                before = _plan_state(sub)
+                _migrate_plan(sub, mapped[0], mapped[1])
     start, end = _stripe_invoice_period(obj)
+    stale_record = stale and reason in ("subscription_update", "subscription_cycle")
+    paid_exact = service._exact_int(obj.get("amount_paid"))
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(obj.get("id")), provider_payment_id=str(obj.get("id")),
         amount_minor=obj.get("amount_paid"), currency=obj.get("currency"), period_start=start, period_end=end,
         first=(reason == "subscription_create"), collected_minor=obj.get("amount_paid"),
-        collect_minor=prorated_paid)
+        collect_minor=paid_exact if stale_record else prorated_paid,
+        stale=stale_record, record_item=stale_item if stale_record else None)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)  # a rejected switch never leaves the sub half-migrated
     if result == "processed":
@@ -363,8 +373,14 @@ def _stripe_charge_refunded(db: Session, obj: dict) -> tuple[str, str]:
     if payment is None:
         compat.log_event(db, "refund_unmatched", "high", detail={"provider": "stripe", "charge": obj.get("id")})
         return "ignored", "no matching payment"
-    out = service.reverse_payment(db, payment, reason="refund", refunded_minor=int(obj.get("amount_refunded") or 0),
-                                  ref=str(obj.get("id")))
+    refunded = int(obj.get("amount_refunded") or 0)
+    key = f"{obj.get('id') or ''}:{refunded}"
+    seen = list((payment.meta or {}).get("stripe_refunds", []))
+    if key in seen:
+        return "duplicate", "refund already counted"
+    seen.append(key)
+    payment.meta = {**(payment.meta or {}), "stripe_refunds": seen}
+    out = service.reverse_payment(db, payment, reason="refund", refunded_minor=refunded, ref=str(obj.get("id")))
     return "processed", f"{payment.id} reversed {out['reversed']}"
 
 
@@ -461,7 +477,7 @@ def _rp_subscription(db: Session, entity: dict) -> Optional[Subscription]:
     return sub
 
 
-def _rp_subscription_charged(db: Session, payload: dict) -> tuple[str, str]:
+def _rp_subscription_charged(db: Session, payload: dict, created=None) -> tuple[str, str]:
     ent = _rp_entity(payload, "subscription")
     pay = _rp_entity(payload, "payment")
     sub = _rp_subscription(db, ent)
@@ -469,18 +485,24 @@ def _rp_subscription_charged(db: Session, payload: dict) -> tuple[str, str]:
         raise RetryLater("subscription not known yet")
     if not pay.get("id"):
         return "ignored", "no payment in event"
+    stale = created is not None and sub.last_event_at is not None and created < sub.last_event_at
     first = sub.status == "incomplete"
     result = service.record_subscription_payment(
         db, sub, provider_ref=str(pay["id"]), provider_payment_id=str(pay["id"]), amount_minor=pay.get("amount"),
         currency=pay.get("currency"), period_start=from_unix(ent.get("current_start")),
-        period_end=from_unix(ent.get("current_end")), first=first, collected_minor=pay.get("amount"))
+        period_end=from_unix(ent.get("current_end")), first=first, collected_minor=pay.get("amount"),
+        collect_minor=(service._exact_int(pay.get("amount")) if stale else None), stale=stale)
+    if result == "processed":
+        _stamp_sub(sub, created)
     return result, sub.id
 
 
-def _rp_subscription_ended(db: Session, payload: dict) -> tuple[str, str]:
+def _rp_subscription_ended(db: Session, payload: dict, created=None) -> tuple[str, str]:
     sub = _rp_subscription(db, _rp_entity(payload, "subscription"))
     if sub is None:
         return "ignored", "unknown subscription"
+    if created is not None and sub.last_event_at is not None and created < sub.last_event_at:
+        return "ignored", "stale event"  # #224: signed created_at orders lifecycle snapshots
     if payload.get("event") == "subscription.halted":
         if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: halted after cancel stays canceled
             return "ignored", "subscription already ended"
@@ -488,6 +510,7 @@ def _rp_subscription_ended(db: Session, payload: dict) -> tuple[str, str]:
         sub.canceled_at = sub.canceled_at or utcnow()  # #98: a never-charged halted sub still ages out after grace
     else:
         service.end_subscription(db, sub)
+    _stamp_sub(sub, created)
     return "processed", sub.id
 
 
@@ -505,14 +528,18 @@ def _rp_refund(db: Session, payload: dict) -> tuple[str, str]:
     if payment is None:
         compat.log_event(db, "refund_unmatched", "high", detail={"provider": "razorpay", "refund": refund.get("id")})
         return "ignored", "no matching payment"
+    # #227: honor refund_ids even when the payment snapshot carries amount_refunded; the same refund
+    # arrives under both payment.refunded and refund.processed with distinct event ids.
+    rid = refund.get("id")
+    seen = list((payment.meta or {}).get("refund_ids", []))
+    if rid is not None and rid in seen:
+        return "duplicate", "refund already counted"
+    if rid is not None:
+        seen.append(rid)
+        payment.meta = {**(payment.meta or {}), "refund_ids": seen}
     if pay.get("amount_refunded") is not None:
         total = int(pay["amount_refunded"])
     else:
-        seen = list((payment.meta or {}).get("refund_ids", []))
-        if refund.get("id") in seen:
-            return "duplicate", "refund already counted"
-        seen.append(refund.get("id"))
-        payment.meta = {**(payment.meta or {}), "refund_ids": seen}
         total = int(payment.refunded_minor or 0) + int(refund.get("amount") or 0)
     out = service.reverse_payment(db, payment, reason="refund", refunded_minor=total, ref=str(refund.get("id")))
     return "processed", f"{payment.id} reversed {out['reversed']}"
@@ -555,7 +582,13 @@ async def razorpay_webhook(request: Request):
     except (ValueError, TypeError, AttributeError):
         return JSONResponse({"error": "invalid_payload", "message": "Unreadable event."}, status_code=400)
     event_id = request.headers.get("x-razorpay-event-id") or ("sha256:" + hashlib.sha256(raw).hexdigest())
-    return await run_in_threadpool(process_event, "razorpay", event_id, etype, _RAZORPAY.get(etype), event)
+    fn = _RAZORPAY.get(etype)
+    handler = fn
+    if fn is not None and etype in ("subscription.charged", "subscription.cancelled", "subscription.completed",
+                                    "subscription.halted"):
+        created = from_unix(event.get("created_at"))
+        handler = lambda db, payload, fn=fn, created=created: fn(db, payload, created=created)
+    return await run_in_threadpool(process_event, "razorpay", event_id, etype, handler, event)
 
 
 # ---- Dodo -----------------------------------------------------------------------------------------
@@ -563,9 +596,10 @@ async def razorpay_webhook(request: Request):
 
 def _iso(value) -> Optional[datetime]:
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 
 
 def _dodo_payment_for_checkout(db: Session, data: dict) -> Optional[Payment]:
@@ -591,7 +625,7 @@ def _dodo_subscription(db: Session, ext_id) -> Optional[Subscription]:
 
 
 def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount_minor, currency, start, end,
-                 total=None, collected_minor=None) -> str:
+                 total=None, collected_minor=None, stale: bool = False, record_item=None) -> str:
     """One paid subscription period, whichever event reports it (payment.succeeded or subscription.renewed)."""
     existing = _dodo_paid(db, dodo_payment_id)
     if existing is not None:
@@ -601,7 +635,9 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
     result = service.record_subscription_payment(
         db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
         currency=currency, period_start=start, period_end=end, first=sub.status == "incomplete",
-        collected_minor=collected_minor)
+        collected_minor=collected_minor, stale=stale,
+        collect_minor=(service._exact_int(amount_minor) if stale else None),
+        record_item=record_item if stale else None)
     paid = _dodo_paid(db, dodo_payment_id) if result == "processed" and total is not None else None
     if paid is not None:
         paid.meta = {**(paid.meta or {}), "dodo_total": int(total)}  # with tax: scales a partial refund
@@ -679,7 +715,9 @@ def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
             if linked:
                 sub.provider_subscription_id = None  # a rejected switch links nothing
             if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:
-                return "rejected", sub.id  # #97: a switch cannot resurrect an ended subscription
+                service.file_terminal_subscription_reject(db, sub, provider_ref=str(data.get("payment_id")),
+                                                          amount_minor=amount, currency=data.get("currency"))
+                return "rejected", sub.id  # #97/#225: a switch cannot resurrect an ended subscription; keep money visible
             # #147: provider-confirmed plan switch; map the pre-tax amount to a catalog plan before migrating.
             mapped = catalog.plan_for_price(db, service._exact_int(amount), data.get("currency"), sub.interval)
             if mapped is None:
@@ -723,34 +761,44 @@ def _dodo_payment_succeeded(db: Session, data: dict) -> tuple[str, str]:
     return result, payment.id
 
 
-def _dodo_subscription_renewed(db: Session, data: dict) -> tuple[str, str]:
+def _dodo_subscription_renewed(db: Session, data: dict, created=None) -> tuple[str, str]:
     sub = _dodo_subscription(db, data.get("subscription_id"))
     if sub is None:
         raise RetryLater("subscription not known yet")
     if not data.get("payment_id"):
         return "ignored", "no payment in event"
+    stale = created is not None and sub.last_event_at is not None and created < sub.last_event_at
     before = None
+    mapped = None
+    amount = service._exact_int(data.get("recurring_pre_tax_amount"))
     if sub.status not in service.TERMINAL_SUBSCRIPTION_STATUSES:
         # #205: a renewal at a different known plan's full pre-tax price (the plan_change was lost) migrates.
-        amount = service._exact_int(data.get("recurring_pre_tax_amount"))
         mapped = catalog.plan_for_price(db, amount, data.get("currency"), sub.interval)
-        if mapped is not None and str(data.get("currency") or "").upper() == mapped[1].currency.upper() \
+        if not stale and mapped is not None and str(data.get("currency") or "").upper() == mapped[1].currency.upper() \
                 and (mapped[1].amount_minor != sub.amount_minor or mapped[0].slug != sub.plan_slug):
             before = _plan_state(sub)
             _migrate_plan(sub, mapped[0], mapped[1])
+    record_item = None
+    if stale and mapped is not None and str(data.get("currency") or "").upper() == mapped[1].currency.upper():
+        record_item = (mapped[0].slug, mapped[1].interval, mapped[1].currency, mapped[1].amount_minor)
     result = _dodo_charge(db, sub, str(data["payment_id"]), amount_minor=data.get("recurring_pre_tax_amount"),
                           currency=data.get("currency"), start=_iso(data.get("previous_billing_date")),
                           end=_iso(data.get("next_billing_date")),
-                          collected_minor=data.get("recurring_pre_tax_amount"))
+                          collected_minor=data.get("recurring_pre_tax_amount"),
+                          stale=stale, record_item=record_item)
     if before is not None and result != "processed":
         _restore_plan_state(sub, before)
+    if result == "processed":
+        _stamp_sub(sub, created)
     return result, sub.id
 
 
-def _dodo_subscription_ended(db: Session, data: dict) -> tuple[str, str]:
+def _dodo_subscription_ended(db: Session, data: dict, created=None) -> tuple[str, str]:
     sub = _dodo_subscription(db, data.get("subscription_id"))
     if sub is None:
         return "ignored", "unknown subscription"
+    if created is not None and sub.last_event_at is not None and created < sub.last_event_at:
+        return "ignored", "stale event"  # #224: signed envelope timestamp orders lifecycle snapshots
     status = data.get("status")
     if status == "on_hold":  # a renewal failed: the plan stops; a later subscription.renewed restores it
         if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: on_hold cannot revive a cancelled sub
@@ -766,6 +814,7 @@ def _dodo_subscription_ended(db: Session, data: dict) -> tuple[str, str]:
         sub.cancel_at_period_end = True
     else:
         return "ignored", f"status {status}"
+    _stamp_sub(sub, created)
     return "processed", sub.id
 
 
@@ -825,5 +874,12 @@ async def dodo_webhook(request: Request):
     except (ValueError, TypeError, AttributeError):
         return JSONResponse({"error": "invalid_payload", "message": "Unreadable event."}, status_code=400)
     fn = _DODO.get(etype)
-    handler = (lambda db, payload: fn(db, payload.get("data") or {})) if fn else None
+    if fn is None:
+        handler = None
+    elif etype in ("subscription.renewed", "subscription.on_hold", "subscription.cancelled",
+                   "subscription.expired", "subscription.failed"):
+        created = _iso(event.get("timestamp"))
+        handler = lambda db, payload, fn=fn, created=created: fn(db, payload.get("data") or {}, created=created)
+    else:
+        handler = lambda db, payload: fn(db, payload.get("data") or {})
     return await run_in_threadpool(process_event, "dodo", h["webhook-id"], etype, handler, event)
