@@ -1,18 +1,17 @@
 /*
- * The clip editor (/app/clips/{id}/edit), on app.css's palette (landing D: near-black, warm ink, hairlines). The
- * legacy token names below resolve to that palette through app.css's aliases. The recording red marks only what
- * is live: the playhead and a render in progress. The hook box keeps the renderer's caption yellow, because it is
- * a preview of the real output, not page chrome.
+ * The clip editor (/app/clips/{id}/edit), in the merged Kaleidly theme on app.css's palette: near-black stage,
+ * off-white ink, Inter for text, Archivo (condensed, 850) for the page title, raised hairline panels around the
+ * preview and timeline. The legacy token names below resolve to that palette through app.css's aliases. Orange
+ * (#ff5e1f) is both the brand and the live accent: it marks the playhead, the trim handles and memes on the
+ * timeline, the seam, the render blade and the "Render changes" button. Caption yellow (#ffe500) survives only
+ * inside rendered preview captions (the hook box and the caption looks below), because they preview the real
+ * output (app/clipper/render.py, captions.py), and never in page chrome. Errors are pale salmon.
  *
- * The notes that follow predate the dark theme and describe the old light layout:
+ * Sizes and overlay positions are the renderer's: preview captions are as big here as in the file, and overlays
+ * land where the render will.
  *
- * The preview and the timeline are dark objects (the clip's own surface, like the player on the job page);
- * the inspector is paper. Yellow marks what you can grab: the trim handles and memes on the timeline, and the
- * one "Render changes" button. Overlay positions are the renderer's, as shares of its 1080x1920 canvas
- * (app/clipper/render.py, captions.py), so the preview lands where the render will.
- *
- * Contrast (WCAG 2.x): night-text on night 16.7, night-text on night-3 13.5, night-muted on night 7.7,
- * ink on accent 14.8, ink on accent-wash 16, ink-3 on surface 6.3. Inactive (trimmed-out) content is exempt.
+ * Contrast (WCAG 2.x): ink on bg 18.0, ink-2 on bg 8.2, ink-3 on bg 6.3, accent-ink on accent 6.3, accent on
+ * bg 6.5, ink-3 on bg-2 5.8. Inactive (trimmed-out) content is exempt.
  */
 
 .ed {
@@ -38,10 +37,14 @@
   min-width: 0;
 }
 
+/* the editor's one line: the display face, condensed uppercase, like every page's title */
 .ed-head h1 {
   margin-top: var(--space-1);
-  font: var(--display-weight) clamp(28px, 2.8vw, 40px) / 1.05 var(--display);
+  font: var(--display-weight) clamp(32px, 3.4vw, 52px) / 0.95 var(--display);
+  font-stretch: var(--stretch-display);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
+  text-wrap: balance;
 }
 
 .ed-head__clip {
@@ -115,9 +118,10 @@
   gap: var(--space-2);
   margin-bottom: var(--space-5);
   padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius-3);
-  background: var(--surface);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-panel);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-2);
 }
 
 .ed-progress__row {
@@ -186,8 +190,10 @@
   place-items: center;
   padding: var(--space-3);
   overflow: hidden;
-  border-radius: var(--radius-3);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-panel);
   background: var(--night);
+  box-shadow: var(--shadow-2);
   isolation: isolate;
 }
 
@@ -462,7 +468,7 @@
 }
 
 .ed-transport__play:hover {
-  background: #2a2a27;
+  background: var(--bg-3);
 }
 
 .ed-transport__play svg {
@@ -561,8 +567,10 @@
 }
 
 .ed-tl__title {
-  font: var(--display-weight) 20px / 1.1 var(--display);
+  font: var(--display-weight) 20px / 1.05 var(--display);
+  font-stretch: var(--stretch-heading);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
 }
 
 .ed-tl__trim {
@@ -582,6 +590,7 @@
   overflow: hidden;
   border-radius: var(--radius-3);
   background: var(--night);
+  box-shadow: inset 0 0 0 1px var(--hair-2), var(--shadow-2);
   color: var(--night-text);
 }
 
@@ -860,7 +869,11 @@
 }
 
 .ed-panel {
-  padding-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-panel);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-1);
 }
 
 .ed-field {
@@ -888,8 +901,9 @@
   padding: var(--space-1) var(--space-2);
   overflow: auto;
   border: var(--border);
-  border-radius: var(--radius-2);
-  background: var(--surface);
+  border-radius: var(--radius-3);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-1);
 }
 
 .ed-words[data-off="true"] {
@@ -1539,22 +1553,22 @@
 }
 
 .ed-format:has(input:checked) {
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .ed-format:has(input:focus-visible) {
-  outline: 1px solid var(--ink);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* A format that did not render last time: a small red mark until it does. */
+/* A format that did not render last time: a small salmon mark until it does (not the live orange). */
 .ed-format[data-behind="true"]::after {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--red);
+  background: var(--danger);
 }
 
 .ed-format__frame {
@@ -1855,7 +1869,7 @@
 }
 
 .ed-style:has(input:checked) .ed-style__chip {
-  box-shadow: inset 0 0 0 1px var(--ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .ed-style:has(input:checked) .ed-style__name {
@@ -1863,7 +1877,7 @@
 }
 
 .ed-style:has(input:focus-visible) .ed-style__chip {
-  outline: 1px solid var(--ink);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 

@@ -1,12 +1,12 @@
 /*
- * The signed-in app and the sign-in pages, in landing direction D's language (docs/saas/landing-d.md):
- * a near-black stage, warm off-white ink, Inter throughout (heavy for the one line each screen says), the working
- * blocks on soft-edged cards (owner, 2026-12-01). The colour comes from the footage: Shorts play on the pages and
- * throw their own light on the stage around them. The brand accent is orange #ff5e1f (primary buttons, nav CTA);
- * recording red stays only for "this is live" (a running job, the blade on its progress, the playhead), and
- * caption yellow (#FFE500, app/clipper/captions.py) only for "this is ready" (a finished Short, a download that
- * went, the word being said). Errors are a pale salmon with a rule, never the live red. Text on orange is
- * #160b05 (light ink on orange is 2.8:1).
+ * The signed-in app and the sign-in pages, in the merged Kaleidly theme: a near-black stage, off-white ink, Inter
+ * for text and Archivo (condensed, 850) for the one line each screen says. The working blocks sit on raised
+ * hairline cards (radius-panel, soft shadow), the bar is a floating blurred pill, and the CTAs are pills with the
+ * brand orange #ff5e1f. Orange is also the live accent: a running job, the blade on its progress, the playhead,
+ * the editor's trim handles and the word being said in the transcript. Caption yellow (#ffe500,
+ * app/clipper/captions.py) stays only inside rendered captions (the editor's preview output, editor.css) and
+ * never on page chrome. Errors are a pale salmon with a rule, never the live orange. Text on orange is #160b05
+ * (light ink on orange is 2.8:1).
  *
  * This sheet is complete on its own: the app and auth layouts do not load tokens/base/components/pages.css.
  * The legacy token names at the end of :root (paper, night-*, accent, space-*, ...) are aliases onto this palette
@@ -14,7 +14,8 @@
  *
  * Contrast (WCAG 2.x, on --bg / --bg-2; asserted in tests/saas/test_web_app_pages.py):
  *   ink 18.0 / 16.6, ink-2 8.2 / 7.5, ink-3 6.3 / 5.8, error 9.0 / 8.3, cap 15.5 / 14.3, bg on ink 18.0,
- *   accent-ink on accent 6.3, #111 on cap 14.8, field border 4.0, red 4.7, focus 9.9 (non-text needs 3).
+ *   accent-ink on accent 6.3, accent-text 9.9 / 9.1, #111 on cap 14.8, field border 4.0, the live orange 6.5,
+ *   focus 9.9 (non-text needs 3).
  */
 
 @font-face {
@@ -22,6 +23,17 @@
   src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2-variations"),
        url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Display only (the one-line headlines): condensed, uppercase, heavy. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/static/fonts/archivo-latin-wdth-normal.woff2") format("woff2-variations"),
+       url("/static/fonts/archivo-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
   font-style: normal;
   font-display: swap;
 }
@@ -60,17 +72,16 @@
   --hair-2: rgba(255, 255, 255, 0.14);
   --hair-3: rgba(255, 255, 255, 0.22);
   --field: #6f6f79; /* field borders: 3.98:1 on --bg */
-  --red: #e8352c; /* live-dot only; the brand accent is --accent below */
-  --red-glow: rgba(232, 53, 44, 0.55);
-  --cap: #ffe500;
-  --cap-glow: rgba(255, 229, 0, 0.5);
+  --red: #ff5e1f; /* live accent: same orange as the brand (full merge); name kept for editor.css */
+  --red-glow: rgba(255, 94, 31, 0.55);
+  --cap: #ffe500; /* rendered captions only (clipper output); never page chrome */
   --error: #ff8f85;
   --focus: #ffa066;
   --glow-accent: 0 10px 26px -10px rgba(255, 94, 31, 0.75);
 
-  --display: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --display-weight: 650;
-  --display-tracking: -0.025em;
+  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --display-weight: 850;
+  --display-tracking: -0.012em;
   --text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --deva: "Noto Sans Devanagari", "Nirmala UI", "Mangal", sans-serif;
@@ -78,7 +89,7 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --page: 78rem;
   --gut: clamp(16px, 4vw, 56px);
-  --bar-h: 60px;
+  --bar-h: 68px;
 
   /* ---- legacy names, read by editor.css and t.css ------------------------------------------------------ */
   --paper: var(--bg);
@@ -88,6 +99,7 @@
   --rule-strong: var(--field);
   --accent: #ff5e1f; /* brand accent: editor.css and t.css read this legacy name */
   --accent-ink: #160b05; /* text on orange */
+  --accent-text: #ff8a57; /* orange text on the dark stage (9.9:1 on --bg) */
   --accent-wash: rgba(255, 94, 31, 0.14);
   --danger: var(--error);
   --danger-wash: rgba(255, 143, 133, 0.12);
@@ -104,9 +116,9 @@
   --font-sans: var(--text);
   --font-mono: var(--mono);
   --font-deva: var(--deva);
-  --stretch-display: normal;
-  --stretch-heading: normal;
-  --stretch-text: normal;
+  --stretch-display: 72%;
+  --stretch-heading: 82%;
+  --stretch-text: 100%;
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
@@ -387,28 +399,34 @@ main:focus {
 
 /* ---- type ------------------------------------------------------------------------------------------------- */
 
-/* The one line a screen says. */
+/* The one line a screen says: the 8x display moment, condensed uppercase Archivo at its heavy end. */
 .line {
   margin: 0;
-  font: var(--display-weight) clamp(32px, 3.4vw, 48px) / 1.08 var(--display);
+  font: var(--display-weight) clamp(36px, 4vw, 56px) / 0.95 var(--display);
+  font-stretch: var(--stretch-display);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   color: var(--ink);
   text-wrap: balance;
 }
 
 .line--md {
-  font-size: clamp(28px, 2.8vw, 40px);
-  line-height: 1.1;
+  font-size: clamp(28px, 2.8vw, 42px);
+  line-height: 0.98;
 }
 
 .line--sm {
   font-size: clamp(24px, 2.2vw, 30px);
-  line-height: 1.15;
+  line-height: 1.02;
 }
 
+/* Section headings: the same condensed heavy face as the page's one line, a step down. */
 .title {
-  font: var(--display-weight) clamp(20px, 1.6vw, 24px) / 1.2 var(--display);
+  margin: 0;
+  font: var(--display-weight) clamp(20px, 1.6vw, 24px) / 1.05 var(--display);
+  font-stretch: var(--stretch-heading);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   color: var(--ink);
 }
 
@@ -443,16 +461,14 @@ main:focus {
   text-align: center;
 }
 
-/* ---- the bar ---------------------------------------------------------------------------------------------- */
-
+/* The bar: a floating blurred pill (desktop), an orange New-job CTA inside it. On phones the pill unfolds into the
+   full-screen sheet below. */
 .bar {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: rgba(10, 10, 11, 0.84);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  backdrop-filter: blur(16px) saturate(1.2);
-  border-bottom: 1px solid var(--hair);
+  padding: 8px var(--gut);
+  background: transparent;
 }
 
 /* the skip link lands on the page, not under the bar */
@@ -463,11 +479,17 @@ main:focus {
 .bar__in {
   display: flex;
   align-items: center;
-  gap: clamp(20px, 3vw, 44px);
-  max-width: calc(var(--page) + 2 * var(--gut));
-  height: var(--bar-h);
+  gap: clamp(16px, 2.4vw, 36px);
+  max-width: var(--page);
+  height: 52px;
   margin: 0 auto;
-  padding: 0 var(--gut);
+  padding: 0 8px 0 20px;
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-pill);
+  background: rgba(15, 15, 17, 0.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: var(--shadow-2);
 }
 
 .bar__brand {
@@ -508,29 +530,23 @@ main:focus {
   align-items: center;
   height: 36px;
   padding: 0 12px;
+  border-radius: var(--radius-pill);
   color: var(--ink-3);
   font: 500 14px / 1 var(--text);
   text-decoration: none;
   white-space: nowrap;
+  transition: color 200ms var(--ease), background 200ms var(--ease);
 }
 
 .bar__nav a:hover {
   color: var(--ink);
+  background: var(--hair);
 }
 
+/* the current page is a tinted orange pill inside the bar's pill */
 .bar__nav a[aria-current="page"] {
-  color: var(--ink);
-}
-
-/* the current page sits on the bar's own hairline */
-.bar__nav a[aria-current="page"]::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: calc((36px - var(--bar-h)) / 2 - 1px);
-  height: 1px;
-  background: var(--ink);
+  color: var(--accent-text);
+  background: var(--accent-wash);
 }
 
 /* min-width: 0 down to the email, so when the bar runs short (a long address beside "10 free Shorts" at 1280) the
@@ -662,11 +678,6 @@ main:focus {
     padding: 0 6px;
   }
 
-  .bar__nav a[aria-current="page"]::after {
-    left: 6px;
-    right: 6px;
-  }
-
   .bar__end {
     gap: 12px;
   }
@@ -675,9 +686,20 @@ main:focus {
 /* phones and narrow windows: the nav becomes a full-screen sheet with the names set large */
 @media (max-width: 999px) {
   .bar {
+    padding: 0;
     background: var(--bg);
+  }
+
+  .bar__in {
+    max-width: none;
+    height: var(--bar-h);
+    padding: 0 var(--gut);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    box-shadow: none;
   }
 
   .bar__menu {
@@ -732,13 +754,16 @@ main:focus {
   .bar__nav a {
     height: auto;
     padding: 6px 0;
+    border-radius: 0;
+    background: none;
     color: var(--ink-3);
     font: var(--display-weight) clamp(28px, 7vw, 40px) / 1.15 var(--display);
     letter-spacing: var(--display-tracking);
   }
 
-  .bar__nav a[aria-current="page"]::after {
-    display: none;
+  .bar__nav a[aria-current="page"] {
+    background: none;
+    color: var(--accent-text);
   }
 
   .bar__end {
@@ -964,7 +989,7 @@ main:focus {
   transform: translateY(-1px);
 }
 
-/* a download that went (app pages add .is-done for a moment): a caption-yellow sweep, a tick, then the button */
+/* a download that went (app pages add .is-done for a moment): an orange sweep, a tick, then the button */
 .btn.is-done {
   position: relative;
   overflow: hidden;
@@ -976,8 +1001,8 @@ main:focus {
   inset: -1px;
   display: grid;
   place-items: center;
-  background: var(--cap);
-  color: #111;
+  background: var(--accent);
+  color: var(--accent-ink);
   font: 700 17px / 1 var(--text);
   animation: sweep 1700ms var(--ease) both;
   pointer-events: none;
@@ -1573,8 +1598,8 @@ input[type="checkbox"].check__box {
 }
 
 .langs__opt:has(input:checked) {
-  border-color: var(--cap);
-  background: rgba(255, 229, 0, 0.08);
+  border-color: var(--accent);
+  background: var(--accent-wash);
   color: var(--ink);
 }
 
@@ -1627,7 +1652,7 @@ input[type="checkbox"].check__box {
 .switch input:checked {
   border-color: var(--ink);
   background: var(--ink);
-  box-shadow: 0 0 0 4px rgba(237, 230, 217, 0.08);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.08);
 }
 
 .switch input:focus-visible {
@@ -1752,10 +1777,10 @@ input[type="checkbox"].check__box {
   background: var(--ink);
 }
 
-/* done means ready: the caption yellow */
+/* done means ready: the live orange */
 .badge--ok::before {
-  background: var(--cap);
-  box-shadow: 0 0 8px var(--cap-glow);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--red-glow);
 }
 
 .badge--live {
@@ -1929,8 +1954,8 @@ ul.notes {
 
 .skeleton {
   display: block;
-  background: linear-gradient(90deg, rgba(237, 230, 217, 0.05) 0%, rgba(237, 230, 217, 0.11) 40%,
-    rgba(237, 230, 217, 0.05) 80%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.11) 40%,
+    rgba(255, 255, 255, 0.05) 80%);
   background-size: 220% 100%;
   animation: shimmer 1.5s linear infinite;
 }
@@ -2398,7 +2423,7 @@ ul.notes {
   width: 1px;
   height: 25px;
   background: var(--red);
-  box-shadow: 0 0 8px 1px var(--red-glow), 0 0 26px rgba(232, 53, 44, 0.35);
+  box-shadow: 0 0 8px 1px var(--red-glow), 0 0 26px rgba(255, 94, 31, 0.35);
   animation: blade 2.4s ease-in-out infinite;
 }
 
@@ -2476,7 +2501,16 @@ ul.notes {
   display: block;
   aspect-ratio: 9 / 16;
   overflow: hidden;
+  border-radius: var(--radius-3);
   background: var(--bg-2);
+  box-shadow: var(--shadow-1);
+  transition: transform 320ms var(--ease), box-shadow 320ms var(--ease);
+}
+
+.reel:hover .reel__frame,
+.reel:focus-visible .reel__frame {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
 }
 
 .reel__frame img,
@@ -2685,8 +2719,8 @@ button.reel {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--cap);
-  box-shadow: 0 0 14px var(--cap-glow);
+  background: var(--accent);
+  box-shadow: 0 0 14px var(--red-glow);
 }
 
 .hero__kicker[data-tone="live"]::before {
@@ -2696,7 +2730,7 @@ button.reel {
 }
 
 .hero__line {
-  font-size: clamp(40px, 4.4vw, 64px);
+  font-size: clamp(44px, 5vw, 76px);
 }
 
 .hero .start {
@@ -2966,12 +3000,12 @@ button.reel {
 }
 
 .deck__sound[aria-pressed="true"] {
-  border-color: var(--cap);
+  border-color: var(--accent);
   color: var(--ink);
 }
 
 .deck__sound[aria-pressed="true"] .deck__sound-icon i {
-  background: var(--cap);
+  background: var(--accent);
   animation: eq 900ms ease-in-out infinite alternate;
 }
 
@@ -3184,26 +3218,30 @@ button.reel {
 /* a job: its source's own picture, its title, what it cost, its status; a running one carries the blade */
 .jobs {
   display: grid;
+  gap: 10px;
 }
 
 /* the status gets one width on every row (Done, Failed, Canceled, Rendering: running jobs have a list of their own),
-   so the costs end on one line and the status dots stand in one column */
+   so the costs end on one line and the status dots stand in one column; each job is a raised card */
 .job {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto minmax(6rem, auto);
   align-items: center;
   gap: 8px 28px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--hair);
+  padding: 14px 18px;
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-3);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-1);
   color: var(--ink);
   text-decoration: none;
-  transition: padding 360ms var(--ease), background 360ms var(--ease);
+  transition: transform 220ms var(--ease), border-color 220ms var(--ease), box-shadow 220ms var(--ease);
 }
 
 .job:hover {
-  padding-left: 12px;
-  padding-right: 12px;
-  background: var(--bg-1);
+  transform: translateY(-1px);
+  border-color: var(--hair-2);
+  box-shadow: var(--shadow-2);
 }
 
 .job__thumb {
@@ -3213,7 +3251,8 @@ button.reel {
   width: 112px;
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  background: var(--bg-2);
+  border-radius: var(--radius-2);
+  background: var(--bg-3);
 }
 
 .job__thumb img {
@@ -3437,7 +3476,7 @@ button.reel {
   gap: 14px;
   min-height: clamp(260px, 30vw, 340px);
   padding: 40px 24px;
-  background: rgba(237, 230, 217, 0.015);
+  background: rgba(255, 255, 255, 0.015);
   box-shadow: inset 0 0 0 1px var(--hair);
   text-align: center;
   transition: background 400ms var(--ease);
@@ -3445,7 +3484,7 @@ button.reel {
 
 .drop[data-over="true"] {
   --p: 1;
-  background: rgba(237, 230, 217, 0.04);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .drop__frame i {
@@ -3629,8 +3668,15 @@ button.reel {
   margin: 0;
   padding: 20px;
   border: 1px solid var(--hair);
-  border-radius: var(--radius-3);
-  background: var(--bg-1);
+  border-radius: var(--radius-panel);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-2);
+  transition: transform 320ms var(--ease), box-shadow 320ms var(--ease);
+}
+
+.look__preview:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-3);
 }
 
 .preview {
@@ -3734,7 +3780,7 @@ button.reel {
   right: 0;
   top: 0;
   height: 2px;
-  background: var(--cap);
+  background: var(--accent);
   transform-origin: 0 50%;
   animation: fill 14s linear infinite;
 }
@@ -4068,8 +4114,8 @@ button.reel {
 }
 
 .stages li[data-state="done"]::before {
-  border-color: var(--cap);
-  background: var(--cap);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .stages li[data-state="now"] {
@@ -4203,7 +4249,7 @@ button.reel {
 .theatre__wave i {
   flex: 1;
   height: calc(var(--h) * 100%);
-  background: rgba(237, 230, 217, 0.85);
+  background: rgba(255, 255, 255, 0.85);
   transform-origin: 50% 50%;
 }
 
@@ -4254,7 +4300,7 @@ button.reel {
 .theatre__marks i {
   width: var(--w);
   height: 10px;
-  background: rgba(237, 230, 217, 0.9);
+  background: rgba(255, 255, 255, 0.9);
   opacity: 0.25;
 }
 
@@ -4313,8 +4359,8 @@ button.reel {
   bottom: -6px;
   left: 0;
   width: calc((100% - 39px) / 14 * 3 + 6px);
-  border: 1.5px solid var(--cap);
-  box-shadow: 0 0 18px var(--cap-glow), inset 0 0 12px rgba(255, 229, 0, 0.18);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 18px var(--red-glow), inset 0 0 12px rgba(255, 94, 31, 0.18);
   opacity: 0;
   transition: opacity 600ms var(--ease);
 }
@@ -4416,7 +4462,7 @@ button.reel {
 
 .tcut__words i:nth-child(2) {
   flex: 1.4;
-  background: var(--cap);
+  background: var(--accent);
 }
 
 .tcut__bar {
@@ -4425,7 +4471,7 @@ button.reel {
   right: 0;
   top: 0;
   height: 3px;
-  background: var(--cap);
+  background: var(--accent);
   transform: scaleX(0);
   transform-origin: 0 50%;
 }
@@ -4475,13 +4521,16 @@ button.reel {
   display: grid;
   grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
   gap: clamp(28px, 5vw, 72px);
-  padding: clamp(36px, 5vw, 56px) 0;
-  border-bottom: 1px solid var(--hair);
+  padding: clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-panel);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-2);
   scroll-margin-top: calc(var(--bar-h) + 24px);
 }
 
-.cut:first-child {
-  border-top: 1px solid var(--hair);
+.cut + .cut {
+  margin-top: 20px;
 }
 
 .cut__media {
@@ -4695,8 +4744,10 @@ button.reel {
   display: grid;
   gap: 20px;
   padding: 22px;
-  background: var(--bg-1);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-panel);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-2);
 }
 
 .package__head {
@@ -4814,13 +4865,13 @@ button.reel {
   background: linear-gradient(90deg, var(--bg-1), transparent 85%);
 }
 
-/* the best price a minute: one caption-yellow tag, and a rule down its edge */
+/* the best price a minute: one orange tag, and a rule down its edge */
 .price__tag {
   display: inline-block;
   margin-left: 14px;
   padding: 5px 8px;
-  background: var(--cap);
-  color: #111;
+  background: var(--accent);
+  color: var(--accent-ink);
   font: 700 11px / 1 var(--text);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -4834,8 +4885,8 @@ button.reel {
   top: 18px;
   bottom: 18px;
   width: 1px;
-  background: var(--cap);
-  box-shadow: 0 0 12px var(--cap-glow);
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--red-glow);
   opacity: 0;
   transition: opacity 360ms var(--ease);
 }
@@ -4885,7 +4936,7 @@ button.reel {
   content: "Your plan";
   margin-left: 14px;
   padding-left: 14px;
-  background: radial-gradient(circle at 3px 50%, var(--cap) 0 3px, transparent 3.5px);
+  background: radial-gradient(circle at 3px 50%, var(--accent) 0 3px, transparent 3.5px);
   color: var(--ink-2);
   font: 500 13px / 1 var(--text);
   vertical-align: middle;
@@ -4942,7 +4993,7 @@ button.reel {
   height: 120px;
   padding: 16px;
   background:
-    repeating-conic-gradient(rgba(237, 230, 217, 0.05) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
+    repeating-conic-gradient(rgba(255, 255, 255, 0.05) 0 25%, transparent 0 50%) 0 0 / 16px 16px,
     var(--bg-1);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -5008,7 +5059,7 @@ button.reel {
 }
 
 .dropzone[data-over="true"] {
-  background: rgba(237, 230, 217, 0.04);
+  background: rgba(255, 255, 255, 0.04);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
 
@@ -5162,7 +5213,7 @@ body.auth-body {
   inset: -30% -20% auto 30%;
   height: 90%;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(232, 53, 44, 0.12), rgba(232, 53, 44, 0) 70%);
+  background: radial-gradient(closest-side, rgba(255, 94, 31, 0.12), rgba(255, 94, 31, 0) 70%);
   pointer-events: none;
 }
 
@@ -5192,15 +5243,21 @@ body.auth-body {
 .auth__main {
   align-self: center;
   justify-self: center;
-  width: min(100%, 30rem);
-  padding: 32px clamp(20px, 5vw, 40px) 48px;
+  width: min(100%, 31rem);
+  padding: 32px clamp(20px, 5vw, 40px) 44px;
+  border: 1px solid var(--hair-2);
+  border-radius: var(--radius-panel);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-3);
   animation: rise var(--motion-slow, 600ms) var(--ease-out, var(--ease)) both;  /* site.css's motion tokens */
 }
 
 .auth__main h1 {
   margin-bottom: 16px;
-  font: var(--display-weight) clamp(32px, 3vw, 44px) / 1.08 var(--display);
+  font: var(--display-weight) clamp(36px, 3.4vw, 52px) / 0.95 var(--display);
+  font-stretch: var(--stretch-display);
   letter-spacing: var(--display-tracking);
+  text-transform: uppercase;
   text-wrap: balance;
 }
 
@@ -5563,23 +5620,23 @@ body.auth-body {
   }
 }
 
-/* a caption mark: the word being said lights caption yellow, then settles back */
+/* a caption mark in the theatre mock: the word being said lights the live orange, then settles back */
 @keyframes word {
   0%,
   100% {
     opacity: 0.22;
-    background: rgba(237, 230, 217, 0.9);
+    background: rgba(255, 255, 255, 0.9);
   }
 
   8%,
   24% {
     opacity: 1;
-    background: var(--cap);
+    background: var(--accent);
   }
 
   40% {
     opacity: 0.85;
-    background: rgba(237, 230, 217, 0.9);
+    background: rgba(255, 255, 255, 0.9);
   }
 }
 
@@ -5659,6 +5716,16 @@ body.auth-body {
     transition-duration: 1ms !important;
     scroll-behavior: auto !important;
   }
+
+  .btn:active,
+  .btn--accent:hover,
+  .reel:hover .reel__frame,
+  .reel:focus-visible .reel__frame,
+  .job:hover,
+  .look__preview:hover,
+  .format:hover {
+    transform: none;
+  }
 }
 
 /* ---- prompt search, formats and the shown score (new job, job page, clip cards) ---------------------- */
@@ -5708,10 +5775,15 @@ body.auth-body {
   min-width: 0;
   padding: 14px 14px 12px;
   border: 1px solid var(--hair);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-3);
+  background: var(--bg-2);
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: border-color 200ms var(--ease), background-color 200ms var(--ease);
+  transition: border-color 200ms var(--ease), background-color 200ms var(--ease), transform 200ms var(--ease);
+}
+
+.format:hover {
+  transform: translateY(-1px);
 }
 
 .format input {
@@ -5756,16 +5828,16 @@ body.auth-body {
 }
 
 .format:has(input:checked) {
-  border-color: var(--cap);
+  border-color: var(--accent);
 }
 
 .format:has(input:checked) .format__frame {
-  border-color: var(--cap);
-  background: rgba(255, 229, 0, 0.14);
+  border-color: var(--accent);
+  background: var(--accent-wash);
 }
 
 .format:has(input:focus-visible) {
-  outline: 2px solid var(--cap);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -5883,7 +5955,7 @@ body.auth-body {
   z-index: 1;
   padding: 3px 7px;
   background: rgba(7, 7, 10, 0.72);
-  color: var(--cap);
+  color: var(--accent-text);
   font: 500 12px / 1 var(--mono);
   font-variant-numeric: tabular-nums;
 }
@@ -5951,7 +6023,7 @@ body.auth-body {
   background: var(--bg-2);
 }
 .beat[data-tone="flag"] {
-  border-color: var(--cap);
+  border-color: var(--accent);
 }
 .beat__n {
   margin: 0;
@@ -5964,7 +6036,7 @@ body.auth-body {
   overflow-wrap: anywhere;
 }
 .beat__check--flag {
-  color: var(--cap);
+  color: var(--accent-text);
 }
 .review__render {
   max-width: 34rem;
