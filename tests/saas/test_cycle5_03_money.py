@@ -674,7 +674,7 @@ def test_210_refund_one_stacked_pass_keeps_remaining_pass_active(client, core, s
     assert ledger.balance(saas_db, u.id) == 150
     assert sub.status == "active" and sub.cancel_at_period_end is True
     assert saas_db.get(User, u.id).plan_slug == "starter"
-    assert sub.current_period_end == full_end
+    assert sub.current_period_end == full_end - timedelta(days=30)  # #273: one refunded slice trims access
     assert timedelta(days=29, hours=23) < sub.current_period_end - sub.current_period_start <= timedelta(days=30)
     assert service.expire_ended_subscriptions(saas_db, utcnow()) == 0
     assert service.expire_ended_subscriptions(saas_db, sub.current_period_end + timedelta(seconds=1)) == 1

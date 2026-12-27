@@ -1,0 +1,325 @@
+"""Cycle-11 money regressions (#272-#275).
+
+* #272 BMC stale paid renewal: records its period/credits when a newer snapshot only toggled
+  cancel-at-period-end on an active sub (keeping that snapshot's flags), files the terminal claim on a
+  terminal sub, never silent-ignores captured money.
+* #273 pass mode: refunding any stacked pass trims access by one 30-day slice (earliest included);
+  rebuying after a refund still grants credits.
+* #274 Dodo: a mismatched renewal's pending Payment row is settled by the authoritative settlement.
+* #275 BMC membership.updated as first event settles/cancels the checkout intent row (no orphan pending).
+"""
+from __future__ import annotations
+
+import time
+from datetime import timedelta
+
+from core_fixtures import core, login, make_user  # noqa: F401
+from test_cycle5_03_money import _iso, bmc, bmc_membership, bmc_send, dodo, dodo_map_all, dodo_pay, dodo_post  # noqa: F401
+
+
+def _dodo_renewed(sub_ext, pay_id, *, amount, start, end, timestamp=None):
+    ev = {"type": "subscription.renewed", "data": {
+        "payload_type": "Subscription", "subscription_id": sub_ext, "payment_id": pay_id, "status": "active",
+        "recurring_pre_tax_amount": amount, "currency": "USD", "previous_billing_date": _iso(start),
+        "next_billing_date": _iso(end)}}
+    if timestamp is not None:
+        ev["timestamp"] = _iso(timestamp)
+    return ev
+
+
+# ---- #272 ------------------------------------------------------------------------------------------
+
+def test_272_bmc_stale_paid_renewal_grants_and_keeps_newer_cancel_snapshot(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c11bmce@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.started", bmc_membership(916, "c11bmce@example.com", start=t0),
+                    created=base - 100).json()["status"] == "processed"
+    cancel = bmc_membership(916, "c11bmce@example.com", start=t0, status="canceled", cancel_at_end="true")
+    assert bmc_send(client, "membership.cancelled", cancel, created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    assert sub.status == "active" and sub.cancel_at_period_end is True and sub.canceled_at is not None
+    canceled_at, old_end = sub.canceled_at, sub.current_period_end
+
+    # The renewal's signed `created` is older than the cancel-at-period-end snapshot, but a paid period
+    # is never dropped: grant it and keep the newer snapshot's lifecycle flags.
+    renewal = bmc_membership(916, "c11bmce@example.com", start=t0 + month)
+    r = bmc_send(client, "membership.updated", renewal, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 300
+    assert sub.status == "active" and sub.cancel_at_period_end is True and sub.canceled_at == canceled_at
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+    assert sub.current_period_end > old_end
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 60 * 86400)) < 2
+    ext = f"mem:916:{t0 + month}"
+    paid = saas_db.query(Payment).filter_by(provider_payment_id=ext).one()
+    assert paid.status == "paid" and paid.credits == 150 and paid.subscription_id == sub.id
+    assert saas_db.query(PendingClaim).count() == 0
+
+
+def test_272_bmc_stale_paid_renewal_on_terminal_sub_claims_and_never_resurrects(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+    from saas.models.security import SecurityEvent
+
+    u = make_user(saas_db, "c11bmca@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.started", bmc_membership(917, "c11bmca@example.com", start=t0),
+                    created=base - 100).json()["status"] == "processed"
+    cancelled = bmc_membership(917, "c11bmca@example.com", start=t0, status="canceled", cancel_at_end="false")
+    assert bmc_send(client, "membership.cancelled", cancelled, created=base - 10).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    assert sub.status == "canceled" and ledger.balance(saas_db, u.id) == 150
+
+    renewal = bmc_membership(917, "c11bmca@example.com", start=t0 + month)
+    r = bmc_send(client, "membership.updated", renewal, created=base - 30)
+    assert r.json()["status"] == "rejected", r.text
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    ext = f"mem:917:{t0 + month}"
+    assert saas_db.query(Payment).filter_by(provider_payment_id=ext).count() == 0
+    claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=f"subterm:{ext}").one()
+    assert claim.reason == "terminal_subscription" and claim.status == "unmatched"
+    assert claim.payload["amount_minor"] == 1500 and claim.payload["currency"] == "USD"
+    assert saas_db.query(SecurityEvent).filter_by(kind="payment_rejected_terminal_subscription").count() == 1
+
+
+def test_272_bmc_stale_paid_renewal_never_downgrades_a_newer_plan_or_period(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c11bmcp@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.started", bmc_membership(919, "c11bmcp@example.com", start=t0),
+                    created=base - 100).json()["status"] == "processed"
+    pro = bmc_membership(919, "c11bmcp@example.com", start=t0 + month, level=502, amount=39.0)
+    assert bmc_send(client, "membership.updated", pro, created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    end_before, last_before = sub.current_period_end, sub.last_event_at
+    assert sub.plan_slug == "pro" and ledger.balance(saas_db, u.id) == 650
+
+    # Delayed starter renewal for the next period is stale against the newer pro snapshot: money only.
+    starter = bmc_membership(919, "c11bmcp@example.com", start=t0 + 2 * month)
+    r = bmc_send(client, "membership.updated", starter, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "active" and sub.plan_slug == "pro" and sub.current_period_end == end_before
+    assert sub.last_event_at == last_before
+    assert saas_db.get(User, u.id).plan_slug == "pro"
+    assert ledger.balance(saas_db, u.id) == 650
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:919:{t0 + 2 * month}").one()
+    assert row.status == "paid" and row.item_slug == "starter" and row.amount_minor == 1500 and row.credits == 0
+    assert saas_db.query(PendingClaim).count() == 0
+
+
+def test_272_bmc_stale_paid_renewal_does_not_reactivate_paused_sub(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c11bmcu@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.started", bmc_membership(920, "c11bmcu@example.com", start=t0),
+                    created=base - 100).json()["status"] == "processed"
+    paused = bmc_membership(920, "c11bmcu@example.com", start=t0, status="paused")
+    assert bmc_send(client, "membership.paused", paused, created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    end_before = sub.current_period_end
+    assert sub.status == "past_due"
+
+    renewal = bmc_membership(920, "c11bmcu@example.com", start=t0 + month)
+    r = bmc_send(client, "membership.updated", renewal, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "past_due" and sub.current_period_end == end_before
+    assert ledger.balance(saas_db, u.id) == 150
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:920:{t0 + month}").one()
+    assert row.status == "paid" and row.credits == 0
+
+
+# ---- #273 ------------------------------------------------------------------------------------------
+
+def test_273_earliest_pass_refund_shortens_access_and_expires(client, core, saas_db, dodo, monkeypatch):
+    from saas.billing import ledger, service
+    from saas.common import utcnow
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    monkeypatch.setattr(core, "plan_billing", "pass")
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c11pass@example.com")
+    h = login(client, "c11pass@example.com")
+
+    def buy_pass():
+        r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                        headers=h)
+        assert r.status_code == 200, r.text
+        p = saas_db.get(Payment, r.json()["payment_id"])
+        assert dodo_post(client, dodo_pay(dodo, p.provider_order_id, amount=1500, tax=150)).json()["status"] == "processed"
+        return p
+
+    p1 = buy_pass()
+    p2 = buy_pass()
+    saas_db.expire_all()
+    p1, p2 = saas_db.get(Payment, p1.id), saas_db.get(Payment, p2.id)
+    sub = saas_db.get(Subscription, p1.subscription_id)
+    assert ledger.balance(saas_db, u.id) == 300
+    full_start, full_end = sub.current_period_start, sub.current_period_end
+    assert timedelta(days=59, hours=23) < full_end - full_start <= timedelta(days=60)
+
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_273",
+                                                   "payment_id": p1.provider_payment_id, "amount": 1500,
+                                                   "currency": "USD", "is_partial": False}}
+    assert dodo_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    assert ledger.balance(saas_db, u.id) == 150
+    assert timedelta(days=29, hours=23) < sub.current_period_end - sub.current_period_start <= timedelta(days=30)
+    assert sub.current_period_end < full_end
+    assert service.expire_ended_subscriptions(saas_db, utcnow() + timedelta(days=31)) == 1
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+
+
+def test_273_rebuy_after_earliest_refund_grants_credits_and_extends(client, core, saas_db, dodo, monkeypatch):
+    from saas.billing import ledger
+    from saas.common import utcnow
+    from saas.models.billing import Payment, Subscription
+
+    monkeypatch.setattr(core, "plan_billing", "pass")
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c11passb@example.com")
+    h = login(client, "c11passb@example.com")
+
+    def buy_pass():
+        r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                        headers=h)
+        assert r.status_code == 200, r.text
+        p = saas_db.get(Payment, r.json()["payment_id"])
+        assert dodo_post(client, dodo_pay(dodo, p.provider_order_id, amount=1500, tax=150)).json()["status"] == "processed"
+        return p
+
+    p1, p2 = buy_pass(), buy_pass()
+    saas_db.expire_all()
+    p1 = saas_db.get(Payment, p1.id)
+    sub = saas_db.get(Subscription, p1.subscription_id)
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_273b",
+                                                   "payment_id": p1.provider_payment_id, "amount": 1500,
+                                                   "currency": "USD", "is_partial": False}}
+    assert dodo_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    p3 = buy_pass()
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 300  # rebought pass grants its credits too
+    assert saas_db.get(Payment, p3.id).status == "paid"
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    assert sub.current_period_end <= utcnow() + timedelta(days=60, minutes=1)
+    assert saas_db.query(Payment).filter_by(subscription_id=sub.id, kind="plan",
+                                            status="paid").count() == 2
+
+
+# ---- #274 ------------------------------------------------------------------------------------------
+
+def test_274_dodo_mismatched_renewal_pending_row_settled_by_authoritative_payment(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c11dodo@example.com")
+    h = login(client, "c11dodo@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    pay = saas_db.get(Payment, r.json()["payment_id"])
+    t0, month = time.time(), 30 * 86400
+    first = dodo_pay(dodo, pay.provider_order_id, amount=1500, tax=150, sub_ext="sub_c11d",
+                     charge_type=None, start=t0)
+    assert dodo_post(client, first).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    end1 = sub.current_period_end
+
+    # A renewal event with the wrong pre-tax amount leaves a pending row + mismatch evidence.
+    wrong = _dodo_renewed("sub_c11d", "pay_c11d_r3", amount=1234, start=t0 + month, end=t0 + 2 * month)
+    assert dodo_post(client, wrong).json()["status"] == "rejected"
+    saas_db.expire_all()
+    row = saas_db.query(Payment).filter_by(provider_order_id="pay_c11d_r3").one()
+    assert row.status == "pending" and "mismatch" in (row.meta or {})
+
+    # The authoritative payment.succeeded for the same charge validates and settles that row.
+    ok = {"type": "payment.succeeded", "timestamp": _iso(time.time()), "data": {
+        "payload_type": "Payment", "status": "succeeded", "payment_id": "pay_c11d_r3",
+        "total_amount": 1650, "tax": 150, "currency": "USD", "subscription_id": "sub_c11d",
+        "charge_type": "renewal",
+        "service_periods": [{"subscription_id": "sub_c11d", "starts_at": _iso(t0 + month),
+                             "ends_at": _iso(t0 + 2 * month)}]}}
+    r = dodo_post(client, ok)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    row = saas_db.query(Payment).filter_by(provider_order_id="pay_c11d_r3").one()
+    assert row.status == "paid" and row.provider_payment_id == "pay_c11d_r3" and row.credits == 150
+    assert ledger.balance(saas_db, u.id) == 300
+    sub = saas_db.get(Subscription, sub.id)
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 2
+    assert sub.current_period_end > end1
+
+
+# ---- #275 ------------------------------------------------------------------------------------------
+
+def test_275_bmc_membership_updated_first_settles_checkout_intent_row(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c11bmcc@example.com")
+    h = login(client, "c11bmcc@example.com")
+    chk = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                      headers=h)
+    assert chk.status_code == 200, chk.text
+    initial = saas_db.get(Payment, chk.json()["payment_id"])
+    assert initial.status == "pending" and initial.provider_order_id.startswith("bmc_intent_pay_")
+    sub = saas_db.get(Subscription, initial.subscription_id)
+    assert sub.status == "incomplete"
+    t0, base = int(time.time()) - 7200, int(time.time())
+    r = bmc_send(client, "membership.updated", bmc_membership(915, "c11bmcc@example.com", start=t0),
+                 created=base - 10)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    ext = f"mem:915:{t0}"
+    initial = saas_db.get(Payment, initial.id)
+    sub = saas_db.get(Subscription, sub.id)
+    assert initial.status == "paid" and initial.provider_payment_id == ext
+    assert initial.credits == 150 and initial.amount_minor == 1500
+    assert ledger.balance(saas_db, u.id) == 150
+    assert sub.status == "active" and sub.plan_slug == "starter"
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+    assert saas_db.query(Payment).filter_by(subscription_id=sub.id).count() == 1
+    assert saas_db.query(Payment).filter_by(subscription_id=sub.id, status="pending").count() == 0
+    # A late older membership.started replay adds no row and no credits.
+    late = bmc_send(client, "membership.started", bmc_membership(915, "c11bmcc@example.com", start=t0),
+                    created=base - 30)
+    assert late.json()["status"] == "ignored", late.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.query(Payment).filter_by(subscription_id=sub.id).count() == 1
+
+

@@ -298,9 +298,12 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     start, end = to_dt(data.get("current_period_start")), to_dt(data.get("current_period_end"))
     created_dt = to_dt(created)
 
-    # #149: signed `created` orders lifecycle snapshots; an older one never mutates the subscription.
-    if sub is not None and created_dt is not None and sub.last_event_at is not None \
-            and created_dt < sub.last_event_at:
+    # #149: signed `created` orders lifecycle snapshots; an older snapshot never mutates the subscription.
+    # #272: a stale paid membership is never ignored — it still routes through duplicate/terminal/money paths.
+    stale = (sub is not None and created_dt is not None and sub.last_event_at is not None
+             and created_dt < sub.last_event_at)
+    paid_event = etype not in ("membership.cancelled", "membership.paused") and status in ("", "active")
+    if stale and not paid_event:
         return "ignored", "stale event"
 
     def stamp(row: Subscription) -> None:
@@ -364,6 +367,9 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                                   "plan": plan.slug, "ref": external})
         return "rejected", external
     if sub is not None and service.existing_payment_for_ref(db, "bmc", external) is not None:
+        if stale:
+            # #149/#272: already recorded; an older event never rewrites the newer snapshot's flags.
+            return "ignored", "stale event"
         # #147/#149/#250: same period already recorded is a duplicate (even on an ended membership);
         # only the cancel flags follow the latest snapshot.
         sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
@@ -414,22 +420,47 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                          Subscription.status.in_(("active", "past_due"))).first())
         if other is not None:
             return "rejected", sub.id  # #146: never migrate/activate a second concurrent subscription
+    # #272: a paid event older than a newer snapshot grants its period/credits only when that snapshot
+    # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub or older period gets money-only.
+    stale_money_only = stale and not (
+        sub.status == "active"
+        and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
+        and (end is None or sub.current_period_end is None or end > sub.current_period_end))
+    # #275: membership.updated as the first paid event settles the checkout intent row when it matches
+    # the mapped plan; a different-plan update records its own row and supersedes the intent row.
+    intent = None
+    if sub.status == "incomplete":
+        initial = (db.query(Payment).filter(Payment.subscription_id == sub.id)
+                   .order_by(Payment.created_at).first())
+        if initial is not None and initial.status in service.OPEN_STATUSES:
+            intent = initial
+    first = sub.status == "incomplete" and (
+        etype != "membership.updated"
+        or (intent is not None and (intent.item_slug, intent.interval) == (plan.slug, price.interval)
+            and (intent.currency or "").upper() == charge_currency.upper()
+            and intent.amount_minor == charge_amount))
     # New period (or first link): migrate the subscription to the mapped plan before recording so the
     # renewal payment and the period grant both use the new plan's amount and credits (#147).
     before = (sub.plan_slug, sub.monthly_credits, sub.interval, sub.currency, sub.amount_minor)
-    sub.plan_slug = plan.slug
-    sub.monthly_credits = plan.monthly_credits
-    sub.interval = price.interval
-    sub.amount_minor, sub.currency = charge_amount, charge_currency
+    if not stale_money_only:
+        sub.plan_slug = plan.slug
+        sub.monthly_credits = plan.monthly_credits
+        sub.interval = price.interval
+        sub.amount_minor, sub.currency = charge_amount, charge_currency
     result = service.record_subscription_payment(
         db, sub, provider_ref=external, provider_payment_id=external,
         amount_minor=reported, currency=currency or charge_currency,
-        period_start=start, period_end=end, first=sub.status == "incomplete" and etype != "membership.updated",
-        collected_minor=reported)
+        period_start=start, period_end=end, first=first, collected_minor=reported,
+        collect_minor=reported if stale_money_only else None,
+        stale=stale_money_only, keep_lifecycle=stale and not stale_money_only,
+        record_item=(plan.slug, price.interval, price.currency, price.amount_minor) if stale_money_only else None)
     if result == "processed":
-        sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
-        if not sub.cancel_at_period_end:
-            sub.canceled_at = None
+        if not stale:
+            sub.cancel_at_period_end = truthy(data.get("cancel_at_period_end"))
+            if not sub.cancel_at_period_end:
+                sub.canceled_at = None
+        if intent is not None and intent.status in service.OPEN_STATUSES:
+            service._cancel_open_payment(db, intent)  # #275: superseded checkout intent is never left pending
         if tombstone is not None:  # #208: the earlier cancel_at_period_end applies to the started period
             sub.cancel_at_period_end = True
             sub.canceled_at = sub.canceled_at or utcnow()
