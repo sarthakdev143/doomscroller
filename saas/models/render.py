@@ -68,6 +68,7 @@ class RenderDispatch(Base):
     bytes_received: Mapped[int] = mapped_column(BigInteger, default=0)
     reason: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)  # why it fell back / failed
     local_worker: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    owner_worker: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)  # the claimant that handed it off
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     dispatched_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)  # the runner's first call

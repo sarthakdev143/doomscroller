@@ -643,21 +643,32 @@ def cleanup_abandoned(db: Session) -> dict:
 
     now = utcnow()
     out = {"expired": 0, "released": 0, "rows": 0, "orphans": 0}
-    for s in (db.query(UploadSession).filter(UploadSession.state == "open", UploadSession.expires_at < now)
-              .limit(500).all()):
-        _close(db, s, "expired")
-        out["expired"] += 1
-    for s in (db.query(UploadSession).filter(UploadSession.state == "completing",
-                                             UploadSession.updated_at < now - COMPLETING_STALE).limit(500).all()):
-        _restore_data(s)
-        if s.expires_at < now:
+    # Drain every expired/stale session, oldest first, in bounded batches (#140): one batch of 500 per sweep
+    # left the rest waiting for the next hour (or starving behind the same unordered rows).
+    while True:
+        batch = (db.query(UploadSession).filter(UploadSession.state == "open", UploadSession.expires_at < now)
+                 .order_by(UploadSession.expires_at).limit(500).all())
+        if not batch:
+            break
+        for s in batch:
             _close(db, s, "expired")
             out["expired"] += 1
-        else:
-            s.state = "open"
-            s.updated_at = now
-            db.commit()
-            out["released"] += 1
+    while True:
+        batch = (db.query(UploadSession).filter(UploadSession.state == "completing",
+                                                UploadSession.updated_at < now - COMPLETING_STALE)
+                 .order_by(UploadSession.updated_at).limit(500).all())
+        if not batch:
+            break
+        for s in batch:
+            _restore_data(s)
+            if s.expires_at < now:
+                _close(db, s, "expired")
+                out["expired"] += 1
+            else:
+                s.state = "open"
+                s.updated_at = now
+                db.commit()
+                out["released"] += 1
     old = [sid for (sid,) in db.query(UploadSession.id).filter(UploadSession.state.notin_(LIVE_STATES),
                                                                  UploadSession.updated_at < now - KEEP_CLOSED)
            .limit(1000).all()]
@@ -677,7 +688,10 @@ def cleanup_abandoned(db: Session) -> dict:
             pass
     for stale in root.glob("*/uploads/.*.part"):  # a single upload or a completion that died mid-way
         try:
-            if stale.is_file() and _time.time() - stale.stat().st_mtime > 6 * 3600:
+            # A live session's completion temp is named by its session id: an old upload's data may predate
+            # the sweep, but the completion is using it right now (#137).
+            if stale.is_file() and stale.stem.lstrip(".") not in live and \
+                    _time.time() - stale.stat().st_mtime > 6 * 3600:
                 stale.unlink()
                 out["orphans"] += 1
         except OSError:

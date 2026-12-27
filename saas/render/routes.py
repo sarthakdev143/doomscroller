@@ -573,7 +573,6 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
     for c in clips:
         for r in c.get("renditions") or []:
             referenced.update(r[key] for key in ("path", "thumbnail_path") if r.get(key))
-        referenced |= _strings_in(c, index)
     for rel in list(referenced):
         if (stage / "out" / rel).suffix.lower() == ".json":
             try:
@@ -582,8 +581,9 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
                 continue
             referenced |= _strings_in(doc, index)
     staged = stage / "out"
-    staged_files = {p.relative_to(staged).as_posix() for p in staged.rglob("*") if p.is_file()} \
-        if staged.is_dir() else set()
+    # A .part is a partial upload the runner never finished (and the result doesn't list); not a leftover file.
+    staged_files = {p.relative_to(staged).as_posix() for p in staged.rglob("*")
+                    if p.is_file() and not p.name.endswith(".part")} if staged.is_dir() else set()
     leftover = sorted((staged_files | set(index)) - referenced)
     if leftover:
         return _err(400, "bad_result", "Every uploaded file must belong to the result.", path=leftover[0][:300])
@@ -597,6 +597,10 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
         out_dir.parent.mkdir(parents=True, exist_ok=True)
         staged = stage / "out"
         if staged.is_dir():
+            # Unfinished uploads are exempt from the leftover check but must not land in the job's out folder.
+            for part in staged.rglob("*.part"):
+                if part.is_file():
+                    part.unlink(missing_ok=True)
             shutil.move(str(staged), str(out_dir))
         else:
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -614,7 +618,7 @@ def post_result(request: Request, job_id: str, body: dict = Body(...), db: Sessi
                  "meter": _merge_meter(d.prepare_meter, result.get("meter"))}
         if isinstance(result.get("moments_found"), int) and not isinstance(result.get("moments_found"), bool):
             saved["moments_found"] = result["moments_found"]
-        fin._succeed(job_id, saved, out_dir)
+        fin._succeed(job_id, saved, out_dir, remote=True)
     except Exception:
         log.exception("render %s: saving the runner's result failed; rendering here instead", job_id)
         if dispatcher._guarded(db, d.id, ("finishing",), state="fallback", reason="saving the result failed"):

@@ -118,10 +118,12 @@ def create_job(body: JobIn, request: Request, p: ApiPrincipal = Depends(require_
 
 
 @router.get("/jobs")
-def list_jobs(status: Optional[Literal[JOB_STATUSES]] = None, limit: int = Query(default=20, ge=1, le=100),
+def list_jobs(status: Optional[Literal[JOB_STATUSES]] = None, kind: Literal["clip", "rerender", "all"] = "clip",
+              limit: int = Query(default=20, ge=1, le=100),
               before: Optional[str] = None, p: ApiPrincipal = Depends(require_api_key("jobs:read")),
               db: Session = Depends(get_db)):
-    rows = service.list_jobs(db, p.user_id, status=status, limit=limit + 1, before=before)
+    rows = service.list_jobs(db, p.user_id, status=status, limit=limit + 1, before=before,
+                             kind=None if kind == "all" else kind)
     has_more = len(rows) > limit
     rows = rows[:limit]
     return {"jobs": [service.job_view(db, j, include_clips=False) for j in rows],

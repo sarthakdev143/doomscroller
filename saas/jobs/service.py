@@ -904,7 +904,9 @@ def confirm_script(db: Session, user_id: str, job_id: str, *, accept_flags: bool
         raise ApiError(429, "too_many_active_jobs",
                        f"You can run {concurrency} job(s) at once. Wait for one to finish.")
     if (entry.meta or {}).get("source") == "free":
-        db.execute(update(Job).where(Job.id == job.id).values(funding="free", shorts_reserved=1))
+        # Guarded on still queued: a concurrent cancel/finish must not get its funding rewritten (S-C4).
+        db.execute(update(Job).where(Job.id == job.id, Job.status == "queued")
+                   .values(funding="free", shorts_reserved=1))
     db.commit()
     db.refresh(job)
     return job
@@ -1214,7 +1216,17 @@ def cleanup_retention(db: Session) -> dict:
     cutoff = now - timedelta(days=settings.clip_retention_days)
     from . import editor
 
+    # A clip with a re-render in flight (or the primary its other format renders from) must outlive the cutoff:
+    # purging it would fail the paid re-render as clip_gone mid-flight (#141).
+    busy = set()
+    for cid, pid in (db.query(Clip.id, Clip.primary_id).join(Job, Job.clip_id == Clip.id)
+                     .filter(Job.kind == "rerender", Job.status.in_(ACTIVE_STATUSES)).all()):
+        busy.add(cid)
+        if pid:
+            busy.add(pid)
     for clip in db.query(Clip).filter(Clip.deleted_at.is_(None), Clip.created_at < cutoff).limit(1000).all():
+        if clip.id in busy:
+            continue
         editor.purge_clip_files(clip, db)
         storage.remove_file(clip.path)
         storage.remove_file(clip.thumbnail_path)
