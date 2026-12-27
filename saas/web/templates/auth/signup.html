@@ -42,6 +42,7 @@
       <p class="hint" id="signup-password-hint">At least {{ password_min }} characters. A short phrase works well.</p>
     </div>
     <input type="hidden" name="ref" value="{{ ref }}">
+    <input type="hidden" name="next" value="{{ next_path }}">
     {{ identity_fields("signup") }}
     <p class="error-text" data-form-error role="alert"></p>
     <button class="btn btn--accent btn--block btn--lg" type="submit" data-track="signup-submit"><span class="spinner" aria-hidden="true"></span>Create account</button>
@@ -51,14 +52,14 @@
   <div class="done-state" data-signup-done hidden role="status" tabindex="-1">
     <h2>Check your inbox.</h2>
     <p>We sent a link to <strong data-signup-email></strong>. Open it on this device to confirm your address and sign in. It expires in {{ verify_hours }} hours.</p>
-    <p>Nothing there after a few minutes? Look in spam, or <a href="/signup" data-track="signup-again">try again</a> with the right address.</p>
+    <p>Nothing there after a few minutes? Look in spam, or <a href="/signup?next={{ next_path|urlencode }}{% if ref %}&amp;ref={{ ref|urlencode }}{% endif %}" data-track="signup-again">try again</a> with the right address.</p>
   </div>
 
   <div class="auth__alt">
     {% if google_enabled %}
     <a class="btn btn--google btn--block" href="{{ google_start(next_path) }}" data-google-start data-track="signup-google">Continue with Google</a>
     {% endif %}
-    <p>Already have an account? <a href="/login" data-track="signup-to-login">Sign in</a></p>
+    <p>Already have an account? <a href="/login?next={{ next_path|urlencode }}{% if ref %}&amp;ref={{ ref|urlencode }}{% endif %}" data-track="signup-to-login">Sign in</a></p>
   </div>
 </div>
 {% endif %}

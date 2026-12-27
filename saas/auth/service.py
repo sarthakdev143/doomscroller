@@ -397,6 +397,14 @@ def token_owner(db: Session, raw: Optional[str], purpose: str) -> Optional[User]
     return db.get(User, tok.user_id) if tok else None
 
 
+def token_next_path(db: Session, raw: Optional[str], purpose: str) -> str:
+    """The safe next path stored on a (possibly used or expired) token, so a stale link keeps its destination."""
+    if not raw or len(raw) > 200:
+        return "/app"
+    tok = db.query(EmailToken).filter(EmailToken.token_hash == sha256_hex(raw), EmailToken.purpose == purpose).one_or_none()
+    return safe_next(tok.next_path) if tok else "/app"
+
+
 # ---- password login & MFA challenge -----------------------------------------------------------------
 
 def authenticate_password(db: Session, email: str, password: str) -> Optional[User]:

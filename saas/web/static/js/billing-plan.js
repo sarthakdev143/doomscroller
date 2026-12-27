@@ -1,5 +1,12 @@
-// /app/billing: the line under the plan name for a subscription from GET /api/billing/subscription.
-// Pure (no DOM) so the branch order is tested in node (tests/saas/test_web_billing_plan.py).
+// /app/billing: the line under the plan name for a subscription from GET /api/billing/subscription, and the
+// account after a credit promo. Pure (no DOM) so the branch order is tested in node (tests/saas/test_web_billing_plan.py).
+
+/** The account after a credit promo: the server's new balance, or the grant added to what the page had. Never
+ *  assumes the page loaded an account (#266: the promo can succeed while GET /api/me failed). */
+export function creditPromo(account, res) {
+  const balance = res.balance ?? ((Number(account?.balance) || 0) + (Number(res.credits_granted) || 0));
+  return account ? { ...account, balance } : { balance };
+}
 
 /**
  * { text, cancel, help } for the subscription. `end` is the formatted current_period_end, `grace` the

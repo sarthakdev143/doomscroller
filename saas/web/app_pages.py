@@ -15,7 +15,7 @@ from app.clipper import languages
 
 from ..auth import google, policy
 from ..auth.deps import optional_user, require_user
-from ..auth.service import has_totp, safe_next
+from ..auth.service import has_totp, peek_email_token, safe_next
 from ..config import settings
 from ..db import get_db
 from ..jobs.service import CAPTION_STYLES, MAX_CAPTION_LANGUAGES
@@ -172,6 +172,7 @@ def login_page(request: Request, user: Optional[User] = Depends(optional_user), 
     if user is not None and not mfa and not stepup:
         return RedirectResponse(nxt, status_code=303)
     return _auth_page(request, "auth/login.html", "auth-login", next_path=nxt, mfa_token=mfa, stepup=stepup,
+                      ref=(q.get("ref") or "")[:64],
                       verified=q.get("verified") == "1", reset=q.get("reset") == "1",
                       google_notice=q.get("notice") == "google_only" and policy.google_only(),
                       error_message=_LOGIN_ERRORS.get(error, "Sign-in didn’t work. Try again." if error else ""))
@@ -200,6 +201,7 @@ def verify_email_page(request: Request, user: Optional[User] = Depends(optional_
     if user is not None and user.email_verified_at is not None:
         return RedirectResponse("/app", status_code=303)
     return _auth_page(request, "auth/verify_email.html", "auth-verify", status=request.query_params.get("status") or "",
+                      next_path=safe_next(request.query_params.get("next")),
                       signed_in=user is not None, signed_in_email=user.email if user else "")
 
 
@@ -207,14 +209,18 @@ def verify_email_page(request: Request, user: Optional[User] = Depends(optional_
 def forgot_page(request: Request):
     if policy.google_only():
         return _retired_in_google_only(request)
-    return _auth_page(request, "auth/forgot.html", "auth-forgot")
+    return _auth_page(request, "auth/forgot.html", "auth-forgot",
+                      next_path=safe_next(request.query_params.get("next")))
 
 
 @router.get("/reset/{token}")
-def reset_page(request: Request, token: str):
+def reset_page(request: Request, token: str, db: Session = Depends(get_db)):
     if policy.google_only():
         return _retired_in_google_only(request)
-    return _auth_page(request, "auth/reset.html", "auth-reset", token=token[:200])
+    raw = token[:200]
+    found = peek_email_token(db, raw, "reset")
+    return _auth_page(request, "auth/reset.html", "auth-reset", token=raw,
+                      next_path=safe_next(found[0].next_path) if found else "/app")
 
 
 # ---- the app --------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 {% block title %}Choose a new password | {{ brand_name }}{% endblock %}
 
 {% block auth %}
-<div data-reset-page data-token="{{ token }}">
+<div data-reset-page data-token="{{ token }}" data-next="{{ next_path }}">
   <h1 id="auth-title">Choose a new password.</h1>
   <p class="auth__lede">This signs you out everywhere else. You sign in again with the new password.</p>
   <form data-reset-form novalidate>

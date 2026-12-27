@@ -113,29 +113,41 @@ $("[data-logo-delete]").addEventListener("click", async (e) => {
 });
 
 async function addMemes(files) {
+  const choose = $("[data-meme-choose]");
+  const input = $("[data-meme-input]");
+  if (choose.getAttribute("aria-busy")) return; // one upload at a time
   const out = $("[data-meme-error]");
   out.textContent = "";
   const progress = $("[data-meme-progress]");
   const errors = [];
-  for (const file of files) {
-    progress.hidden = false;
-    $("[data-meme-progress-name]").textContent = file.name;
-    $("[data-meme-progress-bar]").style.width = "0%";
-    try {
-      const res = await upload("/api/brand/memes", file, {
-        onProgress: (p) => {
-          $("[data-meme-progress-bar]").style.width = `${Math.round(p * 100)}%`;
-          $("[data-meme-progress-pct]").textContent = p >= 1 ? "Checking…" : `${Math.round(p * 100)}%`;
-        },
-      });
-      $("[data-meme-grid]").prepend(memeTile(res.meme || res));
-      count(1);
-    } catch (err) {
-      errors.push(`${file.name}: ${err.message}`);
-    }
+  input.disabled = true;
+  choose.setAttribute("aria-disabled", "true");
+  try {
+    await busy($("[data-meme-choose]"), async () => {
+      for (const file of files) {
+        progress.hidden = false;
+        $("[data-meme-progress-name]").textContent = file.name;
+        $("[data-meme-progress-bar]").style.width = "0%";
+        try {
+          const res = await upload("/api/brand/memes", file, {
+            onProgress: (p) => {
+              $("[data-meme-progress-bar]").style.width = `${Math.round(p * 100)}%`;
+              $("[data-meme-progress-pct]").textContent = p >= 1 ? "Checking…" : `${Math.round(p * 100)}%`;
+            },
+          });
+          $("[data-meme-grid]").prepend(memeTile(res.meme || res));
+          count(1);
+        } catch (err) {
+          errors.push(`${file.name}: ${err.message}`);
+        }
+      }
+    });
+  } finally {
+    progress.hidden = true;
+    out.textContent = errors.join(" ");
+    input.disabled = false;
+    choose.removeAttribute("aria-disabled");
   }
-  progress.hidden = true;
-  out.textContent = errors.join(" ");
 }
 
 $("[data-meme-input]").addEventListener("change", (e) => {

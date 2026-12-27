@@ -2,7 +2,7 @@
 {% block title %}Reset your password | {{ brand_name }}{% endblock %}
 
 {% block auth %}
-<div data-forgot-page>
+<div data-forgot-page data-next="{{ next_path }}">
   <h1 id="auth-title">Reset your password.</h1>
   <p class="auth__lede">Enter the email you signed up with. If it has an account, we will send a link to choose a new password.</p>
   <form data-forgot-form novalidate>
@@ -18,6 +18,6 @@
     <h2>Check your inbox.</h2>
     <p>If <strong data-forgot-email></strong> has an account, a reset link is on its way. It works once.</p>
   </div>
-  <div class="auth__alt"><p>Remembered it? <a href="/login" data-track="forgot-to-login">Sign in</a></p></div>
+  <div class="auth__alt"><p>Remembered it? <a href="/login{% if next_path != '/app' %}?next={{ next_path|urlencode }}{% endif %}" data-track="forgot-to-login">Sign in</a></p></div>
 </div>
 {% endblock %}

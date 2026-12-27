@@ -109,7 +109,7 @@ if (loginPage) {
     setError(form, "");
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
-        const res = await api("/auth/login", { method: "POST", body: { email, password, ...identity(form) } });
+        const res = await api("/auth/login", { method: "POST", body: { email, password, next, ...identity(form) } });
         if (res.mfa_required) askForCode(res.mfa_token);
         else location.assign(next);
       } catch (err) {
@@ -184,6 +184,7 @@ if (signupPage && signupForm) {
     const body = { email, password, ...identity(form) };
     if (form.elements.name.value.trim()) body.name = form.elements.name.value.trim();
     if (form.elements.ref && form.elements.ref.value) body.ref = form.elements.ref.value;
+    if (form.elements.next && form.elements.next.value) body.next = form.elements.next.value;
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
         await api("/auth/signup", { method: "POST", body });
@@ -202,6 +203,7 @@ if (signupPage && signupForm) {
 
 const forgot = document.querySelector("[data-forgot-page]");
 if (forgot) {
+  const next = safeNext(forgot.dataset.next || new URLSearchParams(location.search).get("next"));
   const form = forgot.querySelector("[data-forgot-form]");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -210,7 +212,7 @@ if (forgot) {
     setError(form, "");
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
-        await api("/auth/forgot", { method: "POST", body: { email, ...identity(form) } });
+        await api("/auth/forgot", { method: "POST", body: { email, next, ...identity(form) } });
         forgot.querySelector("[data-forgot-email]").textContent = email;
         showDone(forgot.querySelector("[data-forgot-done]"), [form]);
       } catch (err) {
@@ -223,6 +225,7 @@ if (forgot) {
 
 const reset = document.querySelector("[data-reset-page]");
 if (reset) {
+  const next = safeNext(reset.dataset.next || new URLSearchParams(location.search).get("next"));
   const form = reset.querySelector("[data-reset-form]");
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -233,8 +236,9 @@ if (reset) {
     setError(form, "");
     await busy(form.querySelector("button[type=submit]"), async () => {
       try {
-        await api("/auth/reset", { method: "POST", body: { token: reset.dataset.token, password } });
-        location.assign("/login?reset=1");
+        const res = await api("/auth/reset", { method: "POST", body: { token: reset.dataset.token, password } });
+        const dest = safeNext(res.next || next);
+        location.assign("/login?reset=1" + (dest !== "/app" ? `&next=${encodeURIComponent(dest)}` : ""));
       } catch (err) {
         setError(form, err.status === 400 && /token/.test(err.code) ? "This link has expired or was already used. Ask for a new one." : err.message);
       }
@@ -246,10 +250,12 @@ const resend = document.querySelector("[data-resend]");
 if (resend) {
   resend.addEventListener("click", async () => {
     const out = resend.closest(".done-state").querySelector("[data-form-error]");
+    const next = safeNext(document.querySelector("[data-verify-page]")?.dataset.next
+      || new URLSearchParams(location.search).get("next"));
     out.textContent = "";
     await busy(resend, async () => {
       try {
-        const res = await api("/auth/verify/resend", { method: "POST" });
+        const res = await api("/auth/verify/resend", { method: "POST", body: { next } });
         if (res.already_verified) {
           location.assign("/app");
           return;

@@ -3,6 +3,7 @@
 import { api, busy, el, fail, plural } from "./api.js";
 import "./app-shell.js";
 import { clampDaily } from "./autopilot-plan.js";
+import { slotDate, slotDay, slotInput, slotTime } from "./autopilot-time.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const tpl = $("[data-ap-channel-tpl]");
@@ -10,6 +11,7 @@ const BOOLS = ["captions", "broll", "memes", "sfx", "music", "logo", "custom_mem
 const LABEL = { queued: "Planned", posting: "Posting", posted: "Posted", held: "Yours to post", skipped: "Skipped", failed: "Didn’t post" };
 const BADGE = { posting: "badge--live", posted: "badge--ok", failed: "badge--danger", held: "badge--accent" };
 let overview = null;
+let zone = "";
 
 const reveal = (node, on) => { node.hidden = !on; };
 
@@ -113,21 +115,6 @@ async function save(ch, body, node) {
 
 /* ---- the queue ------------------------------------------------------------------------------------------------- */
 
-function dayKey(iso) {
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
-}
-
-function timeOf(iso) {
-  return iso ? new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
-}
-
-function localInput(iso) {
-  const d = iso ? new Date(iso) : new Date(Date.now() + 3600e3);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 async function act(button, path, opts) {
   await busy(button, async () => {
     try {
@@ -145,7 +132,7 @@ function itemRow(item) {
   actions.append(el("a", { class: "btn btn--ghost btn--sm", href: item.download_url, download: "", "data-track": "autopilot-download", text: "Download" }));
   if (item.remote_url) actions.append(el("a", { class: "btn btn--ghost btn--sm", href: item.remote_url, target: "_blank", rel: "noopener", "data-track": "autopilot-open-post", text: "Open" }));
   const row = el("tr", {},
-    el("td", { class: "num", text: item.status === "queued" ? (timeOf(item.slot_at) || "Paused") : timeOf(item.posted_at || item.slot_at) }),
+    el("td", { class: "num", text: item.status === "queued" ? (slotTime(item.slot_at, zone) || "Paused") : slotTime(item.posted_at || item.slot_at, zone) }),
     el("td", {}, el("strong", { text: item.title || "Short" }),
       item.message ? el("span", { class: "table__note", text: item.message }) : null,
       item.views != null ? el("span", { class: "table__note", text: plural(item.views, "view", "views") }) : null),
@@ -177,7 +164,7 @@ function itemRow(item) {
 function editRow(item, base) {
   const id = `ap-edit-${item.id}`;
   const title = el("input", { class: "input", id: `${id}-title`, maxlength: 100, value: item.title || "" });
-  const when = el("input", { class: "input", id: `${id}-at`, type: "datetime-local", value: localInput(item.slot_at) });
+  const when = el("input", { class: "input", id: `${id}-at`, type: "datetime-local", value: slotInput(item.slot_at, zone) });
   const error = el("p", { class: "error-text", role: "alert" });
   const save = el("button", { class: "btn btn--accent btn--sm", type: "submit", "data-track": "autopilot-edit-save", text: "Save" });
   const form = el("form", { class: "stack-form", novalidate: true },
@@ -187,7 +174,8 @@ function editRow(item, base) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const body = { title: title.value };
-    if (when.value) body.at = new Date(when.value).toISOString();
+    // only send a changed wall clock: an untouched one during a DST fall-back hour can't be read back unambiguously
+    if (when.value && when.value !== slotInput(item.slot_at, zone)) body.at = slotDate(when.value, zone).toISOString();
     busy(save, async () => {
       try {
         await api(base, { method: "PATCH", body });
@@ -215,7 +203,7 @@ function renderQueue(items) {
   const done = items.filter((i) => i.status !== "queued");
   const days = new Map();
   upcoming.forEach((i) => {
-    const key = i.slot_at ? dayKey(i.slot_at) : "Not planned yet";
+    const key = i.slot_at ? slotDay(i.slot_at, zone) : "Not planned yet";
     if (!days.has(key)) days.set(key, []);
     days.get(key).push(i);
   });
@@ -236,6 +224,7 @@ async function load() {
     reveal(error, true);
     return;
   }
+  zone = overview.timezone || "";
   const included = overview.plan.included;
   reveal($("[data-ap-upsell]"), !included);
   $("[data-ap-upsell-text]").textContent = upsellText(overview.upsell || []);
