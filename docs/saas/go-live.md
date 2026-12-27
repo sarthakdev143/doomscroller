@@ -695,7 +695,7 @@ service and the same queue, so payments the old Worker stored are still there.
 | Offline page while the app runs | tunnel or VPC service | `cd edge-app; npx wrangler tail` shows `studio unreachable: <reason>`. The reasons are on the Workers VPC troubleshooting page. Also see step 5's `--hostname` note. |
 | "Something went wrong on our side" on every app page | the Worker crashed, or the binding names a Worker that does not exist | `npx wrangler pages deployment tail --project-name doomscroller-app` shows `app worker call failed` or `APP service binding ... missing`. Check step 7. |
 | 403 `edge_only` | `EDGE_SECRET` on the Worker differs from `SAAS_EDGE_SECRET` | step 7 secrets file, then `studio-autostart.ps1 restart` |
-| 403 `bad_client_ip` | the laptop clock is more than 2 minutes off | turn Windows time sync on |
+| 403 `bad_client_ip` | the laptop clock is more than 10 minutes off (the app log has `edge clock skew` / `skew_minutes`; accepted ±10, warns over ±2) | turn Windows time sync on (`w32time` service running and set to automatic) |
 | 403 `bad_origin` on sign-in or a form | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-app.pages.dev` | step 3 |
 | Google says `redirect_uri_mismatch` | the OAuth client lacks `https://doomscroller-app.pages.dev/auth/google/callback`, or the change has not applied yet | step 9; wait a few minutes |
 | `/waitlist-admin/` 404 on the marketing site | it is still on a deploy from before this change | step 11 |

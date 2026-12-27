@@ -240,7 +240,7 @@ What the errors mean:
 | You see | Cause |
 |---|---|
 | 403 `edge_only` through the Worker | `EDGE_SECRET` on the Worker differs from `SAAS_EDGE_SECRET` |
-| 403 `bad_client_ip` through the Worker | the laptop clock is more than 2 minutes off (the IP signature is per minute, accepted ±2). Keep Windows time sync on |
+| 403 `bad_client_ip` through the Worker | the laptop clock is more than 10 minutes off (the IP signature is per minute, accepted ±10; the app log shows `edge clock skew` over ±2 and `skew_minutes` on denials). Keep Windows time sync on (`w32time`) |
 | 403 `bad_origin` on sign-in | `SAAS_PUBLIC_URL` is not exactly `https://doomscroller-app.pages.dev` |
 | 400 `bad_client` on every app path | `CF-Connecting-IP` did not reach the Worker across the Pages binding (go-live.md Troubleshooting) |
 | offline page while the app runs | the tunnel or VPC service. `npx wrangler tail` shows `studio unreachable: <reason>`; the reasons are listed on the Workers VPC troubleshooting page |
