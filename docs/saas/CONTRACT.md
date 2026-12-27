@@ -525,7 +525,13 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   webhook signing secret, `SAAS_BMC_WEBHOOK_SECRET`), ignores dashboard test events (`live_mode=false`)
   and events whose signed `created` is older than `SAAS_BMC_MAX_EVENT_AGE_HOURS`, and is idempotent on
   stable ids (BMC's `event_id` is per delivery attempt): payment `data.id`, membership `data.id` +
-  `current_period_start`. Mapping is catalog data on `Price.provider_refs`: `bmc_level_id` /
+  `current_period_start` + signed `created` (lifecycle snapshots are ordered by `created` on the
+  subscription; an event older than the last applied one is ignored; a `membership.cancelled` before
+  any `membership.started` records an unmatched tombstone claim so the later start grants nothing; a
+  newer un-cancel snapshot clears `canceled_at`). There is at most one live subscription per user:
+  a second plan checkout while one is active, past_due or incomplete answers 409
+  `already_subscribed`, and a second concurrent provider membership/payment is deferred
+  (`duplicate_active_subscription`) or rejected without granting credits. Mapping is catalog data on `Price.provider_refs`: `bmc_level_id` /
   `bmc_level_name` (membership level -> plan price, same `duration_type`), `bmc_extra_id` (extra -> pack
   price, x quantity); fallback is an exact amount+currency match. Amounts are BMC major units; paid amount
   must cover what BMC charges for the item or the payment is rejected and flagged. BMC accounts default to
@@ -538,8 +544,18 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `extra_purchase.refunded` (reverse). The supporter email must belong to a **verified** account;
   otherwise the payment becomes a `billing_pending_claims` row and is credited automatically when that
   email is verified (`saas.billing.bmc.claim_pending`), or by an operator (`scripts/saas_manage.py
-  claims` / `claim`). Cancelling happens on BMC (`POST /api/billing/subscription/cancel` answers 409
-  `cancel_on_provider` for BMC subscriptions). Stripe, Razorpay and Dodo stay dormant: selected only via
+  claims` / `claim`). `POST /api/billing/subscription/cancel` cancels every live subscription of the
+  user: Stripe/Dodo are cancelled at the provider, BMC memberships are marked `cancel_at_period_end`
+  and the response carries the BMC `portal_url` (the configured `SAAS_BMC_PAGE_URL` or the mapped
+  plan's `bmc_url`) plus a message telling the member to finish cancellation on BMC. A
+  provider-confirmed plan switch (a BMC membership for a new period mapped to another plan, Stripe
+  `invoice.paid` with `billing_reason=subscription_update`, Dodo `payment.succeeded` with
+  `charge_type=plan_change`) migrates the subscription to the new plan, credits, interval and
+  amount before recording the period; an unknown or wrong amount is rejected without mutating the
+  subscription. A paid subscription period clears `cancel_at_period_end` and `canceled_at`. A
+  $0-collected subscription invoice (trial / 100%-off coupon) still grants that period's credits
+  but does not set `first_paid_at` or reward a referral until money is actually collected. Stripe,
+  Razorpay and Dodo stay dormant: selected only via
   `SAAS_PAYMENT_PROVIDER_DEFAULT` / `SAAS_PAYMENT_PROVIDER_INR` and configured keys. A non-INR checkout whose
   provider isn't configured answers 503 "Payments for your country open soon." **Dodo** (merchant of record for
   non-INR buyers; docs/saas/dodo.md): every price maps to a Dodo product (`provider_refs["dodo_product_id"]`, a
@@ -548,7 +564,10 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `metadata` and the return URL `/billing/return?ref=`; no discount codes or currency switch on Dodo's page, and
   percent-off codes are refused. `POST /webhooks/dodo` verifies Standard Webhooks (`webhook-id`,
   `webhook-timestamp`, `webhook-signature`, 5-minute window), is idempotent on `webhook-id`, and compares the
-  pre-tax amount (`total_amount - tax`, or `recurring_pre_tax_amount`) with ours: `payment.succeeded` (packs,
+  pre-tax amount (`total_amount - tax`, or `recurring_pre_tax_amount`) with ours; when `tax` is absent on
+  `payment.succeeded` the recorded payment amount is used if the gross total covers it (a gross below
+  our price is refused and flagged `payment_mismatch`) and the gross total is stored as
+  `Payment.meta["dodo_total"]` for partial refunds: `payment.succeeded` (packs,
   passes, subscription charges), `subscription.renewed`, `subscription.on_hold` (plan stops, `past_due`),
   `subscription.cancelled`/`expired`/`failed`, `refund.succeeded`, `dispute.opened`/`dispute.lost`. Open checkouts
   are reconciled with `GET /checkouts/{id}` + `GET /payments/{id}` on `/billing/return` and every 5 minutes
@@ -577,14 +596,22 @@ is off (`WAITLIST_ADMIN_ENABLED`). By hand, still:
   `GET /api/billing/ledger?limit=&before=` → `{balance, entries: [{id, kind, amount, balance_after,
   free_minutes, free_shorts, note, job_id, created_at}], next}`, `GET /api/billing/subscription` →
   `{subscription|null}`,
-  `POST /api/billing/subscription/cancel` → `{ok}` (cancels at period end),
+  `POST /api/billing/subscription/cancel` → `{ok, subscription, subscriptions, portal_url, message}` (cancels
+  every live subscription at period end; `portal_url` is set when a BMC membership needs cancelling on BMC),
   `POST /api/billing/promo {code}` → `{ok, credits_granted?, percent_off?}`,
   `GET /api/billing/payments` → `{payments: [...]}`, `GET /api/billing/referrals` → `{code, url, rewarded, pending}`.
   `GET /billing/return?payment_id=` (or `?ref=`) → 303 `/app/billing?status=paid|pending|failed` (an open Razorpay
   payment link or Dodo checkout of the signed-in buyer is checked with the provider first).
   Dev only (`SAAS_ENV=dev`, 404 in prod): `GET /billing/dev/complete/{payment_id}?sig=` credits instantly.
   Webhooks: `POST /webhooks/bmc` (primary), `POST /webhooks/stripe`, `POST /webhooks/razorpay`, `POST /webhooks/dodo`
-  (signature-verified, idempotent, amounts re-checked against our own records).
+  (signature-verified, idempotent, amounts re-checked against our own records). A captured payment a webhook
+  cannot match to a local `Payment` (unknown Stripe checkout session, Dodo `payment.succeeded` with no local
+  checkout/subscription, Razorpay `payment_link.paid` for an unknown link) is kept as
+  `billing_pending_claims` (`status="unmatched"`, `reason="no_matching_payment"`; Dodo
+  `external_id="pay:<payment_id>"`, only when the event has no subscription id — an unknown subscription
+  still answers 503 so Dodo retries until linked), logs `payment_unmatched_captured` high, and answers
+  `deferred`; BMC's auto-claim skips unmatched claims and `saas_manage.py claims` lists them for manual
+  resolution (`claim` replays BMC claims only).
 - Refund/chargeback rule: the credits that payment granted are taken back up to the current balance
   (never below zero); any shortfall is recorded on the ledger entry, the user gets `billing_hold=true`
   and a `flags["chargeback"|"refund"]` note, and new jobs are refused until an admin clears the hold.

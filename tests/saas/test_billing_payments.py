@@ -1208,3 +1208,22 @@ def test_rzp_halted_before_first_charge_ages_out_and_unblocks_checkout(client, c
     r = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
                     headers={**h, "CF-IPCountry": "IN"})
     assert r.status_code == 200, r.text
+
+
+def test_abandoned_incomplete_checkout_expires_and_unblocks_checkout(client, core, saas_db, stripe):
+    from saas.billing import service
+    from saas.common import utcnow
+    from saas.models.billing import Payment, Subscription
+
+    make_user(saas_db, "abandon@example.com")
+    h = login(client, "abandon@example.com")
+    out = _buy(client, h, kind="plan", slug="starter", interval="month")
+    pay = saas_db.get(Payment, out["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    now = utcnow()
+    assert service.expire_ended_subscriptions(saas_db, now) == 0  # a fresh incomplete checkout still holds the slot
+    assert service.expire_ended_subscriptions(saas_db, now + timedelta(hours=25)) == 1
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    assert _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"]

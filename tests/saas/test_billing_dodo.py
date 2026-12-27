@@ -467,6 +467,39 @@ def test_renewed_first_then_payment_succeeded_records_the_gross_total(client, co
     assert ledger.balance(saas_db, u.id) == 225
 
 
+def test_plan_change_without_tax_uses_gross_and_rejects_unknown_gross(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "notaxup@example.com")
+    pay = _buy(client, saas_db, dodo, "notaxup@example.com", kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    t0, month = time.time(), 30 * 86400
+    first = dodo.pay(pay.provider_order_id, amount=1500, sub_ext="sub_nt", charge_type="new", start=t0)
+    assert post(client, first, msg_id="nt1").json()["status"] == "processed"
+    # zero-tax plan change: the gross 3900 is the Pro price, no tax to strip
+    change = dodo.pay(pay.provider_order_id, amount=3900, tax=0, sub_ext="sub_nt", charge_type="plan_change",
+                      start=t0 + month)
+    change["data"]["payment_id"] = "pay_nt_change"
+    change["data"].pop("tax")
+    r = post(client, change, msg_id="nt2")
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert (sub.plan_slug, sub.monthly_credits, sub.amount_minor) == ("pro", 500, 3900)
+    assert ledger.balance(saas_db, u.id) == 650
+    # a tax-inclusive gross with the tax field missing cannot be matched to a catalog price: rejected, no change
+    bad = dodo.pay(pay.provider_order_id, amount=4290, tax=0, sub_ext="sub_nt", charge_type="plan_change",
+                   start=t0 + 2 * month)
+    bad["data"]["payment_id"] = "pay_nt_bad"
+    bad["data"].pop("tax")
+    assert post(client, bad, msg_id="nt3").json()["status"] == "rejected"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert (sub.plan_slug, sub.monthly_credits, sub.amount_minor) == ("pro", 500, 3900)
+
+
 def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
     r = client.post("/webhooks/dodo", content=b"{}", headers={
         b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
