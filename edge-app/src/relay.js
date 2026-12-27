@@ -110,9 +110,12 @@ export async function receiveBmc(request, env) {
 
   const now = nowSeconds();
   const maxAge = Number(env.BMC_MAX_EVENT_AGE_HOURS || 72) * 3600;
-  if (eventAge(event, now) > maxAge) {
+  const age = eventAge(event, now);
+  // Same window as the app (saas/billing/bmc_relay.py): too old, or future-dated beyond 1 h of clock skew (A-N2).
+  if (age > maxAge || age < -3600) {
     // BMC's last retry comes 2.5 hours after the first attempt, so a genuine delivery is never this old.
-    // An old signed body arriving now is a replay: acknowledge it (so nobody retries) but do not store it.
+    // A signed body outside the window is a replay (or a future-dated event the app would drop): acknowledge
+    // it (so nobody retries) but do not store it.
     return json(200, { ok: true, status: "ignored", detail: "stale event" });
   }
 

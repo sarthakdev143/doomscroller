@@ -1,6 +1,6 @@
 # Export the marketing site and deploy it to Cloudflare Pages (production).
 # Every value below is public (it is printed on the website), so this file is safe to commit.
-# Secrets (IP_HASH_SALT, ADMIN_PASSWORD, TURNSTILE_SECRET_KEY) live in Cloudflare, set with
+# Secrets (BACKUP_TOKEN; optional IP_HASH_SALT) live in Cloudflare, set with
 #   cd edge; npx wrangler pages secret put <NAME> --project-name doomscroller-studio
 # Usage (from the repo root):  powershell -ExecutionPolicy Bypass -File scripts\deploy_site.ps1
 $ErrorActionPreference = "Stop"

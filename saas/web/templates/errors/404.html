@@ -3,6 +3,8 @@
 {% block title %}Page not found | {{ brand_name }}{% endblock %}
 {% block description %}This page does not exist.{% endblock %}
 {% block robots %}<meta name="robots" content="noindex">{% endblock %}
+{#- a missing path is not a page: point canonical/OG at the site root, never echo the requested URL #}
+{% block canonical %}{{ (site_url or public_url).rstrip('/') }}/{% endblock %}
 {% block theme_color %}#07070a{% endblock %}
 {% block font_preloads %}
 <link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>

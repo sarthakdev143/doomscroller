@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MAX_CHUNK } from "../functions/_lib/backup.js";
+import { backup, MAX_CHUNK } from "../functions/_lib/backup.js";
 import { REPO, SITE, makeSite, run } from "./site-helpers.mjs";
 
 const TOKEN = "b".repeat(64);
@@ -160,6 +160,82 @@ describe("writing a backup", () => {
     const changed = await put("/api/backup/res-1/0", randomBytes(CHUNK));
     assert.equal(changed.status, 409, "but a completed backup never changes");
     await changed.arrayBuffer();
+    const after = await call("/api/backup/res-1/0");
+    assert.equal(after.status, 200);
+    assert.ok(Buffer.from(await after.arrayBuffer()).equals(blob.subarray(0, CHUNK)), "the sealed bytes are intact");
+  });
+
+  test("a chunk PUT that loses the race to complete cannot write; the guarded write answers like a late chunk (S4)", async () => {
+    const bytes = randomBytes(128);
+    const makeContext = (outcome) => {
+      let finds = 0;
+      let upserts = 0;
+      const statements = [];
+      const db = {
+        prepare(sql) {
+          const run = async () => ({ meta: { changes: outcome.changes } });
+          const first = async () => {
+            if (sql.includes("FROM rate_limits")) return null;
+            if (sql.includes("FROM backups WHERE id = ?1")) {
+              finds += 1;
+              return outcome.backupAfter || finds === 1
+                ? { id: "race-1", completed_at: finds === 1 ? null : "2026-11-30T10:01:00.000Z", size: bytes.length,
+                  sha256: "0".repeat(64), chunk_count: 1, chunk_size: CHUNK, key_id: "0123456789abcdef",
+                  format: "dsb1-zip", created_at: "2026-11-30T10:00:00Z", received_at: "2026-11-30T10:00:00Z", seq: 1 }
+                : null;
+            }
+            if (sql.includes("FROM backup_chunks WHERE backup_id = ?1 AND idx = ?2")) {
+              return outcome.storedSha ? { sha256: outcome.storedSha } : null;
+            }
+            return null;
+          };
+          const all = async () => {
+            if (sql.includes("FROM rate_limits")) return { results: [] };
+            return { results: [] };
+          };
+          return { bind(...args) { return {
+            first: () => first(...args),
+            all: () => all(...args),
+            run: async () => {
+              if (sql.startsWith("INSERT INTO backup_chunks")) { upserts += 1; statements.push(sql); }
+              return run();
+            },
+          }; } };
+        },
+      };
+      const request = new Request("https://doomscroller-studio.pages.dev/api/backup/race-1/0", {
+        method: "PUT", body: bytes,
+        headers: { Authorization: `Bearer ${TOKEN}`, "X-Content-SHA256": sha(bytes),
+          "Content-Type": "application/octet-stream", "CF-Connecting-IP": "198.51.100.30" },
+      });
+      return { context: { request, env: { DB: db, BACKUP_TOKEN: TOKEN, IP_HASH_SALT: "salt-0123456789abcdef" } },
+        statements, upserts: () => upserts };
+    };
+
+    // complete sealed the backup after our read: the guarded upsert changes 0 rows -> late chunk answers, no write lands.
+    const sealedSame = makeContext({ changes: 0, storedSha: sha(bytes), backupAfter: true });
+    const same = await backup(sealedSame.context);
+    assert.equal(same.status, 200);
+    assert.deepEqual(await same.json(), { ok: true, idx: 0, stored: false });
+    assert.equal(sealedSame.upserts(), 1);
+    assert.match(sealedSame.statements[0], /WHERE EXISTS \(SELECT 1 FROM backups WHERE id = \?1 AND completed_at IS NULL\)/);
+
+    const sealedOther = makeContext({ changes: 0, storedSha: "f".repeat(64), backupAfter: true });
+    const other = await backup(sealedOther.context);
+    assert.equal(other.status, 409);
+    assert.equal((await other.json()).error, "complete");
+
+    // Pruned between the read and the write: not found, never recreated.
+    const gone = makeContext({ changes: 0, backupAfter: false });
+    const missing = await backup(gone.context);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error, "not_found");
+
+    // Normal path (backup still incomplete, write applied) still answers stored: true.
+    const ok = makeContext({ changes: 1 });
+    const stored = await backup(ok.context);
+    assert.equal(stored.status, 200);
+    assert.deepEqual(await stored.json(), { ok: true, idx: 0, stored: true });
   });
 
   test("refuses what does not add up", async () => {

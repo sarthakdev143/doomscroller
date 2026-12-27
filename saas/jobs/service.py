@@ -873,7 +873,7 @@ def confirm_script(db: Session, user_id: str, job_id: str, *, accept_flags: bool
         ledger.release(db, job.id, note="Confirm raced another job")
         db.execute(update(Job).where(Job.id == job.id, Job.user_id == user_id)
                    .values(status=REVIEW_STATUS, stage=REVIEW_STATUS, progress=0.0, credits_reserved=0,
-                           charge_basis=None, script={**data, "confirmed": False, "rewrite": None}))
+                           script={**data, "confirmed": False, "rewrite": None}))
         db.commit()
         raise ApiError(429, "too_many_active_jobs",
                        f"You can run {concurrency} job(s) at once. Wait for one to finish.")

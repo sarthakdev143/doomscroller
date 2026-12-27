@@ -402,6 +402,17 @@ def test_browsers_get_html_error_pages(error_client):
     assert "RuntimeError" not in r.text and "Traceback" not in r.text  # never leak the exception
 
 
+def test_404_canonical_points_at_the_site_root_not_the_missing_path(error_client):
+    from saas.config import settings
+
+    r = error_client.get("/waitlist/thanks?code=ABC", headers={"Accept": "text/html"})
+    assert r.status_code == 404
+    root = (settings.site_url or settings.public_url).rstrip("/") + "/"
+    assert f'<link rel="canonical" href="{root}">' in r.text
+    assert f'<meta property="og:url" content="{root}">' in r.text
+    assert "/waitlist/thanks" not in r.text
+
+
 def test_machine_paths_keep_json_errors(error_client):
     r = error_client.get("/api/no-such-thing", headers={"Accept": "text/html"})
     assert r.status_code == 404 and r.headers["content-type"].startswith("application/json")

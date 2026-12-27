@@ -86,8 +86,10 @@ def main() -> int:
 
     def login(c, email):
         c.cookies.clear()
+        origin = str(getattr(c, "base_url", "http://testserver")).rstrip("/")
         r = c.post("/auth/login", json={"email": email, "password": PASSWORD, "fp": uuid.uuid4().hex,
-                                        "ts": int(time.time() * 1000) - 5000, "website": ""})
+                                        "ts": int(time.time() * 1000) - 5000, "website": ""},
+                   headers={"Origin": origin})
         assert r.status_code == 200 and r.json().get("ok"), r.text
         c.cookies.set("csrf", CSRF)
         return {"X-CSRF-Token": CSRF}

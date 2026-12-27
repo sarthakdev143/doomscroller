@@ -105,7 +105,10 @@ def test_bad_consent_choice(client):
 
 # ---- ingest validation ---------------------------------------------------------------------------
 def test_requires_our_origin(client, notice):
-    assert client.post("/api/t", json=batch(), headers={"User-Agent": CHROME}).status_code == 403
+    from fastapi.testclient import TestClient
+
+    assert TestClient(client.app).post("/api/t", json=batch(),
+                                        headers={"User-Agent": CHROME}).status_code == 403
     r = client.post("/api/t", json=batch(), headers={"Origin": "https://evil.example", "User-Agent": CHROME})
     assert r.status_code == 403
 

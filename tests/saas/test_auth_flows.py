@@ -516,3 +516,35 @@ def test_export_contains_only_own_data(client, core, saas_db):
     data = client.get("/api/me/export").json()
     assert data["user"]["email"] == "exp@example.com"
     assert "other-exp@example.com" not in json.dumps(data)
+
+
+# ---- safe_next (#51) ------------------------------------------------------------------------------
+
+def test_safe_next_refuses_encoded_separators_and_control_shapes():
+    from saas.auth.service import safe_next
+
+    for bad in ("/%2f%2fevil.com", "/%2F/evil.com", "/%5cevil.com", "/%5Cevil.com", "/%09/evil",
+                "/%0d/evil", "/%0A/evil", "%2f", "//evil.com", "/\\evil.com", "https://evil.com",
+                "javascript:alert(1)", "/ok\n/evil", "", None, "/" + "a" * 300):
+        assert safe_next(bad) == "/app", bad
+    assert safe_next("/app/billing?x=1#y") == "/app/billing?x=1#y"
+    assert safe_next("/%20ok") == "/%20ok"  # an ordinary encoded character still passes
+
+
+def test_the_browser_safe_next_mirror_refuses_the_same_shapes():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    api = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "js" / "api.js"
+    shapes = ["/%2f%2fevil.com", "/%5cevil.com", "/%09/evil", "/%0d/evil", "/%0A/evil", "//evil.com",
+              "/\\evil.com", "/app/billing?x=1#y"]
+    # api.js imports site.js, whose startup binds the page; a browser-like stub keeps the module side-effect free here.
+    script = (f"globalThis.window = {{ __dsSiteReady: true }}; import({json.dumps(api.as_uri())}).then(m => "
+              f"console.log(JSON.stringify({json.dumps(shapes)}.map((s) => m.safeNext(s)))))")
+    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == ["/app", "/app", "/app", "/app", "/app", "/app", "/app", "/app/billing?x=1#y"]

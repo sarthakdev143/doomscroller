@@ -97,7 +97,8 @@ class Customer:
         self.c.cookies.clear()
         body = {"email": self.email, "password": self.password, "fp": uuid.uuid4().hex,
                 "ts": int(time.time() * 1000) - 5000, "website": ""}
-        r = self.c.post("/auth/login", json=body)
+        origin = str(getattr(self.c, "base_url", "http://testserver")).rstrip("/")
+        r = self.c.post("/auth/login", json=body, headers={"Origin": origin})
         if r.status_code != 200 or not r.json().get("ok"):
             raise RuntimeError(f"login failed for {self.email}: {r.status_code} {r.text[:300]}")
         # No domain: http.cookiejar never returns a cookie set for "127.0.0.1" or "testserver" by name (it compares

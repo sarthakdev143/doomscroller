@@ -192,6 +192,10 @@ def test_pages_have_no_request_time_dependencies(site):
     assert '<link rel="canonical" href="https://zebracut.pages.dev/">' in landing
     assert '<link rel="canonical" href="https://zebracut.pages.dev/pricing/">' in \
         (out / "pricing" / "index.html").read_text(encoding="utf-8")
+    not_found = (out / "404.html").read_text(encoding="utf-8")
+    assert '<link rel="canonical" href="https://zebracut.pages.dev/">' in not_found
+    assert '<meta property="og:url" content="https://zebracut.pages.dev/">' in not_found
+    assert "zebracut.pages.dev/404" not in not_found
     assert "hi@zebracut.test" in landing
 
 
@@ -245,7 +249,10 @@ def test_headers_leave_csp_to_the_middleware_and_routes_skip_functions_for_files
     assert "/static/*" in routes["exclude"]
     root_files = {f"/{f.name}" for f in out.iterdir() if f.is_file()} - {"/_headers", "/_routes.json"}
     non_html = {name for name in root_files if not name.endswith(".html")}
-    assert non_html <= set(routes["exclude"]), non_html - set(routes["exclude"])
+    # S2: the export's bookkeeping manifests still reach the middleware, which answers them with 404.
+    manifests = {"/.static-export.json", "/.sitemap-lastmod.json"}
+    assert (non_html - manifests) <= set(routes["exclude"]), (non_html - manifests) - set(routes["exclude"])
+    assert not (manifests & set(routes["exclude"])), "manifests must run the Function that hides them"
     assert not any(rule.endswith(".html") or rule in ("/", "/*") for rule in routes["exclude"]), \
         "pages must reach the middleware"
     assert len(routes["exclude"]) <= 100 and all(len(rule) <= 100 for rule in routes["exclude"])

@@ -300,7 +300,8 @@ export function browserTimeZone() {
 
 export function safeNext(raw, fallback = "/app") {
   // Same rule as the server's safe_next: browsers drop tabs/newlines and read "\" as "/", so "/%09/evil.com"
-  // or "/\evil.com" would leave the site.
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
+  // or "/\evil.com" would leave the site; percent-encoded / \ tab CR LF are refused too (decode-then-redirect trap).
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(raw) ||
+      /%(?:2f|5c|09|0d|0a)/i.test(raw)) return fallback;
   return raw;
 }

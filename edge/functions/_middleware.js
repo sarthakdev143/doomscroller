@@ -65,6 +65,12 @@ class NonceScripts {
 async function securityHeaders(context) {
   const { request } = context;
   const url = new URL(request.url);
+  // The export writes these two bookkeeping files into public/ (scripts/saas_export_static.py) and keeps them out of
+  // _routes.json's exclude list so they reach this Function: refuse them instead of letting Pages serve them (S2).
+  if (url.pathname === "/.static-export.json" || url.pathname === "/.sitemap-lastmod.json") {
+    return new Response("Not Found\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store", ...BASE } });
+  }
   const wantsHtml = request.method === "GET" && !url.pathname.startsWith("/api/") &&
     (request.headers.get("Accept") || "").includes("text/html");
   let forward = request;
