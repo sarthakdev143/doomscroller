@@ -97,11 +97,51 @@ def test_resend_verification_keeps_next(client, core, saas_db):
     assert r.status_code == 303 and r.headers["location"] == "/app/jobs/abc?verified=1"
 
 
+def test_signup_ref_over_api_cap_is_truncated_and_submits(client, core, saas_db):
+    # #283: SignupIn.ref caps at 40 (Google truncates to 40 too); a 41-64 char ref must not 422 on submit.
+    page = client.get(f"/signup?ref={'r' * 50}").text
+    m = re.search(r'<input type="hidden" name="ref" value="([^"]*)"', page)
+    assert m, page[:500]
+    assert m.group(1) == "r" * 40
+    r = client.post("/auth/signup", json={"email": "long.ref@example.com",
+                                            "password": "Correct-Horse-Battery-42", "name": "Test",
+                                            "ref": m.group(1), **form_fields()})
+    assert r.status_code == 201, r.text
+
+
+def test_verify_email_signup_link_keeps_next(client, core):
+    # #284 hop 1: "Create the account again" carries next like its sibling sign-in link (:23).
+    page = client.get("/verify-email?next=/app/jobs/abc").text
+    assert _href(page, "verify-signup") == "/signup?next=/verify-email%3Fnext%3D/app/jobs/abc"
+    assert _href(client.get("/verify-email").text, "verify-signup") == "/signup?next=/verify-email"
+    hostile = client.get("/verify-email?next=//evil.example/steal").text
+    assert "evil.example" not in hostile
+    assert _href(hostile, "verify-signup") == "/signup?next=/verify-email"
+
+
+def test_signed_in_signup_redirect_keeps_next(client, core, saas_db):
+    # #284 hop 2: signed-in /signup redirects to safe_next(next), like /login.
+    make_user(saas_db, "signedin@example.com")
+    login(client, "signedin@example.com")
+    r = client.get("/signup?next=/app/jobs/abc", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app/jobs/abc"
+    hostile = client.get("/signup?next=//evil.example/steal", follow_redirects=False)
+    assert hostile.status_code == 303 and hostile.headers["location"] == "/app"
+    assert "evil.example" not in hostile.headers["location"]
+
+
 def test_auth_js_sends_next_on_login_and_forgot():
     js = AUTH_JS.read_text(encoding="utf-8")
     assert 'api("/auth/login", { method: "POST", body: { email, password, next, ...identity(form) } })' in js
     assert 'api("/auth/forgot", { method: "POST", body: { email, next, ...identity(form) } })' in js
     assert 'api("/auth/verify/resend", { method: "POST", body: { next } })' in js
     assert "safeNext(res.next || next)" in js
+    # #284 hop 3: resend already_verified goes to the handler's (already safeNext'd) next, not bare /app.
+    idx = js.index("already_verified")
+    assert "location.assign(safeNext(res.next || next))" in js[idx:idx + 200]
+    assert 'location.assign("/app")' not in js
+    # #283 sticky ds_ref: the JS fill into the signup ref field is capped at the API's 40 too
+    # (site.js stores up to 64, so a pre-existing long ds_ref must not reach the submit).
+    assert '(localStorage.getItem("ds_ref") || "").slice(0, 40)' in js
     shell = (ROOT / "saas" / "web" / "static" / "js" / "app-shell.js").read_text(encoding="utf-8")
     assert 'body: { next: location.pathname + location.search }' in shell

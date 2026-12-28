@@ -17,7 +17,7 @@ export function slotDay(iso, tz) {
 }
 
 export function slotTime(iso, tz) {
-  return iso ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZone: zoneOf(tz) })
+  return iso ? new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zoneOf(tz) })
     .format(new Date(iso)) : "";
 }
 
@@ -38,5 +38,12 @@ export function slotDate(value, tz) {
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
   };
   const guess = wall - offset(wall);
-  return new Date(wall - offset(guess)); // second pass settles the offset at a DST change
+  const result = wall - offset(guess); // second pass settles the offset at a DST change
+  // Spring gap: the wall time never occurred, so the result rounds back to an earlier wall time
+  // (e.g. 02:30 -> 01:30 EST). Shift forward by the gap instead of landing before the jump.
+  // (Where the result already lands after the gap, e.g. Europe/London, leave it.)
+  const p = fields(result, tz, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    second: "2-digit", hourCycle: "h23" });
+  const back = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return new Date(back < wall ? result + (wall - back) : result);
 }

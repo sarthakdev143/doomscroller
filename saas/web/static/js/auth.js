@@ -168,7 +168,7 @@ if (signupPage && signupForm) {
   const form = signupForm;
   if (form.elements.ref && !form.elements.ref.value) {
     try {
-      form.elements.ref.value = localStorage.getItem("ds_ref") || "";
+      form.elements.ref.value = (localStorage.getItem("ds_ref") || "").slice(0, 40); // #283: SignupIn.ref caps at 40
     } catch (_) {
       /* storage blocked */
     }
@@ -257,7 +257,7 @@ if (resend) {
       try {
         const res = await api("/auth/verify/resend", { method: "POST", body: { next } });
         if (res.already_verified) {
-          location.assign("/app");
+          location.assign(safeNext(res.next || next));
           return;
         }
         resend.textContent = "Sent. Check your inbox.";

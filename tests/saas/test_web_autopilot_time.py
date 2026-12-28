@@ -26,12 +26,14 @@ const iso = "2026-12-28T01:30:00Z";
 const utcDay = slotDay(iso, "UTC");
 assert.ok(utcDay.includes("Monday") && utcDay.includes("28"), utcDay);
 assert.ok(!utcDay.includes("Sunday"), utcDay);
-const opts = { hour: "2-digit", minute: "2-digit", timeZone: "UTC" };
+const opts = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" };
 assert.equal(slotTime(iso, "UTC"), new Intl.DateTimeFormat(undefined, opts).format(new Date(iso)));
+assert.equal(slotTime(iso, "UTC"), "01:30"); // #285: 24-hour copy, even under an en-US (12-hour) default locale
 assert.equal(slotInput(iso, "UTC"), "2026-12-28T01:30");
 // the browser zone would have said Sunday 27 Dec, 20:30; the account zone wins
 const ny = { ...opts, timeZone: "America/New_York" };
 assert.equal(slotTime(iso, "America/New_York"), new Intl.DateTimeFormat(undefined, ny).format(new Date(iso)));
+assert.equal(slotTime(iso, "America/New_York"), "20:30");
 assert.equal(slotInput(iso, "America/New_York"), "2026-12-27T20:30");
 // an empty slot defaults to about an hour from now, in the account zone
 assert.match(slotInput("", "Asia/Kolkata"), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
@@ -45,6 +47,12 @@ assert.equal(slotDate("2026-12-28T01:30", "Asia/Kolkata").toISOString(), "2026-1
 // edit round-trip preserves the instant
 assert.equal(slotDate(slotInput(iso, "America/New_York"), "America/New_York").toISOString(), "2026-12-28T01:30:00.000Z");
 assert.equal(slotDate(slotInput(iso, "Asia/Kolkata"), "Asia/Kolkata").toISOString(), "2026-12-28T01:30:00.000Z");
+// #286: a nonexistent spring-gap wall time shifts FORWARD (03:30 EDT = 07:30Z), never back to 01:30 EST
+assert.equal(slotDate("2026-03-08T02:30", "America/New_York").toISOString(), "2026-03-08T07:30:00.000Z");
+assert.equal(slotInput(slotDate("2026-03-08T02:30", "America/New_York").toISOString(), "America/New_York"), "2026-03-08T03:30");
+assert.equal(slotDate("2026-03-29T01:30", "Europe/London").toISOString(), "2026-03-29T01:30:00.000Z"); // 02:30 BST
+// fall-back ambiguous 01:30 keeps its first (EDT) occurrence; normal days above are untouched
+assert.equal(slotDate("2026-11-01T01:30", "America/New_York").toISOString(), "2026-11-01T05:30:00.000Z");
 // no account zone yet: falls back to the browser zone instead of crashing
 assert.ok(!Number.isNaN(slotDate("2026-12-28T01:30", "").getTime()));
 

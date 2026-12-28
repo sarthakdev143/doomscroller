@@ -180,10 +180,10 @@ def login_page(request: Request, user: Optional[User] = Depends(optional_user), 
 
 @router.get("/signup")
 def signup_page(request: Request, user: Optional[User] = Depends(optional_user), db: Session = Depends(get_db)):
-    if user is not None:
-        return RedirectResponse("/app", status_code=303)
     q = request.query_params
-    return _auth_page(request, "auth/signup.html", "auth-signup", ref=(q.get("ref") or "")[:64],
+    if user is not None:
+        return RedirectResponse(safe_next(q.get("next")), status_code=303)
+    return _auth_page(request, "auth/signup.html", "auth-signup", ref=(q.get("ref") or "")[:40],
                       next_path=safe_next(q.get("next")))
 
 
