@@ -929,8 +929,13 @@ body.page-pricing {
     border-bottom: 1px solid var(--d-hair);
   }
 
+  /* the controls' own right padding goes away here, so the panel insets them itself: flush-right otherwise */
+  .page-pricing .pd-est__in {
+    padding-inline-end: clamp(20px, 3vw, 48px);
+  }
+
   .page-pricing .pd-est__res {
-    padding: 28px 0 0;
+    padding: 28px clamp(20px, 3vw, 48px) 0;
     border-left: 0;
   }
 

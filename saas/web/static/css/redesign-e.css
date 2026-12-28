@@ -41,6 +41,7 @@ body.page-e {
   color: var(--e-ink);
   font: 400 16px / 1.6 var(--e-font);
   font-stretch: var(--stretch-text);
+  overflow-x: clip; /* the hero's side reels bleed by design; keep that bleed from scrolling the page */
 }
 
 body.page-e:lang(hi) {
@@ -1575,6 +1576,14 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
 /* phones: the header's way in reads "Continue" beside Google's mark, and is still named in full.
    640px, not 420px (universe-04): at 421-480px brand + Pricing + the full label overflowed the
    viewport and clipped the CTA off-screen. */
+@media (max-width: 460px) {
+  /* below ~430px brand + Pricing + the Continue pill overflow the pill and clip the CTA off-screen:
+     the mark alone carries the name there (the link keeps its full aria-label) */
+  .e-brand span {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .e-head__in {
     gap: 16px;
