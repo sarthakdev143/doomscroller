@@ -384,6 +384,7 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                                                   currency=currency or charge_currency)
         return "rejected", external
     tombstone = None
+    orphans: list[Subscription] = []  # #281: other incomplete checkouts this activation supersedes
     if sub is None:
         tombstone = (db.query(PendingClaim)
                      .filter(PendingClaim.provider == "bmc", PendingClaim.external_id == f"cancel:{ext_sub}",
@@ -397,11 +398,14 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                  .filter(Subscription.user_id == user.id, Subscription.status.in_(("active", "past_due"))).first())
         if other is not None:
             return _defer(db, etype, external, data, "duplicate_active_subscription")  # #146
+        orphans = (db.query(Subscription).filter(Subscription.user_id == user.id,
+                                                 Subscription.status == "incomplete").all())
         sub = (db.query(Subscription).filter(Subscription.user_id == user.id, Subscription.provider == "bmc",
                                              Subscription.status == "incomplete", Subscription.plan_slug == plan.slug,
                                              Subscription.provider_subscription_id.is_(None))
                .order_by(Subscription.created_at.desc()).first())
         if sub is not None:
+            orphans = [o for o in orphans if o.id != sub.id]  # the reused same-plan checkout is settled below, not orphaned
             other = (db.query(Subscription.id)
                      .filter(Subscription.user_id == user.id, Subscription.id != sub.id,
                              Subscription.status.in_(("active", "past_due"))).first())
@@ -420,12 +424,14 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                          Subscription.status.in_(("active", "past_due"))).first())
         if other is not None:
             return "rejected", sub.id  # #146: never migrate/activate a second concurrent subscription
-    # #272: a paid event older than a newer snapshot grants its period/credits only when that snapshot
-    # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub or older period gets money-only.
+    # #272/#280: a paid event older than a newer snapshot grants its period/credits only when that snapshot
+    # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub, an older period, or an
+    # unknown period end (end is None) gets money-only — it never proves the period extends the current one.
     stale_money_only = stale and not (
         sub.status == "active"
         and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
-        and (end is None or sub.current_period_end is None or end > sub.current_period_end))
+        and end is not None
+        and (sub.current_period_end is None or end > sub.current_period_end))
     # #275: membership.updated as the first paid event settles the checkout intent row when it matches
     # the mapped plan; a different-plan update records its own row and supersedes the intent row.
     intent = None
@@ -461,6 +467,12 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                 sub.canceled_at = None
         if intent is not None and intent.status in service.OPEN_STATUSES:
             service._cancel_open_payment(db, intent)  # #275: superseded checkout intent is never left pending
+        if not stale_money_only:
+            for orphan in orphans:  # #281: a different-plan checkout on its own incomplete sub is superseded too
+                for pay in (db.query(Payment).filter(Payment.subscription_id == orphan.id,
+                                                    Payment.status.in_(service.OPEN_STATUSES)).all()):
+                    service._cancel_open_payment(db, pay)
+                service.end_subscription(db, orphan)
         if tombstone is not None:  # #208: the earlier cancel_at_period_end applies to the started period
             sub.cancel_at_period_end = True
             sub.canceled_at = sub.canceled_at or utcnow()
