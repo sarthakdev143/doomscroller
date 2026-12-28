@@ -10,11 +10,11 @@
  * --surface-sunk a step darker.
  *
  * Contrast (WCAG 2.x, measured, asserted in tests/saas/test_web_pages.py):
- *   ink on paper 18.0, ink-2 on paper 8.2, ink-3 on paper 4.8, ink-3 on surface 4.6, danger on paper 9.0,
+ *   ink on paper 18.0, ink-2 on paper 8.2, ink-3 on paper 6.3, ink-3 on surface 6.0, danger on paper 9.0,
  *   ok on paper 10.5, accent-ink on accent 6.5, paper on ink 18.0, night-text on night 18.5,
  *   night-muted on night 8.4, night-muted on night-2 7.9, rule-strong on paper 4.0, focus on paper 9.9,
  *   focus-on-dark on night 10.2, accent-text on paper 8.5, fg-2 on raised 7.5.
- *   fg-3 #7c7c85 on --raised is 4.4:1 (just under AA), so card copy uses fg / fg-2.
+ *   fg-3 #909098 on --raised is 5.8:1 (AA): the Kaleidly #7c7c85 was 4.4 on raised, under AA for small card copy.
  *   Light ink on orange is 2.8:1: fill text on --accent must use --accent-ink (or #160b05).
  */
 
@@ -77,10 +77,10 @@
   --raised-3: #26262a;
   --ink: #f4f4f5;
   --ink-2: #a6a6ae;
-  --ink-3: #7c7c85;
+  --ink-3: #909098;
   --fg: #f4f4f5;
   --fg-2: #a6a6ae;
-  --fg-3: #7c7c85;
+  --fg-3: #909098;
   --rule: rgba(255, 255, 255, 0.08);
   --rule-2: rgba(255, 255, 255, 0.14);
   --rule-3: rgba(255, 255, 255, 0.22);
