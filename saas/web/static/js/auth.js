@@ -257,7 +257,7 @@ if (resend) {
       try {
         const res = await api("/auth/verify/resend", { method: "POST", body: { next } });
         if (res.already_verified) {
-          location.assign("/app");
+          location.assign(safeNext(res.next || next));
           return;
         }
         resend.textContent = "Sent. Check your inbox.";

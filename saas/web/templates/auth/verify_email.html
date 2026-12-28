@@ -21,7 +21,7 @@
   {% else %}
   <div class="auth__alt">
     <p><a class="btn btn--accent" href="/login?next={{ ('/verify-email?status=invalid&next=' ~ next_path)|urlencode if next_path != '/app' else '/verify-email'|urlencode }}" data-track="verify-sign-in">Sign in to get a new link</a></p>
-    <p>Used the wrong address? <a href="/signup" data-track="verify-signup">Create the account again</a>.</p>
+    <p>Used the wrong address? <a href="/signup?next={{ ('/verify-email?next=' ~ next_path)|urlencode if next_path != '/app' else '/verify-email'|urlencode }}" data-track="verify-signup">Create the account again</a>.</p>
   </div>
   {% endif %}
 </div>
