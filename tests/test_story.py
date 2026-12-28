@@ -32,6 +32,57 @@ def test_write_picks_the_best_of_five_drafts_rewrites_it_once_then_fact_checks_i
     assert out["checks"]["scenes.0"]["corrected"] and out["scenes"][0]["shots"]  # the fix keeps the shot plan
 
 
+def test_story_write_check_fix_cannot_inject_an_off_catalog_place(monkeypatch):
+    """#277: the internal fact-check ran on a story3d-labelled draft, so a fix could inject a place the
+    cartoon cannot draw ('ocean'), unflagged, and only fail at render. Checked against the cartoon catalog,
+    the same fix is rejected and the beat stays flagged."""
+    import json
+
+    short = _cartoon()
+    from app.motion.cartoon import product
+
+    def ask_json(prompt, **kw):
+        if "Angle for this draft" in prompt:
+            return _cartoon_reply()
+        if "candidates" in prompt:
+            return {"scores": [{"hook": 9}] * 5, "best": 0, "weak": "", "rewrite": None}
+        return {"claims": [{"id": "scenes.1", "verdict": "wrong", "confidence": 95,
+                            "fix": {"place": "ocean"}},
+                           *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (0, 2, 3, 4)]],
+                "post": {"title": "T"}}
+
+    monkeypatch.setattr(ai, "ask_json", ask_json)
+    out = story.write("a topic", catalog=short.CATALOG)
+    assert out["template"] == "story" and out["scenes"][1]["place"] == "lake"
+    entry = out["checks"]["scenes.1"]
+    assert entry["flagged"] and not entry.get("corrected")
+    assert product.board_for(out)["lines"]
+    json.dumps(out, allow_nan=False)
+
+
+def test_story3d_write_still_takes_a_film_catalog_fix_and_sanitises_scores(monkeypatch):
+    """#277 guard + #278 sibling: a default (film/story3d) write keeps its own catalog fixes, and an
+    overflowing rubric score is never stored raw in the script's review JSON."""
+    import json
+
+    def ask_json(prompt, **kw):
+        if "Angle for this draft" in prompt:
+            return _reply("Good")
+        if "candidates" in prompt:
+            return {"scores": [{"hook": float("inf")}] + [{"hook": 9}] * 4, "best": 0, "weak": "", "rewrite": None}
+        return {"claims": [{"id": "scenes.1", "verdict": "wrong", "confidence": 95,
+                            "fix": {"place": "ocean"}},
+                           *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (0, 2, 3, 4)]],
+                "post": {"title": "T"}}
+
+    monkeypatch.setattr(ai, "ask_json", ask_json)
+    out = story.write("a topic")
+    assert out["template"] == "story3d" and out["scenes"][1]["place"] == "ocean"
+    assert out["checks"]["scenes.1"]["corrected"] == {"place": ["room", "ocean"]}
+    assert not out["checks"]["scenes.1"]["flagged"]
+    json.dumps(out, allow_nan=False)
+
+
 def test_a_strong_story_is_kept_and_an_edit_changes_words_only():
     out = story.clean(_reply("Good"))
     edited = [{**b, "say": "New words"} if b["id"] == "scenes.2" else b for b in review.beats(out)]
@@ -102,6 +153,18 @@ def _shot(**changes):
 
 def _board(*shots):
     return {"phrases": [{"phrase": "He hit it.", "sees": "Roy swings", "shots": list(shots)}]}
+
+
+def test_storyboard_scores_are_stored_finite(monkeypatch):
+    """#278 sibling: storyboard review scores were copied raw into the board's stored review JSON."""
+    import json
+
+    short = _cartoon()
+    replies = iter([_board(_shot()), {"scores": [float("inf")], "weak": "", "phrases": _board(_shot())["phrases"]}])
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: next(replies))
+    out = story.storyboard(_script(), short.CATALOG)
+    assert out is not None
+    json.dumps(out, allow_nan=False)
 
 
 def test_a_board_with_missing_or_empty_direction_fails_closed():

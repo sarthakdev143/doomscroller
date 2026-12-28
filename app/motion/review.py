@@ -9,6 +9,7 @@ shown as a correction.
 from __future__ import annotations
 
 import json
+import math
 from typing import Optional
 
 from app.clipper import languages  # stdlib only; the AI client loads in check and rewrite (the web process uses beats)
@@ -31,6 +32,17 @@ LIMITS = {
     "story": {"title": 60, "say": 220},
 }
 _SORTED = ("ranking", "sizes")  # script.clean orders these by value, so an edited number can move its beat
+
+
+def _jsonable(value: object) -> bool:
+    """A fix value that can be stored in the review JSON: no non-finite float anywhere inside it (#278)."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_jsonable(v) for v in value.values())
+    if isinstance(value, list):
+        return all(_jsonable(v) for v in value)
+    return True
 
 
 def beats(script: dict) -> list[dict]:
@@ -197,7 +209,11 @@ def check(script: dict, *, topic: str, lang: str) -> dict:
         entry = _verdict(raw)
         fix = raw.get("fix") if isinstance(raw.get("fix"), dict) else {}
         if entry["verdict"] == "wrong" and entry["confidence"] >= CONFIDENT:
-            changes = {k: [beat[k], v] for k, v in fix.items() if k in beat and k not in _FIXED and v != beat[k]}
+            # A non-finite fix value (1e999/Infinity/NaN) stored raw in corrected would make GET/PUT /script
+            # 500 on every load: drop the whole fix, so the beat degrades flagged-uncorrected instead (#278).
+            wanted = {k: v for k, v in fix.items() if k in beat and k not in _FIXED and v != beat[k]}
+            changes = {} if any(not _jsonable(v) for v in wanted.values()) else \
+                {k: [beat[k], v] for k, v in wanted.items()}
             if changes:
                 beat.update({k: new for k, (_, new) in changes.items()})
                 entry["corrected"] = changes

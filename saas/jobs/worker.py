@@ -571,6 +571,31 @@ class Worker:
             db.rollback()
             log.exception("re-render %s: saving the new version failed", job_id)
             db.close()
+            # No row names the new files after the rollback, so retention would leak them (#279) — unless the
+            # job now belongs to a replacement worker or awaits a retry, which owns the same path itself
+            # (the late-result guards above). When in doubt (state unreadable) keep them: a leak beats
+            # deleting a live worker's output.
+            keep = True
+            try:
+                state_db = self.sessions()
+                try:
+                    state = state_db.query(Job.worker_id, Job.status, Job.cancel_requested).filter(
+                        Job.id == job_id).one_or_none()
+                finally:
+                    state_db.close()
+                if state is not None:
+                    owner, status, _canceled = state
+                    # Only files on a job still running under us are ours to delete: a replacement may own
+                    # the job (running or done, its ClipVersion naming these paths), and a queued retry
+                    # overwrites the same path itself — keeping beats deleting either one's output. The
+                    # same rule guards a privileged caller (its worker_id differs from the owner's).
+                    keep = owner != self.worker_id or status not in RUNNING_STATUSES
+            except Exception:
+                log.exception("re-render %s: could not check who owns the job after a save failure", job_id)
+            if not keep:
+                storage.remove_file(storage.relative(vid))
+                if thumb_rel:
+                    storage.remove_file(thumb_rel)
             self._fail(job_id, "engine_crashed", "Something went wrong while saving your edit.")
             return
         finally:
