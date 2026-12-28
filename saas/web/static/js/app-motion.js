@@ -37,6 +37,8 @@ function verdict(check) {
   return { text: parts.filter(Boolean).join(" "), tone };
 }
 
+const scalar = (v) => v === null || ["string", "number", "boolean"].includes(typeof v);
+
 function field(beatId, key, value, limit, editable) {
   const id = `beat-${beatId.replace(".", "-")}-${key}`;
   const attrs = { id, name: key, dir: "auto", disabled: !editable, "data-key": key };
@@ -48,9 +50,11 @@ function field(beatId, key, value, limit, editable) {
   return el("div", { class: `field${key === "say" ? " span-2" : ""}` }, el("label", { class: "label", for: id, text: LABELS[key] || key }), input);
 }
 
-function beatCard(beat, i, view, onRewrite) {
+export function beatCard(beat, i, view, onRewrite) {
   const { text, tone } = verdict(beat.check);
-  const keys = Object.keys(beat).filter((k) => !["id", "kind", "check"].includes(k));
+  // Non-scalar fields (a story beat's shots) are the shot plan, not words to edit: no input, and collect()
+  // never sends them, so the server keeps the originals instead of choking on "[object Object]".
+  const keys = Object.keys(beat).filter((k) => !["id", "kind", "check"].includes(k) && scalar(beat[k]));
   keys.sort((a, b) => (a === "say" ? -1 : b === "say" ? 1 : 0));
   const rewrite = el("button", { type: "button", class: "btn btn--ghost btn--sm", "data-track": "review-rewrite",
     disabled: !view.editable || !view.rewrites_left, text: "Rewrite this beat" });
@@ -63,7 +67,7 @@ function beatCard(beat, i, view, onRewrite) {
       el("div", { class: "cluster" }, rewrite)));
 }
 
-function collect(box) {
+export function collect(box) {
   const beats = [...box.querySelectorAll("[data-beat]")].map((li) => {
     const out = { id: li.dataset.beat };
     li.querySelectorAll("[data-key]").forEach((input) => {

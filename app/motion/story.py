@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import re
 from typing import Optional
 
@@ -49,6 +50,17 @@ SYNONYMS = {
                    "exhausted": "tired", "sleepy": "tired", "sleeping": "asleep", "hurt": "pain", "calm": "neutral",
                    "worried": "sad", "confused": "neutral"},
 }
+
+
+def _finite(value: object) -> object:
+    """AI numbers headed for stored JSON, made finite: a 1e999 score would make the script unserialisable (#278)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else 0
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_finite(v) for v in value]
+    return value
 
 
 def _props() -> dict:
@@ -379,9 +391,12 @@ def write(topic: str, seconds: int = 38, style: str = "story", catalog: Optional
     every = reply.get("scores") if isinstance(reply.get("scores"), list) else []
     scores = every[best] if best < len(every) and isinstance(every[best], dict) else {}
     out = better or clean(drafts[best], cat)
-    out["review"] = {"scores": scores, "weak": scripts._text(reply.get("weak"), 200), "rewritten": better is not None,
-                     "drafts": len(drafts), "best": best, "style": style}
-    checked = review.check(out, topic=topic, lang="en")
+    out["review"] = {"scores": _finite(scores), "weak": scripts._text(reply.get("weak"), 200),
+                     "rewritten": better is not None, "drafts": len(drafts), "best": best, "style": style}
+    # With an explicit (cartoon) catalog the draft is a "story": its fact-check must validate fixes against
+    # that catalog, not skip it as story3d (#277). The default film write stays story3d and checked as such.
+    draft = {**out, "template": "story"} if catalog is not None else out
+    checked = review.check(draft, topic=topic, lang="en")
     return {**checked["script"], "style": style, "review": out["review"], "plan_report": out["plan_report"],
             "checks": checked["checks"], "post": checked["post"]}
 
@@ -620,7 +635,8 @@ def storyboard(script: dict, catalog: dict) -> Optional[dict]:
     better = clean_board(review, script, catalog) if review.get("phrases") else None
     out = better or board
     scores = review.get("scores") if isinstance(review.get("scores"), list) else []
-    out["review"] = {"scores": scores, "weak": scripts._text(review.get("weak"), 200), "rewritten": better is not None}
+    out["review"] = {"scores": _finite(scores), "weak": scripts._text(review.get("weak"), 200),
+                     "rewritten": better is not None}
     return out
 
 

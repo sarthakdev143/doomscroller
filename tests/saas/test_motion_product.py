@@ -924,3 +924,144 @@ def test_story_edits_reject_what_the_cartoon_cannot_draw(client, core, saas_db, 
     with pytest.raises(ApiError) as err:
         service.update_script(saas_db, u.id, job["id"], beats=bad)
     assert err.value.status == 400 and err.value.code == "invalid_script"
+
+
+# ---------------------------------------------------------------- cycle-11 regressions (#276, #278)
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_a_non_finite_check_fix_is_dropped_and_the_beat_flagged(monkeypatch, bad):
+    """#278: a 1e999/Infinity/NaN fix value stored raw in corrected made GET/PUT /script 500 forever."""
+    import json
+
+    from app.clipper import ai
+    from app.motion import review
+
+    script = _facts()
+    reply = {"claims": [{"id": "scenes.0", "verdict": "wrong", "confidence": 95, "fix": {"say": bad}},
+                        *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (1, 2, 3)]]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(script, topic="moon", lang="en")
+    entry = out["checks"]["scenes.0"]
+    assert entry["flagged"] and "corrected" not in entry
+    assert out["script"]["scenes"][0]["say"] == script["scenes"][0]["say"]
+    json.dumps(out, ensure_ascii=False, allow_nan=False)  # the stored review JSON must serialise
+
+
+def test_a_mixed_fix_with_one_non_finite_field_is_dropped_wholesale(monkeypatch):
+    """#278 (reviewer): a valid sibling field must not be applied unflagged while the bad one is dropped."""
+    import json
+
+    from app.clipper import ai
+    from app.motion import review
+
+    script = _facts()
+    original = dict(script["scenes"][1])
+    reply = {"claims": [{"id": "scenes.0", "verdict": "ok", "confidence": 95},
+                        {"id": "scenes.1", "verdict": "wrong", "confidence": 95,
+                         "fix": {"say": float("inf"), "headline": "Fixed headline"}},
+                        *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (2, 3)]]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    out = review.check(script, topic="moon", lang="en")
+    entry = out["checks"]["scenes.1"]
+    assert entry["flagged"] and "corrected" not in entry
+    assert out["script"]["scenes"][1] == original
+    json.dumps(out, ensure_ascii=False, allow_nan=False)
+
+
+def test_a_non_finite_fix_does_not_lock_the_review_screen(client, core, saas_db, gha, monkeypatch):
+    """#278 verbatim: after an inf fix the job still reaches review and GET/PUT /script answer 200."""
+    from app.clipper import ai
+    from app.motion import review
+    from saas.jobs.engine import MockEngine
+
+    class InfFix(MockEngine):
+        def motion_check(self, *, options, script):
+            self._motion_step("check")
+            return review.check(script, topic=options.get("prompt") or "moon", lang="en")
+
+    reply = {"claims": [{"id": "scenes.0", "verdict": "wrong", "confidence": 95, "fix": {"say": float("inf")}},
+                        *[{"id": f"scenes.{i}", "verdict": "ok", "confidence": 95} for i in (1, 2, 3, 4, 5)]]}
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: reply)
+    u, h, job, _w, _e = _reviewed(client, saas_db, "inf-fix@example.com", engine=InfFix())
+    r = client.get(f"/api/jobs/{job['id']}/script", headers=h)
+    assert r.status_code == 200, r.text
+    view = r.json()
+    first = view["beats"][0]["check"]
+    assert first["flagged"] and "corrected" not in first
+    beats = [{k: v for k, v in b.items() if k != "check"} for b in view["beats"]]
+    r = client.put(f"/api/jobs/{job['id']}/script", json={"beats": beats, "heading": view["heading"]}, headers=h)
+    assert r.status_code == 200, r.text
+
+
+def test_the_story_review_ui_never_sends_structured_beat_fields(client, core, saas_db, gha):
+    """#276: app-motion.js stringified a story beat's shots array to "[object Object]", so any edit PUT 400ed."""
+    import json
+    import shutil
+    import subprocess
+
+    from saas.models.jobs import Job
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    js = Path(__file__).resolve().parents[2] / "saas" / "web" / "static" / "js" / "app-motion.js"
+    script = """
+globalThis.window = { __dsSiteReady: true };
+class Node { constructor() { this.children = []; } }
+class Text extends Node { constructor(t) { super(); this.textContent = t; } }
+class El extends Node {
+  constructor(tag) { super(); this.tagName = tag; this.dataset = {}; this.attrs = {}; this.value = ""; }
+  setAttribute(k, v) { this.attrs[k] = v;
+    if (k.startsWith("data-")) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v; }
+  addEventListener() {}
+  append(...kids) { for (const c of kids.flat()) this.children.push(c); }
+  querySelectorAll(sel) {
+    let current = [this];
+    for (const part of sel.trim().split(/\\s+/)) {
+      const key = part.match(/^\\[([a-z-]+)\\]$/)[1]; const next = [];
+      const walk = (el) => { for (const c of el.children || []) if (c instanceof El) { if (key in c.attrs) next.push(c); walk(c); } };
+      current.forEach(walk); current = next;
+    }
+    return current;
+  }
+}
+globalThis.Node = Node;
+globalThis.document = { createElement: (t) => new El(t), createTextNode: (t) => new Text(t),
+  querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, cookie: "" };
+globalThis.location = { pathname: "/app/jobs/x", search: "", href: "http://x/" };
+const m = await import(%s);
+const beat = { id: "scenes.1", kind: "beat", say: "It hit him again.", place: "lake",
+  shots: [{ subject: "roy", action: "run" }] };
+const card = m.beatCard(beat, 1, { editable: true, rewrites_left: 1, limits: {} }, () => {});
+card.querySelectorAll("[data-key]").forEach((i) => { if (i.dataset.key === "say") i.value = "It hit him once more."; });
+const box = document.createElement("div"); box.append(card);
+console.log(JSON.stringify(m.collect(box)));
+""" % json.dumps(js.as_uri())
+    run = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60,
+                         cwd=str(Path(__file__).resolve().parents[2]))
+    assert run.returncode == 0, run.stderr[-1200:]
+    payload = json.loads(run.stdout)
+    assert payload["beats"] == [{"id": "scenes.1", "say": "It hit him once more.", "place": "lake"}]
+
+    # and that exact payload shape is accepted by PUT /script (the server preserves the omitted shots)
+    u, h, job, _w, _e = _reviewed(client, saas_db, "story-ui@example.com")
+    row = saas_db.get(Job, job["id"])
+    story_script = {"title": "T", "template": "story",
+                    "cast": {"roy": {"model": "mpfb:ranger", "size": 1.75, "dim": "h", "look": ""}},
+                    "scenes": [{"kind": "beat", "say": f"Line {i} spoken here now", "place": "lake",
+                                "shots": [{"subject": "roy", "action": "run", "expression": "neutral",
+                                           "camera": "push_in", "size": "medium", "props": ["rod"],
+                                           "place": "lake", "cut_on": "Line"}]} for i in range(4)]}
+    row.script = {"script": story_script, "checked": True, "checks": {}, "confirmed": False, "rewrites": 0,
+                  "post": {"title": "T", "description": "d", "hashtags": []}}
+    saas_db.commit()
+    beats = []
+    for i in range(4):
+        beats.append(payload["beats"][0] if i == 1 else
+                     {"id": f"scenes.{i}", "say": f"Line {i} spoken here now", "place": "lake"})
+    r = client.put(f"/api/jobs/{job['id']}/script", json={"beats": beats, "heading": {"title": "T"}}, headers=h)
+    assert r.status_code == 200, r.text
+    saas_db.expire_all()
+    saved = saas_db.get(Job, job["id"]).script["script"]
+    assert saved["scenes"][1]["say"] == "It hit him once more."
+    assert saved["scenes"][1]["shots"] == story_script["scenes"][1]["shots"]

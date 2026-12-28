@@ -206,6 +206,76 @@ def test_rerender_late_result_cleans_up_files_when_job_ended(client, core, saas_
     assert not vid.exists() and not thumb.exists()
 
 
+def _rerender_claimed(client, saas_db, sources, email):
+    from saas.jobs import storage
+    from saas.jobs.engine import MockEngine
+    from saas.jobs.worker import Worker
+    from saas.models.jobs import Clip
+
+    make_user(saas_db, email, plan="studio", credits=50)
+    h = login(client, email)
+    job = create_job(client, h)
+    Worker(engine=MockEngine()).run_one()
+    saas_db.expire_all()
+    clip = saas_db.query(Clip).filter_by(job_id=job["id"]).first()
+    manifest = storage.resolve(clip.manifest_path)
+    r = client.post(f"/api/clips/{clip.id}/render", json={"spec": {}}, headers=h)
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    w = Worker(engine=MockEngine(), worker_id="workerA")
+    assert w.claim(("rerender",)) == rid
+    vid = manifest.parent / "clip_01_v2.mp4"
+    thumb = manifest.parent / "clip_01_v2.jpg"
+    vid.write_bytes(b"new" * 512)
+    thumb.write_bytes(b"new")
+    return w, rid, clip, manifest.parent, vid, thumb
+
+
+def test_rerender_save_failure_removes_the_new_files(client, core, saas_db, sources, monkeypatch):
+    """#279: _succeed_rerender's save exception orphaned the new video/thumbnail (no row ever named them)."""
+    from saas.billing import ledger
+    from saas.jobs.engine import MockEngine
+    from saas.models.jobs import Job
+
+    w, rid, clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c11orphan@example.com")
+
+    def boom(db, job_id, amount, **kw):
+        raise RuntimeError("settle boom")
+
+    monkeypatch.setattr(ledger, "settle", boom)
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    saas_db.expire_all()
+    row = saas_db.get(Job, rid)
+    assert row.status == "failed" and (row.credits_charged or 0) == 0
+    assert saas_db.get(type(clip), clip.id).version == 1
+    assert not vid.exists() and not thumb.exists()
+
+
+def test_rerender_save_failure_keeps_a_replacement_workers_files(client, core, saas_db, sources, monkeypatch):
+    """#279 guard: when the job was re-claimed by another worker, the save exception must not delete
+    the files at the shared deterministic path — they are the replacement's to settle or overwrite."""
+    from sqlalchemy import update
+
+    from saas.billing import ledger
+    from saas.jobs.engine import MockEngine
+    from saas.models.jobs import Job
+
+    w, rid, _clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c11reclaim@example.com")
+
+    def reclaim_then_boom(db, job_id, amount, **kw):
+        db.rollback()  # drop workerA's uncommitted settle, as its rollback would
+        db.execute(update(Job).where(Job.id == job_id).values(worker_id="workerB", status="fetching"))
+        db.commit()
+        raise RuntimeError("settle boom")
+
+    monkeypatch.setattr(ledger, "settle", reclaim_then_boom)
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    saas_db.expire_all()
+    row = saas_db.get(Job, rid)
+    assert row.status == "fetching" and row.worker_id == "workerB" and (row.credits_charged or 0) == 0
+    assert vid.is_file() and thumb.is_file()
+
+
 # ---- #136: charge follows the probed source duration, not the runner's self-report -------------------
 
 def test_remote_result_cannot_undercharge_source_duration(client, core, saas_db, sources, gha):
