@@ -7,6 +7,8 @@
   rebuying after a refund still grants credits.
 * #274 Dodo: a mismatched renewal's pending Payment row is settled by the authoritative settlement.
 * #275 BMC membership.updated as first event settles/cancels the checkout intent row (no orphan pending).
+* #280 BMC stale paid event without current_period_end is money-only (no double grant / period rewind).
+* #281 BMC updated-first for a different plan supersedes the starter checkout intent + incomplete sub.
 """
 from __future__ import annotations
 
@@ -322,4 +324,95 @@ def test_275_bmc_membership_updated_first_settles_checkout_intent_row(client, co
     assert ledger.balance(saas_db, u.id) == 150
     assert saas_db.query(Payment).filter_by(subscription_id=sub.id).count() == 1
 
+
+# ---- #280 / #281 -----------------------------------------------------------------------------------
+
+def test_280_bmc_stale_paid_without_period_end_is_money_only(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c12bmce@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    # Renewal (newer period) processed first: one grant, period t0+30d..t0+60d.
+    assert bmc_send(client, "membership.updated",
+                    bmc_membership(921, "c12bmce@example.com", start=t0 + month),
+                    created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    assert ledger.balance(saas_db, u.id) == 150
+    period = (sub.current_period_start, sub.current_period_end)
+
+    # Late STALE started for the old period, with current_period_end removed (P1):
+    # must be money-only — no second grant, no period rewind.
+    stale = bmc_membership(921, "c12bmce@example.com", start=t0)
+    del stale["current_period_end"]
+    r = bmc_send(client, "membership.started", stale, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 150
+    assert (sub.current_period_start, sub.current_period_end) == period
+    assert saas_db.get(User, u.id).plan_slug == "starter"
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:921:{t0}").one()
+    assert row.status == "paid" and row.credits == 0 and row.subscription_id == sub.id
+
+
+def test_280_bmc_stale_paid_with_period_end_is_money_only_control(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c12bmcb@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.updated",
+                    bmc_membership(922, "c12bmcb@example.com", start=t0 + month),
+                    created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    period = (sub.current_period_start, sub.current_period_end)
+
+    # P1b control: same late stale started WITH its end (<= current end) — money-only, unchanged.
+    r = bmc_send(client, "membership.started", bmc_membership(922, "c12bmcb@example.com", start=t0),
+                 created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 150
+    assert (sub.current_period_start, sub.current_period_end) == period
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:922:{t0}").one()
+    assert row.status == "paid" and row.credits == 0
+
+
+def test_281_bmc_updated_first_different_plan_supersedes_starter_intent(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c12bmcp@example.com")
+    h = login(client, "c12bmcp@example.com")
+    chk = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                      headers=h)
+    assert chk.status_code == 200, chk.text
+    initial = saas_db.get(Payment, chk.json()["payment_id"])
+    starter_sub = saas_db.get(Subscription, initial.subscription_id)
+    assert initial.status == "pending" and starter_sub.status == "incomplete"
+
+    t0, base = int(time.time()) - 7200, int(time.time())
+    r = bmc_send(client, "membership.updated",
+                 bmc_membership(923, "c12bmcp@example.com", start=t0, level=502, amount=39.0),
+                 created=base - 10)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    initial = saas_db.get(Payment, initial.id)
+    starter_sub = saas_db.get(Subscription, starter_sub.id)
+    assert initial.status == "canceled"  # not left pending forever
+    assert starter_sub.status == "canceled"  # not dangling incomplete
+    assert saas_db.query(Payment).filter_by(user_id=u.id, status="pending").count() == 0
+    assert saas_db.query(Payment).filter_by(subscription_id=starter_sub.id).count() == 1
+    pro_sub = saas_db.query(Subscription).filter_by(user_id=u.id, status="active").one()
+    assert pro_sub.plan_slug == "pro"
+    assert ledger.balance(saas_db, u.id) == 500  # pro granted exactly once
+    assert saas_db.get(User, u.id).plan_slug == "pro"
+    paid = saas_db.query(Payment).filter_by(subscription_id=pro_sub.id, status="paid").one()
+    assert paid.credits == 500
 

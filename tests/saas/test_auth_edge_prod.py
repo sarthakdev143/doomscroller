@@ -145,9 +145,11 @@ def test_verify_client_ip_unit_candidate_forms():
         for signed_text in signed_texts:
             sig = edge_mod.client_sig(SECRET, signed_text, 1000)
             assert edge_mod.verify_client_ip(SECRET, received, sig, now=now), (received, signed_text)
-    # another address spelling (the dotted-mapped text) is not a form of the already-Python-form header
+    # #282: a sig over the dotted-mapped text verifies for header `mapped` only when Python spells the mapped
+    # address that way itself (the raw received form, 3.12.16+) — before that (3.12.1/3.12.10 hex form) the
+    # dotted-mapped spelling is not among the header's accepted forms (raw, canonical, folded dotted quad).
     other = edge_mod.client_sig(SECRET, "::ffff:203.0.113.7", 1000)
-    assert edge_mod.verify_client_ip(SECRET, mapped, other, now=now) is False
+    assert edge_mod.verify_client_ip(SECRET, mapped, other, now=now) is (mapped == "::ffff:203.0.113.7")
     sig = edge_mod.client_sig(SECRET, "203.0.113.7", 1000)
     assert len(sig) == 64
     for bad in (sig[:-1] + ("0" if sig[-1] != "0" else "1"), sig.upper(), "f" * 64, sig[:-2], ""):
