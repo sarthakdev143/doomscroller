@@ -168,7 +168,7 @@ if (signupPage && signupForm) {
   const form = signupForm;
   if (form.elements.ref && !form.elements.ref.value) {
     try {
-      form.elements.ref.value = localStorage.getItem("ds_ref") || "";
+      form.elements.ref.value = (localStorage.getItem("ds_ref") || "").slice(0, 40); // #283: SignupIn.ref caps at 40
     } catch (_) {
       /* storage blocked */
     }

@@ -140,5 +140,8 @@ def test_auth_js_sends_next_on_login_and_forgot():
     idx = js.index("already_verified")
     assert "location.assign(safeNext(res.next || next))" in js[idx:idx + 200]
     assert 'location.assign("/app")' not in js
+    # #283 sticky ds_ref: the JS fill into the signup ref field is capped at the API's 40 too
+    # (site.js stores up to 64, so a pre-existing long ds_ref must not reach the submit).
+    assert '(localStorage.getItem("ds_ref") || "").slice(0, 40)' in js
     shell = (ROOT / "saas" / "web" / "static" / "js" / "app-shell.js").read_text(encoding="utf-8")
     assert 'body: { next: location.pathname + location.search }' in shell
