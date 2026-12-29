@@ -8,18 +8,18 @@ is verified, once per inbox (Gmail dots/+tags folded) and once per device finger
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
 import secrets
 import unicodedata
 from bisect import bisect_right
 from datetime import timedelta
+from functools import lru_cache
 from typing import Any, Optional
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import Request
-from sqlalchemy import String, cast, delete, func, or_, update
+from sqlalchemy import String, cast, delete, or_, update
 from sqlalchemy.orm import Session
 
 from ..common import client_country, client_ip, utcnow
@@ -587,7 +587,8 @@ def export_account(db: Session, user: User) -> dict:
 _LOCAL_ASCII = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
                          "!#$%&'*+/=?^`{|}~.-")
 _EMAIL_DOMAIN = re.compile(
-    r"(?:(?:[^\W_]|[\u0300-\u036F]|-){1,63}\.){1,126}"
+    r"(?:(?:[^\W_]|[\u0300-\u036F\u034f\u17b4-\u17b5\u180b-\u180f\u2460-\u24ff\u2de0-\u2dff\u2f00-\u2fdf\u3300-\u33ff\ufe00-\ufe0f\U000e0100-\U000e01ef]|-){1,63}"
+    r"[\.\u3002\uff0e\uff61]){1,126}"
     r"(?:[xX][nN]--[A-Za-z0-9-]{1,59}|[^\W\d_]{2,63})")
 _MAX_TRIM = 254  # max local part length; covers any glued prose inside a legal local-part window
 _MAX_EMAIL_SPAN = 600  # 254 local + @ + 253 domain + 63 trailing TLD letters consumed by prose
@@ -595,37 +596,87 @@ _LEAD_TRIM_ASCII = frozenset("!#$&'*/=?^`{|}~")  # atext specials the pre-#244 A
 # #259: key=value / query / URL-path separators a maximal span absorbs into its local part. Not '+',
 # '.', '-', '_', '!', "'" or '*' (alias/local-part chars: other mailboxes must stay byte-identical).
 _SPLIT_AFTER = frozenset("=/?#&")
-_MAX_RETRY = 8  # bounded retries per failed maximal span (#261)
+_MAX_RETRY = 1024  # bounded retries per failed maximal span/kind (#261); global budget caps total work
 _MAX_DOMAIN_CUTS = 64  # #261: non-ASCII glue eaten inside a TLD (regex TLD max 63 chars)
 
 
+# Variation selectors / fillers: NFKC-stable, but signup's UTS46 mapping drops them (a️ -> a).
+# Any other char whose NFKC form differs triggers the fold; ASCII/NFKC-stable labels skip it
+# (keeps _canon_domain fast on common shapes, #271).
+_VS_RE = re.compile(r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u3164\uffa0\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+_FOLD_TABLE = {cp: None for lo, hi in ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5),
+                                      (0x180B, 0x180D), (0x180F, 0x180F), (0x3164, 0x3164),
+                                      (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0),
+                                      (0xE0100, 0xE01EF)) for cp in range(lo, hi + 1)}
+_FOLD_TABLE[0x03F2] = "σ"  # lunate sigma: signup folds to σ (NFKC gives final sigma ς, kept as-is)
+for _cp in range(0x1F80, 0x2000):  # ypogegrammeni letters: decomposition is <vowel> + U+0345
+    _low = chr(_cp).lower()        # signup expands to <vowel> + ι (ᾳ -> αι, ᾀ -> ἀι)
+    _parts = unicodedata.decomposition(_low).split()
+    if len(_parts) == 2 and _parts[1] == "0345":
+        _FOLD_TABLE[_cp] = _FOLD_TABLE[ord(_low)] = \
+            chr(int(_parts[0], 16)) + "ι"
+del _cp
+_FOLD_BAD_RE = re.compile(r"[\s.@\\/_⁄·。．｡()\[\]{}:;,%+?!&*#<>=^`~|$'\"]|[\u00b7\u2010-\u2015\u3014-\u3019]|[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+_DOT_FOLD = {0x3002: ".", 0xFF0E: ".", 0xFF61: "."}  # ideographic/fullwidth dots split labels
+
+
+@lru_cache(maxsize=8192)
+def _fold_label(label: str) -> str:
+    """UTS46-style fold of one unicode label (ſ->s, µ->μ, fullwidth, ①->1, ﬁ->fi, VS dropped); the
+    label as written when the fold would invent separators/controls signup rejects. Cached (#271)."""
+    folded = label.replace("\u03f2", "σ")  # lunate sigma before NFKC turns it into final sigma ς
+    folded = unicodedata.normalize("NFC", unicodedata.normalize("NFKC", folded)).lower()
+    folded = folded.translate(_FOLD_TABLE)
+    return folded if folded and _FOLD_BAD_RE.search(folded) is None else label
+
+
+@lru_cache(maxsize=16384)
+def _canon_label(label: str) -> str:
+    """Canonical form of one already NFC/lowered label. Cached per label (#271): trimming a glued
+    domain re-canonicalises the same leading labels under many different whole domains."""
+    if label.startswith("xn--") and len(label) <= 63:
+        # #270: manual punycode decode for IDNA2008 A-labels the IDNA2003 codec rejects
+        # (xn--strae-oqa = straße). Kept in decoded form (ß != ss), verified to match
+        # normalise_email's stored form; bogus A-labels are left as written (below).
+        try:
+            dec = unicodedata.normalize(
+                "NFC", label[4:].encode("ascii").decode("punycode")).lower()
+        except (UnicodeError, ValueError):
+            dec = ""
+        # Accept only canonical A-labels normalise_email's stored form round-trips to:
+        # folded form must NFKC-stable and re-encode to this exact A-label. Rejects
+        # non-canonical spellings signup rejects (ẞ xn--kkg, Å xn--72g, ligatures,
+        # NFD, plain-ASCII xn--abc-, control decodes) — those stay as written.
+        if dec and not dec.isascii() and unicodedata.normalize("NFKC", dec) == dec \
+                and _fold_label(dec) == dec and _FOLD_BAD_RE.search(dec) is None:
+            try:
+                if "xn--" + dec.encode("punycode").decode("ascii") == label:
+                    return dec
+            except (UnicodeError, ValueError):
+                pass
+        return label
+    if not label.isascii() and (_VS_RE.search(label)
+                                 or unicodedata.normalize("NFKC", label) != label
+                                 or any(ord(c) in _FOLD_TABLE for c in label)):
+        return _fold_label(label)
+    return label
+
+
 def _canon_domain(domain: str) -> str:
+    if "。" in domain or "．" in domain or "｡" in domain:
+        domain = domain.translate(_DOT_FOLD)
     domain = unicodedata.normalize("NFC", domain).lower()
-    if "xn--" in domain:
-        labels = []
-        for label in domain.split("."):
-            if label.startswith("xn--") and len(label) <= 63:
-                # #270: manual punycode decode for IDNA2008 A-labels the IDNA2003 codec rejects
-                # (xn--strae-oqa = straße). Kept in decoded form (ß != ss), verified to match
-                # normalise_email's stored form; bogus A-labels are left as written (below).
-                try:
-                    dec = unicodedata.normalize(
-                        "NFC", label[4:].encode("ascii").decode("punycode")).lower()
-                except (UnicodeError, ValueError):
-                    dec = ""
-                # Plain-ASCII decodes (xn--abc-) and control/separator decodes (xn--a -> \x80)
-                # are not real A-labels (normalise_email rejects them): keep the label as written.
-                if dec and not dec.isascii() and not any(
-                        unicodedata.category(c) in ("Cc", "Cs") or c in ".@\\_" or c.isspace()
-                        for c in dec):
-                    label = dec
-            labels.append(label)
-        domain = ".".join(labels)
+    if "xn--" in domain or not domain.isascii():  # per-label cache gates the fold itself
+        raw_labels = domain.split(".")
+        labels = [_canon_label(label) for label in raw_labels]
+        if labels != raw_labels:
+            domain = ".".join(labels)
     return "gmail.com" if domain in _GMAIL else domain
 
 
 def _canon_local(local: str, gmail: bool) -> str:
-    local = unicodedata.normalize("NFC", local).lower().split("+", 1)[0]
+    local = local.lower().split("+", 1)[0] if local.isascii() \
+        else unicodedata.normalize("NFC", local).lower().split("+", 1)[0]
     return local.replace(".", "") if gmail else local
 
 
@@ -639,21 +690,31 @@ def _canonical_token(token: str) -> str:
     return f"{_canon_local(local, domain == 'gmail.com')}@{domain}"
 
 
-def _domain_end(text: str, at: int, e: int, target_domain: str) -> Optional[int]:
+def _canon_domain_cached(domain: str, cache: Optional[dict] = None) -> str:
+    if cache is None:
+        return _canon_domain(domain)
+    hit = cache.get(domain)
+    if hit is None:
+        hit = cache[domain] = _canon_domain(domain)
+    return hit
+
+
+def _domain_end(text: str, at: int, e: int, target_domain: str,
+                canon_cache: Optional[dict] = None) -> Optional[int]:
     """End of the domain inside text[at + 1:e] whose canonical form is target_domain, trimming glued
     trailing non-ASCII prose and cutting non-ASCII glue swallowed into a TLD (#251/#261)."""
     j, n = e, 0
     while True:
-        if _canon_domain(text[at + 1:j]) == target_domain:
+        if _canon_domain_cached(text[at + 1:j], canon_cache) == target_domain:
             return j
         if n >= _MAX_TRIM or j <= at + 1 or ord(text[j - 1]) < 0x80:
             break
         j -= 1
         n += 1
     cuts = 0
-    for k in range(e - 1, at + 1, -1):
+    for k in range(j - 1, at + 1, -1):  # candidates >= j already failed in the trim loop above
         if ord(text[k]) >= 0x80:
-            if _canon_domain(text[at + 1:k]) == target_domain:
+            if _canon_domain_cached(text[at + 1:k], canon_cache) == target_domain:
                 return k
             cuts += 1
             if cuts >= _MAX_DOMAIN_CUTS:
@@ -662,33 +723,100 @@ def _domain_end(text: str, at: int, e: int, target_domain: str) -> Optional[int]
 
 
 def _resolve_span(text: str, s: int, e: int, target_local: str, target_domain: str,
-                  gmail: bool) -> Optional[tuple[int, int]]:
+                  gmail: bool, canon_cache: Optional[dict] = None,
+                  dend_cache: Optional[dict] = None) -> Optional[tuple[int, int]]:
     """(start, end) of the target inbox inside one regex match, or None when its canonical gate fails."""
     at = text.find("@", s, e)
     if at < 0:
         return None
-    j = _domain_end(text, at, e, target_domain)
+    # #271: separator retries on one token re-resolve the identical (at, e) domain; the domain-end
+    # search (trim + cut canon calls) is independent of the local start s, so memoize it per scan.
+    if dend_cache is not None and (at, e) in dend_cache:
+        j = dend_cache[(at, e)]
+    else:
+        j = _domain_end(text, at, e, target_domain, canon_cache)
+        if dend_cache is not None:
+            dend_cache[(at, e)] = j
     if j is None:
         return None
     left = [s]
     while len(left) <= _MAX_TRIM and left[-1] < at - 1:
         c = text[left[-1]]
-        if c not in _LEAD_TRIM_ASCII and ord(c) < 0x80:
+        # Step over lead specials and prose glue only: stepping over any non-ASCII splits a
+        # longer mailbox whose local starts non-ASCII (приветalice@, éalice@ — #269).
+        if c not in _LEAD_TRIM_ASCII and (ord(c) < 0x80 or not _is_prose_glue(c)):
             break
         left.append(left[-1] + 1)
-    i = next((i for i in left if _canon_local(text[i:at], gmail) == target_local), None)
-    return None if i is None else (i, j)
+    for i in left:
+        if _canon_local(text[i:at], gmail) == target_local:
+            return (i, j)
+    return None
 
 
-def _token_at(text: str, s: int) -> Optional[tuple[int, int, int]]:
+def _is_prose_glue(c: str) -> bool:
+    """True for chars that read as prose between addresses, not local-part content (#251/#269):
+    CJK/Hangul/Kana letters, symbols and punctuation. Latin/Cyrillic/Greek/Hebrew/Arabic
+    letters, ª/µ-style letters and combining marks are local content, never glue."""
+    if unicodedata.category(c)[0] in "SP":
+        return True
+    o = ord(c)  # fast path for the common prose scripts; name() only for rarer letters
+    if (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
+            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF):
+        return True
+    name = unicodedata.name(c, "")
+    return "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name or "HANGUL" in name
+
+
+def _is_script_prose(c: str) -> bool:
+    """Prose by script range (CJK/Hangul/Kana), unlike symbol/punct prose (#251)."""
+    o = ord(c)
+    return (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
+            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF)
+
+
+def _lead_steps(text: str, k: int, at: int) -> int:
+    """How far _resolve_span's lead trim can step from k (upper bound is safe for callers)."""
+    n = 0
+    while n <= _MAX_TRIM and k + n < at - 1:
+        c = text[k + n]
+        if c not in _LEAD_TRIM_ASCII and (ord(c) < 0x80 or not _is_prose_glue(c)):
+            break
+        n += 1
+    return n
+
+
+def _shrink_bound(text: str, lo: int, hi: int) -> int:
+    """Upper bound on NFC length shrink in text[lo:hi]: only combining marks, Hangul jamo,
+    and Mn/Me/Mc vowel signs can be the eliminated second char of a composition (41
+    canonical pairs compose with a ccc==0 Mn/Mc second, e.g. Bengali vowel signs).
+    Unique-char scan keeps this cheap; overcounting only widens the caller's bound."""
+    s = 0
+    for c in set(text[lo:hi]):
+        o = ord(c)
+        if unicodedata.combining(c) or unicodedata.category(c) in ("Mn", "Me", "Mc") \
+                or 0x1100 <= o <= 0x11FF or 0xA960 <= o <= 0xA97C or 0xD7B0 <= o <= 0xD7FB:
+            s += text.count(c, lo, hi)
+    return s
+
+
+_LOCAL_RUN_RE = re.compile(r"[\x80-\U0010ffffA-Za-z0-9_!#$%&'*+/=?^`{|}~.-]*")
+_NONASCII_RUN_RE = re.compile(r"[^\x00-\x7f]+")
+_RUN_OR_END_RE = re.compile(r"[^\x00-\x7f]+|[@ \t\n\r\x0b\x0c]")
+
+
+def _token_at(text: str, s: int, dom_cache: Optional[dict] = None) -> Optional[tuple[int, int, int]]:
     """Anchor a maximal address token at s: (start, end, at) or None (local run up to 254 then @domain)."""
-    at, limit = s, min(len(text), s + 254)
-    while at < limit and (ord(text[at]) >= 0x80 or text[at] in _LOCAL_ASCII):
-        at += 1
+    at = _LOCAL_RUN_RE.match(text, s, min(len(text), s + 254)).end()
     if at == s or at >= len(text) or text[at] != "@":
         return None
-    m = _EMAIL_DOMAIN.match(text, at + 1)
-    return None if m is None else (s, m.end(), at)
+    if dom_cache is not None and at in dom_cache:
+        e = dom_cache[at]
+    else:
+        m = _EMAIL_DOMAIN.match(text, at + 1)
+        e = -1 if m is None else m.end()
+        if dom_cache is not None:
+            dom_cache[at] = e
+    return None if e < 0 else (s, e, at)
 
 
 def _email_spans(text: str, canon: str):
@@ -696,20 +824,24 @@ def _email_spans(text: str, canon: str):
     One iterator serves the mention gate, the scrubber and dict-key path so they always agree."""
     target_local, _, target_domain = canon.partition("@")
     gmail = target_domain == "gmail.com"
+    tlen = len(target_local)
     n = len(text)
     sep_starts = [i + 1 for i, c in enumerate(text) if c in _SPLIT_AFTER and i + 1 < n]
     budget = _MAX_RETRY + n  # #271: total retry attempts per text, however many failed tokens
     # (one per char: a dense 8-sep/15-char failed span burns 0.53 attempts/char, so n/2 starved a
     # late glued target; n keeps work linear while always leaving budget for later spans)
+    canon_cache: dict = {}
+    dend_cache: dict = {}
+    dom_cache: dict = {}
+    rev = text[::-1]  # scan-back over the local run as one C regex match on the reversed text
     pos = 0
     while pos < n:
         at = text.find("@", pos)
         if at < 0:
             return
-        limit = max(pos, at - 254)
-        s = at
-        while s > limit and (ord(text[s - 1]) >= 0x80 or text[s - 1] in _LOCAL_ASCII):
-            s -= 1
+        rp = n - at
+        run = _LOCAL_RUN_RE.match(rev, rp, min(n, rp + 254)).end() - rp
+        s = max(pos, at - run)
         if s == at:
             pos = at + 1
             continue
@@ -721,47 +853,129 @@ def _email_spans(text: str, canon: str):
         if e - s > _MAX_EMAIL_SPAN:
             pos = e
             continue
-        hit = _resolve_span(text, s, e, target_local, target_domain, gmail)
+        hit = _resolve_span(text, s, e, target_local, target_domain, gmail, canon_cache, dend_cache)
         if hit is not None:
             yield hit
             pos = hit[1]
             continue
         # #259/#261/#269: the maximal token may glue a key/URL prefix (valid retry after =/?#&) or
-        # swallow a following address's local after a completed ASCII domain plus non-ASCII prose glue.
-        # A retry never starts inside the local part of a longer non-ASCII mailbox (joséalice@).
-        glue = -1
-        g = at + 1
-        while g < e and ord(text[g]) < 0x80:
-            g += 1
-        if g < e and "." in text[at + 1:g] and text[g - 1].isalnum():
-            k = g
-            while k < e and ord(text[k]) >= 0x80:
-                k += 1
-            if k < e:
-                glue = k
+        # swallow a following address's local after a completed domain plus non-ASCII prose glue.
+        # A retry never starts inside the local part of a longer non-ASCII mailbox (joséalice@,
+        # com123приветalice@): glue runs qualify only after a dotted completed-domain prefix, each
+        # extension fragment is judged on its own (letters before any prose run may be the next
+        # mailbox's ASCII local prefix), a trim candidate opens with prose, and a glue-sourced hit must either
+        # trim only prose chars (_is_prose_glue) or start at a boundary that is not local
+        # content. Separator and glue attempts are capped separately so neither starves the
+        # other (round-3 review).
+        glue_direct: set = set()
+        glue_trim: set = set()
+
+        def _add_run(r0: int, r1: int) -> None:
+            # A trim candidate starts at r0 only when the run itself opens with prose glue:
+            # a run opening with a letter (é in xémile@) is inside a longer local, never glue.
+            if _is_prose_glue(text[r0]):
+                glue_trim.add(r0)
+            if all(_is_prose_glue(c) for c in text[r0:r1]):
+                glue_direct.add(r1)
+
+        seen_prose = False
+        for m in _NONASCII_RUN_RE.finditer(text, at + 1, e):
+            r0, r1 = m.start(), m.end()
+            if r1 == e and e < n and ord(text[e]) >= 0x80:  # run crosses the match end: take it whole
+                r1 = _NONASCII_RUN_RE.match(text, r0).end()
+            if "." in text[at + 1:r0] and (text[r0 - 1].isalnum()
+                    or (text[r0 - 1] in ".-" and r0 > at + 2 and text[r0 - 2].isalnum())):
+                _add_run(r0, r1)
+                seen_prose = seen_prose or any(_is_prose_glue(c) for c in text[r0:r1])
+        # Enumerate every non-ASCII run past the match: the target may sit after a second
+        # digit fragment/run (com123<run>456<run>alice@). A run is a glue candidate when the
+        # fragment right before it (since the previous run, looking back past e for the first)
+        # holds no letters, is a single letter, or — once an eligible prose run has opened
+        # the glue — the run itself is script prose. Multi-letter fragments before any prose
+        # run may be a protected local's prefix (com123jose.../com+x*70+jose.../#269).
+        if "." in text[at + 1:e] and (text[e - 1].isalnum()
+                or (text[e - 1] in ".-" and e > at + 2 and text[e - 2].isalnum())):
+            frag0 = e
+            lb = e
+            while lb > at + 1 and ord(text[lb - 1]) < 0x80:
+                lb -= 1
+            if lb > at + 1:
+                frag0 = lb
+            for m in _RUN_OR_END_RE.finditer(text, e):
+                if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
+                    break
+                frag = text[frag0:m.start()]
+                if not any(c.isalpha() for c in frag) or len(frag) <= 1 \
+                        or (seen_prose and all(_is_script_prose(c) for c in text[m.start():m.end()])):
+                    _add_run(m.start(), m.end())
+                    seen_prose = seen_prose or any(_is_prose_glue(c) for c in text[m.start():m.end()])
+                frag0 = m.end()
         sep_lo, si = bisect_right(sep_starts, s), bisect_right(sep_starts, e - 1) - 1
+        raw_seps = sep_starts[sep_lo:si + 1] if si >= sep_lo else []
+        # One candidate per separator run: _resolve_span lead-steps over the rest of the run.
+        sep_cands = [k for i, k in enumerate(raw_seps) if i == 0 or k != raw_seps[i - 1] + 1][::-1]
         hit = None
-        starts = 0
-        while budget > 0 and starts < _MAX_RETRY and (si >= sep_lo or glue > 0):
-            sep_k = sep_starts[si] if si >= sep_lo else -1
-            if sep_k > glue:
-                k = sep_k
-                si -= 1
-            elif glue > sep_k:
-                k, glue = glue, -1
-            else:
-                k, si, glue = sep_k, si - 1, -1
-            starts += 1
-            budget -= 1
-            token = _token_at(text, k)
-            if token is None:
-                continue
-            s2, e2, _ = token
-            if e2 - s2 > _MAX_EMAIL_SPAN:
-                continue
-            hit = _resolve_span(text, s2, e2, target_local, target_domain, gmail)
+        seen: set = set()
+        # Separate caps per candidate kind: direct tries must not starve the trim try that
+        # reaches a non-ASCII-initial glued target (émile@ after 8 prose-glued runs). Within a
+        # kind, alternate latest/earliest so neither end starves (target after many glue runs,
+        # or target local itself containing many glue runs).
+        def _ends_first(cands: list) -> list:
+            out, lo, hi = [], 0, len(cands) - 1
+            while lo <= hi:
+                out.append(cands[hi])
+                hi -= 1
+                if lo <= hi:
+                    out.append(cands[lo])
+                    lo += 1
+            return out
+
+        tries = {"sep": 0, "direct": 0, "trim": 0}
+        for starts, kind in ((sep_cands, "sep"),
+                             (_ends_first(sorted(glue_direct)), "direct"),
+                             (_ends_first(sorted(glue_trim)), "trim")):
             if hit is not None:
                 break
+            is_glue = kind != "sep"
+            for k in starts:
+                if k in seen or budget <= 0:
+                    continue
+                seen.add(k)
+                # Cheap necessary condition before token_at/resolve: a hit's canonical local
+                # has length tlen, and (no '+', non-Gmail) its raw length can shrink by at
+                # most the lead trim plus NFC composition. Longer candidates cannot hit.
+                at2 = text.find("@", k)
+                if at2 < 0 or at2 - k > 254:
+                    continue
+                if not gmail and text.find("+", k, at2) < 0:
+                    excess = at2 - k - _lead_steps(text, k, at2) - tlen
+                    if excess > 0 and _shrink_bound(text, k, at2) < excess:
+                        continue
+                if tries[kind] >= _MAX_RETRY:
+                    break
+                tries[kind] += 1
+                budget -= 1
+                token = _token_at(text, k, dom_cache)
+                if token is None:
+                    continue
+                s2, e2, _ = token
+                if e2 - s2 > _MAX_EMAIL_SPAN:
+                    continue
+                hit = _resolve_span(text, s2, e2, target_local, target_domain, gmail,
+                                    canon_cache, dend_cache)
+                if hit is not None and is_glue:
+                    if hit[0] > k:
+                        if any(not _is_prose_glue(c) for c in text[k:hit[0]]):
+                            hit = None
+                    elif k > 0 and ((ord(text[k - 1]) < 0x80
+                                     and (text[k - 1].isalnum() or text[k - 1] in _LOCAL_ASCII))
+                                    or (ord(text[k - 1]) >= 0x80
+                                        and not _is_prose_glue(text[k - 1]))):
+                        # Target starts exactly at the candidate but the char before it is local
+                        # content (xémile@, x中文@): the hit splits a longer non-ASCII local.
+                        hit = None
+                if hit is not None:
+                    break
         if hit is not None:
             yield hit
             pos = hit[1]
@@ -823,16 +1037,6 @@ def _mentions_email(payload: Any, canon: str) -> bool:
     return next(_email_spans(payload, canon), None) is not None
 
 
-def _like_escape(value: str) -> str:
-    """Escape LIKE wildcards so an address with '_' or '%' only matches itself (#211)."""
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
-def _json_escaped(value: str) -> str:
-    """How a JSON column (ensure_ascii default) stores `value` inside its text (non-ASCII as \\uXXXX)."""
-    return json.dumps(value, ensure_ascii=True)[1:-1]
-
-
 def _jsonable(v: Any) -> Any:
     if hasattr(v, "isoformat"):
         return v.isoformat()
@@ -866,8 +1070,6 @@ def delete_account(db: Session, user: User) -> None:
 
     old_email, old_fp = user.email, user.signup_fingerprint
     canon = _canonical_token(old_email)
-    canon_domain = canon.rpartition("@")[2]
-    domain_variants = ("gmail.com", "googlemail.com") if canon_domain == "gmail.com" else (canon_domain,)
     anon_email = f"deleted-{user.id}@deleted.invalid"
     visitor_ids = {v.id for v in db.query(Visitor.id).filter(Visitor.user_id == user.id).all()}
     visitor_ids |= {vid for (vid,) in db.query(VisitorLink.visitor_id).filter(VisitorLink.user_id == user.id).all()}
@@ -883,14 +1085,10 @@ def delete_account(db: Session, user: User) -> None:
     db.query(SeenSignal).filter(SeenSignal.kind == "email",
                                 SeenSignal.value.in_([old_email, canon])).delete()
     # #238: alias-spelled email rows of the same inbox go too (canonical-equivalent values).
-    if canon_domain.isascii():
-        seen_rows = db.query(SeenSignal).filter(
-            SeenSignal.kind == "email",
-            or_(*[SeenSignal.value.ilike(f"%@{_like_escape(d)}", escape="\\") for d in domain_variants])).all()
-    else:
-        # #252: SQLite ilike folds ASCII only, so any casing of a non-ASCII domain is gated in Python.
-        seen_rows = db.query(SeenSignal).filter(
-            SeenSignal.kind == "email", SeenSignal.value.ilike("%@%", escape="\\")).all()
+    # #252: SQLite ilike folds ASCII only, and unicode fold spellings of an ASCII domain (ſ, fullwidth,
+    # ideographic dots) cannot be prefiltered soundly in SQL; take every address value, gate in Python.
+    seen_rows = db.query(SeenSignal).filter(
+        SeenSignal.kind == "email", SeenSignal.value.ilike("%@%", escape="\\")).all()
     seen_ids = [s.id for s in seen_rows if _canonical_token((s.value or "").strip()) == canon]
     if seen_ids:
         db.query(SeenSignal).filter(SeenSignal.id.in_(seen_ids)).delete()
@@ -904,38 +1102,15 @@ def delete_account(db: Session, user: User) -> None:
     db.execute(update(SecurityEvent).where(or_(*se_filters))
                .values(ip=None, fingerprint=None, visitor_id=None))
     # #201/#211/#220/#238: redact the deleted address (and canonical/dot/+tag aliases) from any surviving
-    # SecurityEvent.detail. Escaped LIKE narrows candidates — dot-stripped in SQL for Gmail so alias
-    # spellings are not missed — and the token check below is the exact gate that leaves other people's
-    # addresses alone (#239).
-    local_pat = canon.partition("@")[0]
+    # SecurityEvent.detail. #252: SQLite lower()/LIKE folds ASCII only, JSON \\uXXXX escapes differ per
+    # codepoint, and unicode fold spellings of an ASCII address (ſ, fullwidth, ideographic dots, Gmail
+    # dot variants) cannot be prefiltered soundly in SQL; take every detail carrying an address and let
+    # the exact Python token gate decide (#239 leaves other people's addresses alone).
     detail_text = cast(SecurityEvent.detail, String)
-    se_match = []
-    if not canon.isascii():
-        # #252: SQLite lower()/LIKE folds ASCII only and JSON \\uXXXX escapes differ per codepoint, so
-        # case/NFD/punycode spellings of a non-ASCII address cannot be prefiltered soundly in SQL;
-        # take every detail carrying an address and let the exact Python gate decide.
-        se_match.append(detail_text.like("%@%"))
-    if canon_domain in _GMAIL:
-        match_text = func.replace(func.lower(detail_text), ".", "")
-        dom_pats = [d.replace(".", "") for d in domain_variants]  # dots are stripped from the text too
-    else:
-        match_text = func.lower(detail_text)
-        dom_pats = list(domain_variants)
-    patterns = []
-    for dom in dom_pats:
-        # #244: JSON columns store non-ASCII as \uXXXX escapes, so also match the escaped spelling.
-        forms = [(local_pat, dom)]
-        escaped = (_json_escaped(local_pat), _json_escaped(dom))
-        if escaped != forms[0]:
-            forms.append(escaped)
-        for lf, df in forms:
-            lf, df = _like_escape(lf), _like_escape(df)
-            patterns.extend([f"%{lf}@{df}%", f"%{lf}+%@{df}%"])
-    se_match.extend(match_text.ilike(p, escape="\\") for p in patterns)
-    se_rows = db.query(SecurityEvent).filter(or_(*se_match)).all()
+    se_rows = db.query(SecurityEvent).filter(detail_text.like("%@%")).all()
     for ev in se_rows:
         if not _mentions_email(ev.detail, canon):
-            continue  # another user's address that only matched LIKE wildcards
+            continue
         cleaned = _scrub_email(ev.detail, old_email, anon_email)
         if cleaned != ev.detail:
             ev.detail = cleaned
