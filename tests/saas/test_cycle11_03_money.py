@@ -12,6 +12,8 @@
 * #291 BMC stale grant ignores period start (overlap + far-future stale periods are money-only).
 * #292 sweep ending an incomplete sub cancels its open payments (no orphan pending forever).
 * #293 BMC ms-vs-seconds period start collapses to one paid row (no phantom credits).
+* #300 BMC stale grant bounds: start inside the current window or an unbounded/stretched end is money-only.
+* #301 BMC unparseable/missing period start never fabricates a now-period grant (ISO parses; else deferred).
 """
 from __future__ import annotations
 
@@ -530,4 +532,158 @@ def test_293_bmc_ms_period_start_duplicate_collapses_to_one_paid_row(client, cor
     assert rows[0].provider_payment_id == f"mem:934:{t0}" and rows[0].credits == 150
     sub = saas_db.query(Subscription).one()
     assert abs(sub.current_period_start.timestamp() - t0) < 2
+
+
+# ---- #300 ------------------------------------------------------------------------------------------
+
+def test_300_bmc_stale_interior_or_stretched_period_is_money_only(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    # (mem_id, stale start/end offsets in days from t0); current period is t0+30d..t0+60d, balance 150.
+    shapes = [(941, 45, 75), (942, 31, 91), (943, 60, 460), (944, 60, 150)]
+    for mem_id, start_off, end_off in shapes:
+        email = f"c14m300_{mem_id}@example.com"
+        u = make_user(saas_db, email)
+        assert bmc_send(client, "membership.updated",
+                        bmc_membership(mem_id, email, start=t0 + month),
+                        created=base - 20).json()["status"] == "processed"
+        saas_db.expire_all()
+        sub = saas_db.query(Subscription).filter_by(provider_subscription_id=str(mem_id)).one()
+        assert ledger.balance(saas_db, u.id) == 150
+        period = (sub.current_period_start, sub.current_period_end)
+
+        stale = bmc_membership(mem_id, email, start=t0 + start_off * 86400)
+        stale["current_period_end"] = t0 + end_off * 86400
+        r = bmc_send(client, "membership.updated", stale, created=base - 40)
+        assert r.json()["status"] == "processed", r.text
+        saas_db.expire_all()
+        sub = saas_db.get(Subscription, sub.id)
+        assert ledger.balance(saas_db, u.id) == 150, mem_id  # overstretched/interior stale never re-grants
+        assert (sub.current_period_start, sub.current_period_end) == period, mem_id
+        row = saas_db.query(Payment).filter_by(
+            provider_payment_id=f"mem:{mem_id}:{t0 + start_off * 86400}").one()
+        assert row.status == "paid" and row.credits == 0 and row.subscription_id == sub.id
+
+
+def test_300_bmc_stale_grant_with_legacy_missing_current_dates_is_money_only(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    for mem_id, plant in ((945, "start"), (946, "end")):
+        email = f"c14m300_{plant}@example.com"
+        u = make_user(saas_db, email)
+        assert bmc_send(client, "membership.updated",
+                        bmc_membership(mem_id, email, start=t0 + month),
+                        created=base - 20).json()["status"] == "processed"
+        saas_db.expire_all()
+        sub = saas_db.query(Subscription).filter_by(provider_subscription_id=str(mem_id)).one()
+        assert ledger.balance(saas_db, u.id) == 150
+        orig_end = sub.current_period_end
+        if plant == "start":
+            sub.current_period_start = None
+        else:
+            sub.current_period_end = None
+        saas_db.commit()
+        planted = (sub.current_period_start, sub.current_period_end)
+
+        # Legit-shaped stale renewal (start == the original current end, 30d) still money-only:
+        # a missing current date proves nothing about the extension.
+        renewal = bmc_membership(mem_id, email, start=int(orig_end.timestamp()))
+        r = bmc_send(client, "membership.updated", renewal, created=base - 40)
+        assert r.json()["status"] == "processed", r.text
+        saas_db.expire_all()
+        sub = saas_db.get(Subscription, sub.id)
+        assert ledger.balance(saas_db, u.id) == 150, plant
+        assert (sub.current_period_start, sub.current_period_end) == planted, plant
+        row = saas_db.query(Payment).filter_by(
+            provider_payment_id=f"mem:{mem_id}:{int(orig_end.timestamp())}").one()
+        assert row.status == "paid" and row.credits == 0
+
+
+# ---- #301 ------------------------------------------------------------------------------------------
+
+def test_301_bmc_iso_period_start_parses_and_epoch_redelivery_dedupes(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment
+
+    u = make_user(saas_db, "c14m301iso@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    iso = bmc_membership(951, "c14m301iso@example.com", start=t0)
+    iso["current_period_start"], iso["current_period_end"] = _iso(t0), _iso(t0 + month)
+    assert bmc_send(client, "membership.started", iso, created=base - 100).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    rows = saas_db.query(Payment).filter_by(provider="bmc", status="paid").all()
+    assert len(rows) == 1 and rows[0].provider_payment_id == f"mem:951:{t0}" and rows[0].credits == 150
+
+    epoch = bmc_membership(951, "c14m301iso@example.com", start=t0)
+    r = bmc_send(client, "membership.updated", epoch, created=base - 20)
+    assert r.json()["status"] in ("duplicate", "ignored"), r.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.query(Payment).filter_by(provider="bmc", status="paid").count() == 1
+
+
+def test_301_bmc_missing_or_unparseable_period_start_defers_then_epoch_grants_once(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.billing.bmc import claim_pending
+    from saas.models.billing import Payment, PendingClaim
+    from saas.models.core import User
+
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    for mem_id, mutate, ext in (
+        (952, lambda d: d.pop("current_period_start"), "mem:952:"),
+        (953, lambda d: d.__setitem__("current_period_start", "not-a-date"), "mem:953:not-a-date"),
+        (955, lambda d: d.__setitem__("current_period_start", "inf"), "mem:955:inf"),
+    ):
+        email = f"c14m301_{mem_id}@example.com"
+        u = make_user(saas_db, email)
+        bad = bmc_membership(mem_id, email, start=t0)
+        mutate(bad)
+        r = bmc_send(client, "membership.started", bad, created=base - 100)
+        assert r.json()["status"] == "deferred", r.text
+        saas_db.expire_all()
+        assert ledger.balance(saas_db, u.id) == 0, mem_id  # no fabricated now-period grant
+        assert saas_db.query(Payment).filter_by(user_id=u.id, status="paid").count() == 0
+        claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=ext).one()
+        assert claim.reason == "missing_or_unparseable_period_start" and claim.status == "unmatched"
+
+        epoch = bmc_membership(mem_id, email, start=t0)
+        assert bmc_send(client, "membership.updated", epoch,
+                        created=base - 20).json()["status"] == "processed"
+        saas_db.expire_all()
+        assert ledger.balance(saas_db, u.id) == 150, mem_id  # well-formed event grants exactly once
+        assert claim_pending(saas_db, saas_db.get(User, u.id)) == 0  # unmatched deferred claim never replays
+        saas_db.expire_all()
+        assert ledger.balance(saas_db, u.id) == 150, mem_id
+        assert saas_db.query(Payment).filter_by(user_id=u.id, status="paid").count() == 1
+
+
+def test_301_bmc_fresh_missing_period_end_still_grants_from_parsed_start(client, core, saas_db, bmc):
+    # Decision (see lane report): a fresh missing END is not deferred — the end is synthesized
+    # deterministically from the parsed start and the ref/ledger key on start, so an epoch
+    # redelivery dedupes instead of double-granting. Stale end=None stays money-only (#280).
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c14m301end@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    fresh = bmc_membership(954, "c14m301end@example.com", start=t0)
+    del fresh["current_period_end"]
+    assert bmc_send(client, "membership.started", fresh, created=base - 100).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    sub = saas_db.query(Subscription).one()
+    assert abs(sub.current_period_start.timestamp() - t0) < 2
+    assert timedelta(days=28) <= sub.current_period_end - sub.current_period_start <= timedelta(days=31)
+
+    epoch = bmc_membership(954, "c14m301end@example.com", start=t0)
+    r = bmc_send(client, "membership.updated", epoch, created=base - 20)
+    assert r.json()["status"] in ("duplicate", "ignored"), r.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.query(Payment).filter_by(provider="bmc", status="paid").count() == 1
 

@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
@@ -65,10 +66,31 @@ def to_minor(amount: Any, currency: str) -> Optional[int]:
 
 
 def to_dt(ts: Any):
-    try:
-        n = int(ts)
-    except (TypeError, ValueError):
+    if isinstance(ts, bool):
         return None
+    n = None
+    if isinstance(ts, str):
+        s = ts.strip()
+        if not s:
+            return None
+        try:
+            n = int(s)
+        except ValueError:
+            try:
+                n = int(float(s))  # fractional epoch strings collapse to the same second (#293)
+            except (ValueError, OverflowError):  # "inf"/"1e999" must defer, not 500 (#301 review)
+                try:  # #301: ISO-8601 period timestamps parse to the same epoch second
+                    parsed = datetime.fromisoformat(s.replace("Z", "+00:00"))
+                except ValueError:
+                    return None
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return parsed.replace(microsecond=0)
+    else:
+        try:
+            n = int(ts)
+        except (TypeError, ValueError, OverflowError):
+            return None
     if n > 10**12:  # milliseconds
         n //= 1000
     return service.from_unix(n)
@@ -367,6 +389,12 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                           detail={"expected": charge_amount, "got": reported, "currency": currency,
                                   "plan": plan.slug, "ref": external})
         return "rejected", external
+    if start is None:
+        # #301: a missing/unparseable period start must never fabricate a granting period (service
+        # defaults start=now). Defer operator-visibly (unmatched PendingClaim: claim_pending only
+        # replays "pending" rows, so this never re-grants); the well-formed epoch event still
+        # processes normally and grants exactly once.
+        return _defer(db, etype, external, data, "missing_or_unparseable_period_start")
     if sub is not None and service.existing_payment_for_ref(db, "bmc", external) is not None:
         if stale:
             # #149/#272: already recorded; an older event never rewrites the newer snapshot's flags.
@@ -428,18 +456,25 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     # #272/#280: a paid event older than a newer snapshot grants its period/credits only when that snapshot
     # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub, an older period, or an
     # unknown period end (end is None) gets money-only — it never proves the period extends the current one.
-    # #291: a stale grant must prove a sane, non-overlapping extension of the current period:
-    # start/end present with start < end, start not before the current start (no rewind/overlap)
-    # and start not past the current end (no far-future jump). Fresh/non-stale stays provider-trusted.
+    # #300 (superseding #291's interior-start allowance): a stale grant must be the sane NEXT period —
+    # both current dates known (a legacy None proves nothing), start at/after the current end (no
+    # interior overlap; the legit #272 shape starts exactly at the current end), start within 2 days
+    # after the current end (no far-future jump, #291), and end within the interval length from start
+    # plus 2 days slack: BMC monthly periods are start+30d (fixtures) while a calendar month is
+    # 28-31d, so +2d covers month-end/February variance (Jan 31 + 30d = add_months + 2d at most).
+    # Otherwise money-only. Fresh/non-stale stays provider-trusted.
     stale_money_only = stale and not (
         sub.status == "active"
         and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
         and start is not None
         and end is not None
+        and sub.current_period_start is not None
+        and sub.current_period_end is not None
+        and start >= sub.current_period_start
+        and start >= sub.current_period_end
+        and start <= sub.current_period_end + timedelta(days=2)
         and start < end
-        and (sub.current_period_start is None or start >= sub.current_period_start)
-        and (sub.current_period_end is None or start <= sub.current_period_end)
-        and (sub.current_period_end is None or end > sub.current_period_end))
+        and end <= service.add_months(start, 12 if price.interval == "year" else 1) + timedelta(days=2))
     # #275: membership.updated as the first paid event settles the checkout intent row when it matches
     # the mapped plan; a different-plan update records its own row and supersedes the intent row.
     intent = None
