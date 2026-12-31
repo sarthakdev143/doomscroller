@@ -276,6 +276,140 @@ def test_rerender_save_failure_keeps_a_replacement_workers_files(client, core, s
     assert vid.is_file() and thumb.is_file()
 
 
+# ---- #299: the other rerender cleanup branches must not delete a replacement worker's files ------------
+
+def test_rerender_late_result_keeps_files_a_replacement_settled_done(client, core, saas_db, sources):
+    """#299 final branch: B reclaimed and settled done (its ClipVersion/clip.path naming the deterministic
+    v2 path); stale A's late result must not delete the files those rows point at."""
+    from saas.jobs import storage
+    from saas.models.jobs import ClipVersion, Job
+
+    w, rid, clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c14done@example.com")
+    row = saas_db.get(Job, rid)
+    row.status, row.stage, row.worker_id = "done", "done", "workerB"
+    clip_row = saas_db.get(type(clip), clip.id)
+    clip_row.path, clip_row.thumbnail_path, clip_row.version = \
+        storage.relative(vid), storage.relative(thumb), 2
+    saas_db.add(ClipVersion(clip_id=clip.id, user_id=clip.user_id, version=2, path=storage.relative(vid),
+                            thumbnail_path=storage.relative(thumb), job_id=rid))
+    saas_db.commit()
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    saas_db.expire_all()
+    assert saas_db.get(Job, rid).status == "done"
+    assert vid.is_file() and thumb.is_file()
+
+
+def test_rerender_clip_gone_keeps_a_replacement_workers_files(client, core, saas_db, sources):
+    """#299 clip-gone branch: the clip is deleted mid-render but B now owns the running job; stale A must
+    keep B's in-flight output at the shared deterministic path (its _fail stays owner-guarded)."""
+    from saas.billing import ledger
+    from saas.common import utcnow
+    from saas.models.jobs import Job
+
+    w, rid, clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c14clipgone@example.com")
+    row = saas_db.get(Job, rid)
+    row.worker_id = "workerB"
+    saas_db.commit()
+    saas_db.get(type(clip), clip.id).deleted_at = utcnow()
+    saas_db.commit()
+    start = ledger.balance(saas_db, clip.user_id)
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    saas_db.expire_all()
+    row = saas_db.get(Job, rid)
+    assert row.status == "fetching" and row.worker_id == "workerB"
+    assert ledger.balance(saas_db, clip.user_id) == start  # B's hold untouched: nothing settled or released
+    assert vid.is_file() and thumb.is_file()
+
+
+def test_rerender_clip_gone_while_owner_still_removes_the_new_files(client, core, saas_db, sources):
+    """#299 preserve: clip deleted by the user while this worker still owns the running job — the new
+    files are ours alone, so they still go and the job fails clip_gone."""
+    from saas.common import utcnow
+    from saas.models.jobs import Job
+
+    w, rid, clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c14ownclip@example.com")
+    saas_db.get(type(clip), clip.id).deleted_at = utcnow()
+    saas_db.commit()
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    saas_db.expire_all()
+    row = saas_db.get(Job, rid)
+    assert row.status == "failed" and row.error_code == "clip_gone"
+    assert not vid.exists() and not thumb.exists()
+
+
+def test_rerender_canceled_stale_worker_keeps_a_replacement_workers_files(client, core, saas_db, sources):
+    """#299 JobCanceled handler: B reclaimed the job while A's engine ran; when A's engine then raises
+    JobCanceled, the handler must not remove the v2 files B may still settle."""
+    from saas.billing import ledger
+    from saas.db import SessionLocal
+    from saas.jobs.engine import JobCanceled, MockEngine
+    from saas.models.jobs import Job
+
+    w, rid, clip, _clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c14cancel@example.com")
+    start = ledger.balance(saas_db, clip.user_id)
+
+    class ReclaimThenCancel(MockEngine):
+        def rerender(self, **kw):
+            super().rerender(**kw)
+            db = SessionLocal()
+            try:
+                row = db.get(Job, rid)
+                row.worker_id, row.status = "workerB", "fetching"  # B has just claimed it
+                db.commit()
+            finally:
+                db.close()
+            raise JobCanceled()
+
+    w.engine = ReclaimThenCancel()
+    w._process_rerender(rid)
+    saas_db.expire_all()
+    row = saas_db.get(Job, rid)
+    assert row.status == "fetching" and row.worker_id == "workerB"
+    assert ledger.balance(saas_db, clip.user_id) == start  # B's hold untouched: nothing settled or released
+    assert vid.is_file() and thumb.is_file()
+
+
+def test_rerender_settle_race_keeps_files_a_replacement_settled_done(client, core, saas_db, sources, monkeypatch):
+    """#299 rowcount branch: B settles done (rows naming v2) between A's checks and A's settle UPDATE.
+    A's rowcount is 0 with state done/B, so the queued-retry guard cannot fire — only the named-file
+    return stops A deleting B's settled files."""
+    import inspect
+
+    import saas.jobs.worker as worker_mod
+    from saas.db import SessionLocal
+    from saas.jobs import storage
+    from saas.models.jobs import Clip, ClipVersion, Job
+
+    w, rid, clip, clip_dir, vid, thumb = _rerender_claimed(client, saas_db, sources, "c14rowcount@example.com")
+    real_utcnow = worker_mod.utcnow
+    calls = {"n": 0}
+
+    def utcnow_settle_by_b(*a, **kw):
+        if not calls["n"] and any(f.function == "_succeed_rerender" for f in inspect.stack()):
+            calls["n"] += 1
+            db = SessionLocal()
+            try:
+                row = db.get(Job, rid)
+                row.status, row.stage, row.worker_id = "done", "done", "workerB"
+                clip_row = db.get(Clip, clip.id)
+                clip_row.path, clip_row.thumbnail_path, clip_row.version = \
+                    storage.relative(vid), storage.relative(thumb), 2
+                db.add(ClipVersion(clip_id=clip.id, user_id=clip.user_id, version=2,
+                                   path=storage.relative(vid), thumbnail_path=storage.relative(thumb),
+                                   job_id=rid))
+                db.commit()
+            finally:
+                db.close()
+        return real_utcnow(*a, **kw)
+
+    monkeypatch.setattr(worker_mod, "utcnow", utcnow_settle_by_b)
+    w._succeed_rerender(rid, {"path": str(vid), "thumbnail_path": str(thumb), "duration_s": 30.0}, clip_dir, 2, {})
+    assert calls["n"] == 1  # the interposition really fired (else A would simply settle it itself)
+    saas_db.expire_all()
+    assert saas_db.get(Job, rid).status == "done"
+    assert vid.is_file() and thumb.is_file()
+
+
 # ---- #136: charge follows the probed source duration, not the runner's self-report -------------------
 
 def test_remote_result_cannot_undercharge_source_duration(client, core, saas_db, sources, gha):
