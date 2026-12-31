@@ -218,13 +218,16 @@ def test_the_brand_comes_from_config(html):
 
 
 def test_hidden_wordmark_keeps_a_44px_tap_target():
-    # #297: hiding the word at <=460px left a 23x22px target; padding (cancelled by margin) restores >=44x44
-    # without moving the mark. The 23px svg + 11px each side is 45x44.
+    # #297/#302: the padding (cancelled by margin) gives a >=44px target at every width without moving
+    # the mark: base height 22px (svg) + 11px each side = 44px, width +22px; margin-box unchanged.
+    # At <=460px the word is hidden, so 23px svg + 22px = 45x44.
     css = CSS_E.read_text(encoding="utf-8")
+    base = re.search(r"\.e-brand \{([^}]*)\}", css, re.S)
+    assert base and re.search(r"padding: 11px;[^}]*margin: -11px;", base.group(1)), css[:css.index(".e-brand svg")]
+    assert re.search(r"\.e-brand svg \{[^}]*width: 23px;[^}]*height: 22px;", css, re.S)
     block = css[css.index("@media (max-width: 460px)"):]
     block = block[:block.index("@media", 10)]
     assert ".e-brand span" in block and "display: none;" in block
-    assert re.search(r"\.e-brand \{[^}]*padding: 11px;[^}]*margin: -11px;", block, re.S), block
 
 
 def test_a_short_page_in_order(html):

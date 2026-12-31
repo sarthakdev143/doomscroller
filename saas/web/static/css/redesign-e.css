@@ -206,6 +206,7 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
 }
 
 /* the lockup as the app's header draws it: the mark, then the name in tracked capitals */
+/* padding cancelled by margin: >=44px target at every width, margin-box (layout) unchanged (#302) */
 .e-brand {
   display: inline-flex;
   align-items: center;
@@ -215,6 +216,8 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
   letter-spacing: 0.22em;
   text-transform: uppercase;
   text-decoration: none;
+  padding: 11px;
+  margin: -11px;
 }
 
 .e-brand svg {
@@ -1581,12 +1584,6 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
      the mark alone carries the name there (the link keeps its full aria-label) */
   .e-brand span {
     display: none;
-  }
-
-  /* mark alone is 23x22: padding cancelled by margin keeps it in place with a >=44px target (#297) */
-  .e-brand {
-    padding: 11px;
-    margin: -11px;
   }
 }
 
