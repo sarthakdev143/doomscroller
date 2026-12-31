@@ -673,6 +673,12 @@ def expire_ended_subscriptions(db: Session, now: Optional[datetime] = None) -> i
                    ))
            .limit(500).all())
     for sub in due:
+        if sub.status == "incomplete":
+            # #292: an abandoned incomplete checkout's open payments die with it, so a later
+            # activation never leaves them pending forever (paid rows are never OPEN_STATUSES).
+            for pay in (db.query(Payment).filter(Payment.subscription_id == sub.id,
+                                                Payment.status.in_(OPEN_STATUSES)).all()):
+                _cancel_open_payment(db, pay)
         end_subscription(db, sub)
     return len(due)
 

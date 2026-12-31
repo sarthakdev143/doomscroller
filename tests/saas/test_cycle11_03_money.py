@@ -9,6 +9,9 @@
 * #275 BMC membership.updated as first event settles/cancels the checkout intent row (no orphan pending).
 * #280 BMC stale paid event without current_period_end is money-only (no double grant / period rewind).
 * #281 BMC updated-first for a different plan supersedes the starter checkout intent + incomplete sub.
+* #291 BMC stale grant ignores period start (overlap + far-future stale periods are money-only).
+* #292 sweep ending an incomplete sub cancels its open payments (no orphan pending forever).
+* #293 BMC ms-vs-seconds period start collapses to one paid row (no phantom credits).
 """
 from __future__ import annotations
 
@@ -415,4 +418,116 @@ def test_281_bmc_updated_first_different_plan_supersedes_starter_intent(client, 
     assert saas_db.get(User, u.id).plan_slug == "pro"
     paid = saas_db.query(Payment).filter_by(subscription_id=pro_sub.id, status="paid").one()
     assert paid.credits == 500
+
+
+# ---- #291 ------------------------------------------------------------------------------------------
+
+def test_291_bmc_stale_overlapping_period_is_money_only(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c13m291a@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.updated",
+                    bmc_membership(931, "c13m291a@example.com", start=t0 + month),
+                    created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    assert ledger.balance(saas_db, u.id) == 150
+    period = (sub.current_period_start, sub.current_period_end)
+
+    stale = bmc_membership(931, "c13m291a@example.com", start=t0)
+    stale["current_period_end"] = t0 + 90 * 86400
+    r = bmc_send(client, "membership.updated", stale, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 150  # no second grant
+    assert (sub.current_period_start, sub.current_period_end) == period  # no rewind
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:931:{t0}").one()
+    assert row.status == "paid" and row.credits == 0
+
+
+def test_291_bmc_stale_far_future_period_is_money_only(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c13m291b@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.updated",
+                    bmc_membership(932, "c13m291b@example.com", start=t0 + month),
+                    created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.query(Subscription).one()
+    period = (sub.current_period_start, sub.current_period_end)
+
+    stale = bmc_membership(932, "c13m291b@example.com", start=t0 + 400 * 86400)
+    r = bmc_send(client, "membership.updated", stale, created=base - 40)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 150
+    assert (sub.current_period_start, sub.current_period_end) == period
+    row = saas_db.query(Payment).filter_by(provider_payment_id=f"mem:932:{t0 + 400 * 86400}").one()
+    assert row.status == "paid" and row.credits == 0
+
+
+# ---- #292 ------------------------------------------------------------------------------------------
+
+def test_292_sweep_ending_incomplete_sub_cancels_its_open_payment(client, core, saas_db, bmc):
+    from saas.billing import ledger, service
+    from saas.common import utcnow
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c13m292@example.com")
+    h = login(client, "c13m292@example.com")
+    chk = client.post("/api/billing/checkout", json={"kind": "plan", "slug": "starter", "interval": "month"},
+                      headers=h)
+    assert chk.status_code == 200, chk.text
+    initial = saas_db.get(Payment, chk.json()["payment_id"])
+    starter_sub = saas_db.get(Subscription, initial.subscription_id)
+    assert initial.status == "pending" and starter_sub.status == "incomplete"
+
+    starter_sub.created_at = utcnow() - timedelta(hours=25)
+    saas_db.commit()
+    assert service.expire_ended_subscriptions(saas_db, utcnow()) == 1
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, starter_sub.id).status == "canceled"
+    assert saas_db.get(Payment, initial.id).status == "canceled"
+
+    t0, base = int(time.time()) - 7200, int(time.time())
+    r = bmc_send(client, "membership.updated",
+                 bmc_membership(933, "c13m292@example.com", start=t0, level=502, amount=39.0),
+                 created=base - 10)
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    assert saas_db.get(Payment, initial.id).status == "canceled"
+    assert saas_db.query(Payment).filter_by(user_id=u.id, status="pending").count() == 0
+    assert ledger.balance(saas_db, u.id) == 500
+    assert saas_db.get(User, u.id).plan_slug == "pro"
+
+
+# ---- #293 ------------------------------------------------------------------------------------------
+
+def test_293_bmc_ms_period_start_duplicate_collapses_to_one_paid_row(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    u = make_user(saas_db, "c13m293@example.com")
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    assert bmc_send(client, "membership.started",
+                    bmc_membership(934, "c13m293@example.com", start=t0),
+                    created=base - 100).json()["status"] == "processed"
+    dup = bmc_membership(934, "c13m293@example.com", start=t0 * 1000)
+    dup["current_period_end"] = (t0 + month) * 1000
+    r = bmc_send(client, "membership.updated", dup, created=base - 20)
+    assert r.json()["status"] in ("duplicate", "ignored"), r.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    rows = saas_db.query(Payment).filter_by(provider="bmc", status="paid").all()
+    assert len(rows) == 1
+    assert rows[0].provider_payment_id == f"mem:934:{t0}" and rows[0].credits == 150
+    sub = saas_db.query(Subscription).one()
+    assert abs(sub.current_period_start.timestamp() - t0) < 2
 

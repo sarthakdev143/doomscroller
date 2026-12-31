@@ -346,7 +346,8 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     if status not in ("", "active"):
         return "ignored", f"status {status}"
 
-    external = f"mem:{ext_sub}:{data.get('current_period_start', '')}"
+    # #293: ref from the parsed start so ms and seconds forms of one period dedupe to one row.
+    external = f"mem:{ext_sub}:{int(start.timestamp()) if start is not None else data.get('current_period_start', '')}"
     mapped = map_membership(db, data)
     if mapped is None:
         return _defer(db, etype, external, data, "no_matching_plan")
@@ -427,10 +428,17 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     # #272/#280: a paid event older than a newer snapshot grants its period/credits only when that snapshot
     # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub, an older period, or an
     # unknown period end (end is None) gets money-only — it never proves the period extends the current one.
+    # #291: a stale grant must prove a sane, non-overlapping extension of the current period:
+    # start/end present with start < end, start not before the current start (no rewind/overlap)
+    # and start not past the current end (no far-future jump). Fresh/non-stale stays provider-trusted.
     stale_money_only = stale and not (
         sub.status == "active"
         and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
+        and start is not None
         and end is not None
+        and start < end
+        and (sub.current_period_start is None or start >= sub.current_period_start)
+        and (sub.current_period_end is None or start <= sub.current_period_end)
         and (sub.current_period_end is None or end > sub.current_period_end))
     # #275: membership.updated as the first paid event settles the checkout intent row when it matches
     # the mapped plan; a different-plan update records its own row and supersedes the intent row.
