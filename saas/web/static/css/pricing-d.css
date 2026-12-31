@@ -935,7 +935,7 @@ body.page-pricing {
   }
 
   .page-pricing .pd-est__res {
-    padding: 28px clamp(20px, 3vw, 48px) 0;
+    padding: 28px clamp(20px, 3vw, 48px) 28px;
     border-left: 0;
   }
 
