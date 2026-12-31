@@ -1582,6 +1582,12 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
   .e-brand span {
     display: none;
   }
+
+  /* mark alone is 23x22: padding cancelled by margin keeps it in place with a >=44px target (#297) */
+  .e-brand {
+    padding: 11px;
+    margin: -11px;
+  }
 }
 
 @media (max-width: 640px) {

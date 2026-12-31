@@ -217,6 +217,16 @@ def test_the_brand_comes_from_config(html):
     assert brand and 'aria-hidden="true"' in brand.group(1) and "#e8352c" in brand.group(1), "the mark, then the name"
 
 
+def test_hidden_wordmark_keeps_a_44px_tap_target():
+    # #297: hiding the word at <=460px left a 23x22px target; padding (cancelled by margin) restores >=44x44
+    # without moving the mark. The 23px svg + 11px each side is 45x44.
+    css = CSS_E.read_text(encoding="utf-8")
+    block = css[css.index("@media (max-width: 460px)"):]
+    block = block[:block.index("@media", 10)]
+    assert ".e-brand span" in block and "display: none;" in block
+    assert re.search(r"\.e-brand \{[^}]*padding: 11px;[^}]*margin: -11px;", block, re.S), block
+
+
 def test_a_short_page_in_order(html):
     """docs/saas/ux-review.md: hero, trailer, proof, the price, outcomes, pricing, questions, the way in; nothing else.
     The headline is the owner's position (2026-12-04), never "cheapest": the proof of the price is the section below."""

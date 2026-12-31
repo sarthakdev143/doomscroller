@@ -29,6 +29,17 @@ _LOGIN_ERRORS = {
 }
 
 
+def _safe_next(raw: Optional[str]) -> str:
+    # verify-email links wrap the destination (/verify-email?...next=<dest>); a long destination makes the
+    # wrapped value exceed safe_next's 300 cap and collapse to /app (#295). Unwrap that one level only when
+    # the wrapped value collapsed, and re-validate the inner destination on its own.
+    nxt = safe_next(raw)
+    if nxt != "/app" or not raw or len(raw) <= 300 or not raw.startswith("/verify-email?"):
+        return nxt
+    i = raw.find("next=")
+    return safe_next(raw[i + 5:]) if i >= 0 else nxt
+
+
 def _support_link(track: str = "support") -> dict:
     return {"href": f"mailto:{settings.support_email}", "label": "Email support", "track": track}
 
@@ -161,7 +172,7 @@ def _app_page(request: Request, db: Session, user: User, template: str, nav: str
 @router.get("/login")
 def login_page(request: Request, user: Optional[User] = Depends(optional_user), db: Session = Depends(get_db)):
     q = request.query_params
-    nxt = safe_next(q.get("next"))
+    nxt = _safe_next(q.get("next"))
     mfa = (q.get("mfa") or "")[:200]
     error = (q.get("error") or "")[:64]
     if error and error not in _LOGIN_ERRORS:  # every Google round-trip ending, known or not, gets a page
@@ -182,9 +193,9 @@ def login_page(request: Request, user: Optional[User] = Depends(optional_user), 
 def signup_page(request: Request, user: Optional[User] = Depends(optional_user), db: Session = Depends(get_db)):
     q = request.query_params
     if user is not None:
-        return RedirectResponse(safe_next(q.get("next")), status_code=303)
+        return RedirectResponse(_safe_next(q.get("next")), status_code=303)
     return _auth_page(request, "auth/signup.html", "auth-signup", ref=(q.get("ref") or "")[:40],
-                      next_path=safe_next(q.get("next")))
+                      next_path=_safe_next(q.get("next")))
 
 
 def _retired_in_google_only(request: Request):
@@ -196,12 +207,12 @@ def _retired_in_google_only(request: Request):
 def verify_email_page(request: Request, user: Optional[User] = Depends(optional_user)):
     if policy.google_only():
         if user is not None and user.email_verified_at is not None:
-            return RedirectResponse("/app", status_code=303)
+            return RedirectResponse(_safe_next(request.query_params.get("next")), status_code=303)
         return _retired_in_google_only(request)
     if user is not None and user.email_verified_at is not None:
-        return RedirectResponse("/app", status_code=303)
+        return RedirectResponse(_safe_next(request.query_params.get("next")), status_code=303)
     return _auth_page(request, "auth/verify_email.html", "auth-verify", status=request.query_params.get("status") or "",
-                      next_path=safe_next(request.query_params.get("next")),
+                      next_path=_safe_next(request.query_params.get("next")),
                       signed_in=user is not None, signed_in_email=user.email if user else "")
 
 

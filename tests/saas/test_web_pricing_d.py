@@ -336,6 +336,13 @@ def test_d_calls_to_action_share_one_shape():
     assert "text-transform" not in rule(legal, ".page-legal .ld-cta")
 
 
+def test_estimator_output_keeps_bottom_padding_on_narrow_screens():
+    # #296: at <=899.98px the output block's bottom padding was 0, flush on the card border; it matches its top (28px).
+    css = CSS.read_text(encoding="utf-8")
+    assert "padding: 28px clamp(20px, 3vw, 48px) 28px;" in css
+    assert "padding: 28px clamp(20px, 3vw, 48px) 0;" not in css
+
+
 # ---- the home page's first screen, painted first ------------------------------------------------------------------
 
 def _home(**extra) -> str:

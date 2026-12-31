@@ -130,6 +130,58 @@ def test_signed_in_signup_redirect_keeps_next(client, core, saas_db):
     assert "evil.example" not in hostile.headers["location"]
 
 
+def test_verified_verify_email_bounce_keeps_next(client, core, saas_db):
+    # #295: a signed-in verified visitor is sent on to next, like login/signup; hostile next falls back.
+    make_user(saas_db, "verified.bounce@example.com")
+    login(client, "verified.bounce@example.com")
+    r = client.get("/verify-email?next=/app/jobs/abc", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app/jobs/abc"
+    hostile = client.get("/verify-email?next=//evil.example/steal", follow_redirects=False)
+    assert hostile.status_code == 303 and hostile.headers["location"] == "/app"
+    assert "evil.example" not in hostile.headers["location"]
+    assert client.get("/verify-email", follow_redirects=False).headers["location"] == "/app"
+
+
+def test_verified_verify_email_bounce_keeps_next_google_only(client, core, saas_db, monkeypatch):
+    # #295 google-only branch: same destination preservation for verified users; retired page otherwise.
+    make_user(saas_db, "verified.gonly@example.com")
+    login(client, "verified.gonly@example.com")
+    monkeypatch.setattr(core, "auth_google_only", True)
+    r = client.get("/verify-email?next=/app/jobs/abc", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/app/jobs/abc"
+    hostile = client.get("/verify-email?next=//evil.example/steal", follow_redirects=False)
+    assert hostile.headers["location"] == "/app" and "evil.example" not in hostile.headers["location"]
+    client.cookies.clear()
+    anon = client.get("/verify-email?next=/app/jobs/abc", follow_redirects=False)
+    assert anon.status_code == 303 and anon.headers["location"] == "/login?notice=google_only"
+    monkeypatch.setattr(core, "auth_google_only", False)
+    make_user(saas_db, "unverified.gonly@example.com", verified=False)
+    login(client, "unverified.gonly@example.com")
+    monkeypatch.setattr(core, "auth_google_only", True)
+    unverified = client.get("/verify-email?next=/app/jobs/abc", follow_redirects=False)
+    assert unverified.status_code == 303 and unverified.headers["location"] == "/login?notice=google_only"
+
+
+def test_long_wrapped_verify_next_survives_signup(client, core, saas_db):
+    # #295 residual: a 290-char dest survives safe_next unwrapped, but wrapped it is 309 chars and collapsed.
+    dest = "/app/jobs/" + "a" * 280
+    assert len(dest) == 290
+    wrapped = "/verify-email?next=" + dest
+    page = client.get("/signup", params={"next": wrapped}).text
+    assert f'<input type="hidden" name="next" value="{dest}">' in page
+    hostile = "//evil.example/" + "x" * 290
+    page = client.get("/signup", params={"next": "/verify-email?next=" + hostile}).text
+    assert "evil.example" not in page and '<input type="hidden" name="next" value="/app">' in page
+    # end to end: the unwrapped dest is what the verify POST lands on
+    r = client.post("/auth/signup", json={"email": "long.next@example.com",
+                                          "password": "Correct-Horse-Battery-42", "name": "Test",
+                                          "next": dest, **form_fields()})
+    assert r.status_code == 201, r.text
+    token = outbox_link("/auth/verify/")
+    r = client.post(f"/auth/verify/{token}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == dest + "?verified=1"
+
+
 def test_auth_js_sends_next_on_login_and_forgot():
     js = AUTH_JS.read_text(encoding="utf-8")
     assert 'api("/auth/login", { method: "POST", body: { email, password, next, ...identity(form) } })' in js
