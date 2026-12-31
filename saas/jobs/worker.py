@@ -480,9 +480,12 @@ class Worker:
             self._succeed_rerender(job_id, result, manifest.parent, version, spec)
         except JobCanceled:
             # The engine may have written the new video and thumbnail before its last stage callback noticed the
-            # cancel: no row names them, so remove them here (retention only deletes files a row names).
-            storage.remove_file(storage.relative(out_path))
-            storage.remove_file(storage.relative(out_path.with_suffix(".jpg")))
+            # cancel: no row names them, so remove them here (retention only deletes files a row names) — unless a
+            # replacement worker now owns or has settled them (#299).
+            rels = (storage.relative(out_path), storage.relative(out_path.with_suffix(".jpg")))
+            if not self._rerender_cleanup_keeps_files(job_id, rels):
+                storage.remove_file(rels[0])
+                storage.remove_file(rels[1])
             self._finish_without_clips(job_id, "canceled", "canceled", "Canceled.")
         except EngineError as exc:
             self._fail(job_id, exc.code, exc.message, meter=exc.meter)
@@ -492,6 +495,37 @@ class Worker:
         finally:
             hb_stop.set()
             hb.join(timeout=5)
+
+    def _rerender_cleanup_keeps_files(self, job_id: str, rels: tuple[Optional[str], ...]) -> bool:
+        """Fresh ownership read before deleting rerender output (#299): keep when a replacement owns the running
+        job, settled it done, or a Clip/ClipVersion row names the exact path; delete only when nobody settled
+        them (own running job, unnamed failed/canceled/missing job, queued+canceled). Unreadable state keeps —
+        a leak beats deleting a live worker's output (#279 rule, privileged callers included)."""
+        paths = [r for r in rels if r]
+        try:
+            db = self.sessions()
+            try:
+                if paths and (db.query(Clip.id).filter(or_(Clip.path.in_(paths),
+                                                           Clip.thumbnail_path.in_(paths))).first() is not None
+                              or db.query(ClipVersion.id).filter(
+                                  or_(ClipVersion.path.in_(paths),
+                                      ClipVersion.thumbnail_path.in_(paths))).first() is not None):
+                    return True
+                state = db.query(Job.worker_id, Job.status, Job.cancel_requested).filter(
+                    Job.id == job_id).one_or_none()
+            finally:
+                db.close()
+        except Exception:
+            log.exception("re-render %s: could not check who owns the job before file cleanup", job_id)
+            return True
+        if state is None:
+            return False
+        owner, status, canceled = state
+        if status in RUNNING_STATUSES or status == "done":
+            return owner != self.worker_id
+        if status in FINAL_STATUSES:  # failed/canceled and unnamed (named returned above): nobody settled it
+            return False
+        return not canceled  # queued retry overwrites the same path; queued+canceled never runs again
 
     def _succeed_rerender(self, job_id: str, result: dict, clip_dir: Path, version: int, spec: dict) -> None:
         vid = Path(str((result or {}).get("path") or ""))
@@ -508,9 +542,11 @@ class Worker:
                 # The job ended while the engine ran: no row will name the new files, so remove them. A queued
                 # retry overwrites the same deterministic path itself; do not race a replacement worker.
                 if job is None or job.status in FINAL_STATUSES:
-                    storage.remove_file(storage.relative(vid))
-                    if thumb_rel:
-                        storage.remove_file(thumb_rel)
+                    rels = (storage.relative(vid), thumb_rel)
+                    if not self._rerender_cleanup_keeps_files(job_id, rels):
+                        storage.remove_file(rels[0])
+                        if thumb_rel:
+                            storage.remove_file(thumb_rel)
                 return
             clip = (db.query(Clip).filter(Clip.id == job.clip_id, Clip.user_id == job.user_id,
                                           Clip.deleted_at.is_(None)).one_or_none())
@@ -518,9 +554,11 @@ class Worker:
             # file or leave it behind (no row names it, so retention would never delete it).
             if clip is None or self._cancel_requested(job_id):
                 db.close()
-                storage.remove_file(storage.relative(vid))
-                if thumb_rel:
-                    storage.remove_file(thumb_rel)
+                rels = (storage.relative(vid), thumb_rel)
+                if not self._rerender_cleanup_keeps_files(job_id, rels):
+                    storage.remove_file(rels[0])
+                    if thumb_rel:
+                        storage.remove_file(thumb_rel)
                 if clip is None:
                     self._fail(job_id, "clip_gone", "That clip was deleted.", meter=result.get("meter"))
                 else:
@@ -543,6 +581,13 @@ class Worker:
                         return  # another worker re-claimed it: its files and state are not ours to touch
                     if status not in FINAL_STATUSES and not canceled:
                         return  # queued for a retry, which overwrites the same path itself
+                    rels = [r for r in (storage.relative(vid), thumb_rel) if r]
+                    if (db.query(Clip.id).filter(or_(Clip.path.in_(rels),
+                                                     Clip.thumbnail_path.in_(rels))).first() is not None
+                            or db.query(ClipVersion.id).filter(
+                                or_(ClipVersion.path.in_(rels),
+                                    ClipVersion.thumbnail_path.in_(rels))).first() is not None):
+                        return  # a replacement settled these exact files done: rows name them (#299)
                 storage.remove_file(storage.relative(vid))
                 if thumb_rel:
                     storage.remove_file(thumb_rel)
