@@ -609,6 +609,7 @@ _FOLD_TABLE = {cp: None for lo, hi in ((0x034F, 0x034F), (0x115F, 0x1160), (0x17
                                       (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0),
                                       (0xE0100, 0xE01EF)) for cp in range(lo, hi + 1)}
 _FOLD_TABLE[0x03F2] = "σ"  # lunate sigma: signup folds to σ (NFKC gives final sigma ς, kept as-is)
+_FOLD_TABLE[0x0345] = "ι"  # #289: bare ypogegrammeni signup maps to ι (ᾳ letters above decompose to it)
 for _cp in range(0x1F80, 0x2000):  # ypogegrammeni letters: decomposition is <vowel> + U+0345
     _low = chr(_cp).lower()        # signup expands to <vowel> + ι (ᾳ -> αι, ᾀ -> ἀι)
     _parts = unicodedata.decomposition(_low).split()
@@ -624,7 +625,9 @@ _DOT_FOLD = {0x3002: ".", 0xFF0E: ".", 0xFF61: "."}  # ideographic/fullwidth dot
 def _fold_label(label: str) -> str:
     """UTS46-style fold of one unicode label (ſ->s, µ->μ, fullwidth, ①->1, ﬁ->fi, VS dropped); the
     label as written when the fold would invent separators/controls signup rejects. Cached (#271)."""
-    folded = label.replace("\u03f2", "σ")  # lunate sigma before NFKC turns it into final sigma ς
+    # lunate sigma before NFKC turns it into final sigma ς; bare U+0345 -> ι before NFC so a
+    # following combining mark attaches to the ι (signup's mapping order), not the base (#289)
+    folded = label.replace("\u03f2", "σ").replace("\u0345", "ι")
     folded = unicodedata.normalize("NFC", unicodedata.normalize("NFKC", folded)).lower()
     folded = folded.translate(_FOLD_TABLE)
     return folded if folded and _FOLD_BAD_RE.search(folded) is None else label
@@ -665,6 +668,8 @@ def _canon_label(label: str) -> str:
 def _canon_domain(domain: str) -> str:
     if "。" in domain or "．" in domain or "｡" in domain:
         domain = domain.translate(_DOT_FOLD)
+    if "\u0345" in domain:  # #289: map before NFC reorders a following mark onto the base
+        domain = domain.replace("\u0345", "ι")
     domain = unicodedata.normalize("NFC", domain).lower()
     if "xn--" in domain or not domain.isascii():  # per-label cache gates the fold itself
         raw_labels = domain.split(".")
@@ -883,24 +888,28 @@ def _email_spans(text: str, canon: str):
             r0, r1 = m.start(), m.end()
             if r1 == e and e < n and ord(text[e]) >= 0x80:  # run crosses the match end: take it whole
                 r1 = _NONASCII_RUN_RE.match(text, r0).end()
-            if "." in text[at + 1:r0] and (text[r0 - 1].isalnum()
-                    or (text[r0 - 1] in ".-" and r0 > at + 2 and text[r0 - 2].isalnum())):
+            if any(text.find(d, at + 1, r0) >= 0 for d in ".。．｡") and (text[r0 - 1].isalnum()
+                    or (text[r0 - 1] in ".-。．｡" and r0 > at + 2 and text[r0 - 2].isalnum())):
+                # #287: a domain-internal run (CJK domain label, glue eaten into the TLD)
+                # never opens prose for extension eligibility: it is part of this domain,
+                # not prose between addresses. Only extension runs set seen_prose (below).
                 _add_run(r0, r1)
-                seen_prose = seen_prose or any(_is_prose_glue(c) for c in text[r0:r1])
         # Enumerate every non-ASCII run past the match: the target may sit after a second
         # digit fragment/run (com123<run>456<run>alice@). A run is a glue candidate when the
-        # fragment right before it (since the previous run, looking back past e for the first)
+        # fragment right before it (since the previous run; for the first, since the previous
+        # run inside the match only when no domain-label dot lies between it and e — a run in
+        # an earlier label makes the fragment ".com123", so it is measured from e, #288)
         # holds no letters, is a single letter, or — once an eligible prose run has opened
         # the glue — the run itself is script prose. Multi-letter fragments before any prose
         # run may be a protected local's prefix (com123jose.../com+x*70+jose.../#269).
-        if "." in text[at + 1:e] and (text[e - 1].isalnum()
+        if any(text.find(d, at + 1, e) >= 0 for d in ".。．｡") and (text[e - 1].isalnum()  # #288: ideographic dots are label dots too
                 or (text[e - 1] in ".-" and e > at + 2 and text[e - 2].isalnum())):
             frag0 = e
             lb = e
-            while lb > at + 1 and ord(text[lb - 1]) < 0x80:
+            while lb > at + 1 and ord(text[lb - 1]) < 0x80 and text[lb - 1] != ".":
                 lb -= 1
-            if lb > at + 1:
-                frag0 = lb
+            if lb > at + 1 and ord(text[lb - 1]) >= 0x80 and text[lb - 1] not in "。．｡":
+                frag0 = lb  # previous run sits in the final label: fragment starts after it
             for m in _RUN_OR_END_RE.finditer(text, e):
                 if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
                     break

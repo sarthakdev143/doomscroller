@@ -294,6 +294,46 @@ def test_the_proxys_country_is_the_one_billing_prices_in(edge):
     assert edge.get("/__test_cc", headers={**signed("203.0.113.7"), "X-DS-Client-Country": "I1"}).json() == {"cc": None}
 
 
+def test_edge_country_non_ascii_pair_is_omitted_not_crash(core, monkeypatch):
+    """#290: a two-letter non-ASCII country (éé as raw latin-1 header bytes) passes isalpha()
+    but cannot encode as ASCII; the gate must omit cf-ipcountry instead of raising out of the
+    gate. Driven as a direct ASGI call because TestClient/httpx cannot encode such a header."""
+    import asyncio
+
+    from saas.auth import edge as edge_mod
+
+    monkeypatch.setattr(core, "trust_proxy", "edge")
+    monkeypatch.setattr(core, "edge_secret", SECRET)
+    seen: dict = {}
+
+    async def app(scope, receive, send):
+        seen["headers"] = dict(scope["headers"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(msg):
+        seen.setdefault("sent", []).append(msg)
+
+    async def run(value: bytes):
+        scope = {"type": "http", "method": "GET", "path": "/", "headers": [
+            (b"x-ds-edge-auth", SECRET.encode()), (b"x-ds-client-ip", b"203.0.113.7"),
+            (b"x-ds-client-sig", edge_mod.client_sig(SECRET, "203.0.113.7", int(time.time() // 60)).encode()),
+            (b"x-ds-client-country", value)]}
+        seen.clear()
+        await edge_mod.EdgeGate(app)(scope, receive, send)
+        assert seen["sent"][0]["status"] == 200  # passed through, no exception
+        return seen["headers"].get(b"cf-ipcountry")
+
+    assert asyncio.run(run(b"\xe9\xe9")) is None   # éé: omitted, not a crash
+    assert asyncio.run(run(b"IN")) == b"IN"
+    assert asyncio.run(run(b"in")) == b"IN"
+    assert asyncio.run(run(b"I1")) is None
+    assert asyncio.run(run(b"IND")) is None
+
+
 def test_edge_headers_are_ignored_when_edge_mode_is_off(client, core):
     from saas.common import client_ip
 

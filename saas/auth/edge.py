@@ -156,7 +156,7 @@ class EdgeGate:
         # The proxy's country replaces any CF-IPCountry: saas.common.client_country reads it in this mode.
         scope["headers"] = [(k, v) for k, v in scope.get("headers") or []
                             if k.lower() not in OURS and k.lower() != b"cf-ipcountry"]
-        if len(country) == 2 and country.isalpha():
+        if len(country) == 2 and country.isalpha() and country.isascii():  # #290: éé must omit, not crash
             scope["headers"].append((b"cf-ipcountry", country.encode("ascii")))
         await self.app(scope, receive, send)
 
