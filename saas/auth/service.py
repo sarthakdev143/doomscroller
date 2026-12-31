@@ -899,7 +899,7 @@ def _email_spans(text: str, canon: str):
         # fragment right before it (since the previous run; for the first, since the previous
         # run inside the match only when no domain-label dot lies between it and e — a run in
         # an earlier label makes the fragment ".com123", so it is measured from e, #288)
-        # holds no letters, is a single letter, or — once an eligible prose run has opened
+        # holds no letters, is a single letter, or — once an eligible script-prose run has opened
         # the glue — the run itself is script prose. Multi-letter fragments before any prose
         # run may be a protected local's prefix (com123jose.../com+x*70+jose.../#269).
         if any(text.find(d, at + 1, e) >= 0 for d in ".。．｡") and (text[e - 1].isalnum()  # #288: ideographic dots are label dots too
@@ -917,7 +917,10 @@ def _email_spans(text: str, canon: str):
                 if not any(c.isalpha() for c in frag) or len(frag) <= 1 \
                         or (seen_prose and all(_is_script_prose(c) for c in text[m.start():m.end()])):
                     _add_run(m.start(), m.end())
-                    seen_prose = seen_prose or any(_is_prose_glue(c) for c in text[m.start():m.end()])
+                    # #298: only an all-script-prose run opens the letter-fragment bypass;
+                    # emoji/punct glue (So/Po qualify as prose glue) must not, or it scrubs a
+                    # protected mailbox whose local merely contains emoji before script prose.
+                    seen_prose = seen_prose or all(_is_script_prose(c) for c in text[m.start():m.end()])
                 frag0 = m.end()
         sep_lo, si = bisect_right(sep_starts, s), bisect_right(sep_starts, e - 1) - 1
         raw_seps = sep_starts[sep_lo:si + 1] if si >= sep_lo else []
