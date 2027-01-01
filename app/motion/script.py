@@ -87,10 +87,13 @@ unit, max 12 characters ("-89.2°C")."""
 def _text(raw: object, limit: int) -> str:
     clean = " ".join(str(raw or "").replace("#", " ").split())
     out = clean if len(clean) <= limit else clean[:limit].rsplit(" ", 1)[0]
-    # Cf-only content is blank for gate purposes (#330): format chars survive .split() but render invisible, so
-    # judge blankness on a Cf-stripped copy of the returned text; mixed visible+Cf is returned unchanged
-    # (ZWJ/ZWNJ shaping inside real words must survive verbatim).
-    return out if any(unicodedata.category(c) != "Cf" and not c.isspace() for c in out) else ""
+    # Invisible-only content is blank for gate purposes (#330 Cf, #331 + Cc/VS/CGJ): such chars survive
+    # .split() but render invisible, so judge blankness on the returned text; mixed visible+invisible is
+    # returned unchanged (ZWJ/ZWNJ/VS16 shaping inside real words/emoji must survive verbatim).
+    return out if any(
+        not c.isspace() and unicodedata.category(c) not in ("Cf", "Cc")
+        and not 0xFE00 <= ord(c) <= 0xFE0F and not 0xE0100 <= ord(c) <= 0xE01EF and ord(c) != 0x034F
+        for c in out) else ""
 
 
 def _number(raw: object) -> Optional[float]:

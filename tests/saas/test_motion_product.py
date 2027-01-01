@@ -753,6 +753,51 @@ def test_format_char_only_labels_are_blank_but_mixed_visible_text_survives():
     assert "model" not in script.clean("ranking", base)
 
 
+def test_invisible_only_labels_are_blank_but_mixed_visible_text_survives():
+    """#331: Cc controls, DEL, variation selectors and CGJ survive .split() and the Cf-only blank test in
+    script._text, so invisible-only series/frame/beat text bypassed every gate. They must clean to "" (judged
+    on the post-truncation copy, stored text never stripped) -- but visible+invisible survives verbatim, and
+    combining marks / Cn / PUA stay visible per #330 scope."""
+    from app.motion import script
+
+    invisible = ("\x00", "\x07", "\x08", "\x0e", "\x7f", "\ufe0f", "\ufe0e", "\ufe00", "\u034f",
+                 "\U000e0100", "\U000e01ef")
+    race = {"title": "T", "unit": "u", "hook": "h", "outro": "o",
+            "series": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+            "frames": [{"label": "1950", "values": [1, 2, 3]}, {"label": "2000", "values": [4, 5, 6]}],
+            "beats": [{"say": "b1"}]}
+    for ch in invisible:
+        assert script._text(ch, 10) == "" and script._text(f" {ch} {ch} ", 10) == "", repr(ch)
+        assert script._text(ch * 20 + " visible", 10) == "", repr(ch)  # visible past the limit is truncated away
+        # series name drop-row
+        out = script.clean("barrace", {**race, "series": [{"name": ch}, *race["series"]]})
+        assert [s["name"] for s in out["series"]] == ["A", "B", "C"], repr(ch)
+        # frame label drop-frame
+        out = script.clean("barrace", {**race, "frames": [{"label": ch, "values": [9, 9, 9]}, *race["frames"]]})
+        assert [f["label"] for f in out["frames"]] == ["1950", "2000"], repr(ch)
+        # beats say: all-invisible beats fail safe, an invisible beat among visible ones is dropped
+        assert script.clean("barrace", {**race, "beats": [{"say": ch}]}) is None, repr(ch)
+        assert script.lines(script.clean("barrace", {**race, "beats": [{"say": ch}, {"say": "b1"}]})) == ["h", "b1", "o"]
+
+    # mixed visible+invisible preserved verbatim (no blanket strip of stored text)
+    heart, family = "\u2764\ufe0f", "\U0001f468\u200d\U0001f469\u200d\U0001f467"  # heart+VS16, ZWJ family emoji
+    assert script._text(heart, 10) == heart and script._text("1950\ufe0f", 10) == "1950\ufe0f"
+    assert script._text("word\u034f", 16) == "word\u034f"
+    out = script.clean("barrace", {**race, "series": [{"name": heart}, {"name": family}, {"name": "C"}],
+                                   "frames": [{"label": "1950\ufe0f", "values": [1, 2, 3]}, race["frames"][1]],
+                                   "beats": [{"say": heart}]})
+    assert out["series"][0]["name"] == heart and out["series"][1]["name"] == family
+    assert out["frames"][0]["label"] == "1950\ufe0f" and script.lines(out) == ["h", heart, "o"]
+    items = [{"name": n, "value": v, "say": f"{n} say"} for n, v in (("A", 1), ("B", 2), ("C", 3))]
+    mixed = script.clean("ranking", {"title": "T", "unit": "u", "hook": "h", "outro": "o",
+                                     "items": [{**items[0], "name": heart, "say": heart}, *items[1:]]})
+    assert mixed["items"][0]["name"] == heart and mixed["items"][0]["say"] == heart
+
+    # scope locks: combining marks generally, unassigned Cn and PUA remain visible (not widened)
+    assert script._text("\u0301", 10) == "\u0301" and script._text("\u0378", 10) == "\u0378"
+    assert script._text("\ue000", 10) == "\ue000"
+
+
 def test_a_story_edit_changes_words_not_its_shot_plan():
     from app.motion import review
 
