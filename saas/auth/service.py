@@ -784,12 +784,13 @@ def _is_prose_glue(c: str) -> bool:
     if unicodedata.category(c)[0] in "SP":
         return True
     o = ord(c)  # fast path for the common prose scripts; name() only for rarer letters
-    # #308: halfwidth kana/Hangul, Jamo Ext-A/B, CJK compat + Ext-C..H, kana ext blocks
+    # #308/#316: halfwidth kana/Hangul, Jamo Ext-A/B, CJK compat + Ext-C..H, kana ext
+    # blocks (range ends at Small Kana Extension block end U+1B16F, before Nushu)
     if (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
             or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF
             or 0xFF66 <= o <= 0xFFDC or 0xA960 <= o <= 0xA97C or 0xD7B0 <= o <= 0xD7FB
             or 0xF900 <= o <= 0xFAFF or 0x2A700 <= o <= 0x2FA1F or 0x30000 <= o <= 0x323AF
-            or 0x1AFF0 <= o <= 0x1B1AD):
+            or 0x1AFF0 <= o <= 0x1B16F):
         return True
     name = unicodedata.name(c, "")
     return "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name or "HANGUL" in name
@@ -803,7 +804,7 @@ def _is_script_prose(c: str) -> bool:
             or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF
             or 0xFF66 <= o <= 0xFFDC or 0xA960 <= o <= 0xA97C or 0xD7B0 <= o <= 0xD7FB
             or 0xF900 <= o <= 0xFAFF or 0x2A700 <= o <= 0x2FA1F or 0x30000 <= o <= 0x323AF
-            or 0x1AFF0 <= o <= 0x1B1AD):
+            or 0x1AFF0 <= o <= 0x1B16F):
         return True
     if unicodedata.category(c)[0] in "SP":
         return False
@@ -959,14 +960,34 @@ def _email_spans(text: str, canon: str):
                 sep_positions = [i for i in range(at + 1, e) if text[i] in ".。．｡"]
                 ideo_positions = [i for i in sep_positions if text[i] in "。．｡"]
             ii = bisect_right(ideo_positions, r0 - 1) - 1
-            if prev_end is not None and ii >= 0 and sep_positions[0] < ideo_positions[ii]:
+            scoped = prev_end is not None and ii >= 0 and sep_positions[0] < ideo_positions[ii]
+            frag_start = prev_end
+            if not scoped:
+                # #315: mixed separator order escapes the #305 gate above when the last
+                # separator before the run is ASCII but an ideographic one precedes it
+                # (b。com.jos给jos给: engagement must persist for later runs in the same
+                # label, frag measured since the previous run), and the adjacent-closer
+                # geometry (first run opens with an ideographic dot merged into the
+                # closer run, so prev_end is None and bisect excludes the dot at r0:
+                # com123.jos。给). The #305 condition/frag above are unchanged when they
+                # already engage; here frag starts after the last separator only when
+                # that lies within the fragment since the previous run.
+                li = bisect_right(sep_positions, r0 - 1) - 1
+                if li >= 0 and sep_positions[0] < sep_positions[li]:
+                    if prev_end is None:
+                        if text[r0] in "。．｡":
+                            scoped, frag_start = True, sep_positions[li] + 1
+                    elif bisect_right(ideo_positions, sep_positions[li] - 1):
+                        scoped = True
+                        frag_start = max(prev_end, sep_positions[li] + 1)
+            if scoped:
                 # #305: a run after a non-first ideographic separator (a completed domain
                 # precedes it) gets extension frag-eligibility on the fragment since the
                 # previous run, instead of unconditional _add_run: a letter fragment is
                 # eligible only once an eligible all-script internal run has opened glue
                 # and this run is itself all-script (#298 invariant via the dot route).
                 # True targets behind <dot>123给/<dot>x给 keep their digit/single frags.
-                frag = text[prev_end:r0]
+                frag = text[frag_start:r0]
                 if not any(c.isalpha() for c in frag) or len(frag) <= 1 \
                         or (seen_internal and all(_is_script_prose(c) for c in text[r0:r1])):
                     _add_run(r0, r1)
@@ -1007,6 +1028,18 @@ def _email_spans(text: str, canon: str):
                     rs -= 1
                 if any(text.find(d, at + 1, rs) >= 0 for d in ".。．｡"):
                     frag0 = lb
+            elif lb > at + 1 and text[lb - 1] == "." \
+                    and any(c.isalpha() for c in text[lb:e]) \
+                    and (any(text.find(d, at + 1, lb - 1) >= 0 for d in "。．｡")
+                         or (e < n and text[e] in "。．｡"
+                             and any(text.find(d, at + 1, lb - 1) >= 0 for d in ".。．｡"))):
+                # #315: ASCII dot before the final label must not reset frag0 past a
+                # letter segment when a completed domain precedes that label via a
+                # mixed-order ideographic separator (b。com.jos💩), nor when the
+                # closer run at e opens with an ideographic dot after an earlier
+                # separator (com123.jos。💩 adjacent closer, mirroring the #305
+                # ideographic branch above). Pure-ASCII com123.jos💩 keeps frag0=e.
+                frag0 = lb
             for m in _RUN_OR_END_RE.finditer(text, e):
                 if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
                     break
