@@ -1565,6 +1565,12 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
     min-height: 44px;
   }
 
+  .e-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
   .e-film__close {
     top: -52px;
   }
