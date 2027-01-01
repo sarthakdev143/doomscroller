@@ -230,6 +230,34 @@ def test_hidden_wordmark_keeps_a_44px_tap_target():
     assert ".e-brand span" in block and "display: none;" in block
 
 
+def test_hindi_price_link_survives_the_phone_nav_hide():
+    """#303: at <=900px a phone keeps the one link that matters, the price. The English header's Pricing
+    ({{ site_url }}/pricing/) is exempt via the /pricing/ matches; the Hindi header's price link is the
+    #price anchor (pages/hi.html), so it needs its own exact exemption, while #how/#faq still hide."""
+    css = CSS_E.read_text(encoding="utf-8")
+    block = css[css.index("@media (max-width: 900px)"):]
+    selector = re.search(r"(\.e-nav a[^{]*)\{[^}]*display:\s*none", block, re.S)
+    assert selector, "the <=900px hide rule for .e-nav links"
+    exclusions = re.findall(r':not\(\[href(\$?=)"([^"]+)"\]\)', selector.group(1))
+    assert ("=", "#price") in exclusions, f"exact #price exemption missing from {selector.group(1)!r}"
+
+    def hidden(href: str) -> bool:
+        return not any(href == value if op == "=" else href.endswith(value) for op, value in exclusions)
+
+    hi_nav = re.search(r'<nav class="e-nav"[^>]*>(.*?)</nav>',
+                       (WEB / "templates" / "pages" / "hi.html").read_text(encoding="utf-8"), re.S).group(1)
+    hi_hrefs = re.findall(r'<a href="([^"]+)"', hi_nav)
+    assert hi_hrefs == ["#how", "#price", "#faq"]
+    assert not hidden("#price"), "कीमत kept at <=900px, mirroring English Pricing"
+    assert hidden("#how") and hidden("#faq"), "the other Hindi links still hide at <=900px"
+
+    en_nav = re.search(r'<nav class="e-nav"[^>]*>(.*?)</nav>', TEMPLATE.read_text(encoding="utf-8"), re.S).group(1)
+    en_hrefs = [h.replace("{{ site_url }}", "") for h in re.findall(r'<a href="([^"]+)"', en_nav)]
+    assert "#price" not in en_hrefs, "the English header has no #price link for the exemption to keep"
+    assert not hidden("/pricing/") and all(hidden(h) for h in en_hrefs if h != "/pricing/")
+    assert re.search(r"\.e-head \.e-btn \{[^}]*margin-left: auto;", block), "CTA alignment unchanged at <=900px"
+
+
 def test_a_short_page_in_order(html):
     """docs/saas/ux-review.md: hero, trailer, proof, the price, outcomes, pricing, questions, the way in; nothing else.
     The headline is the owner's position (2026-12-04), never "cheapest": the proof of the price is the section below."""
