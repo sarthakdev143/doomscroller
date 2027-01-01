@@ -618,6 +618,66 @@ def test_grantless_dup_chargeback_does_not_set_billing_hold(client, core, saas_d
     assert saas_db.get(User, u.id).billing_hold is False
 
 
+def test_snapshot_window_renewed_without_period_end_is_money_only(client, core, saas_db, dodo):
+    # #336 (c51 P1b2): in the snapshot window (last_event_at <= created < last_snapshot_at) a
+    # paid event whose period end is omitted/unparseable never proves the period extends the
+    # current one, so it records money only (credits=0, no period rewind, watermarks untouched).
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "c51money@example.com")
+    pay = _buy(client, saas_db, dodo, "c51money@example.com", kind="plan", slug="starter", interval="month")
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    first = dodo.pay(pay.provider_order_id, sub_ext="sub_c51money", charge_type="new", start=t0)
+    first["timestamp"] = _iso(base)
+    assert post(client, first, msg_id="c51_1").json()["status"] == "processed"
+    assert ledger.balance(saas_db, u.id) == 150
+    cancel = _sub_event("subscription.cancelled", "sub_c51money", "active", cancel_at_next_billing_date=True)
+    cancel["timestamp"] = _iso(base + 500)
+    assert post(client, cancel, msg_id="c51_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.cancel_at_period_end is True
+    before = (sub.current_period_start, sub.current_period_end, sub.last_event_at, sub.last_snapshot_at)
+    rewind = _renewed("sub_c51money", "pay_c51rewind", start=t0 - month, end=t0)
+    del rewind["data"]["next_billing_date"]
+    rewind["timestamp"] = _iso(base + 100)
+    assert post(client, rewind, msg_id="c51_3").json()["status"] == "processed"
+    saas_db.expire_all()
+    row = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_c51rewind").one()
+    assert row.status == "paid" and row.credits == 0
+    assert ledger.balance(saas_db, u.id) == 150
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert (sub.current_period_start, sub.current_period_end, sub.last_event_at, sub.last_snapshot_at) == before
+    assert sub.cancel_at_period_end is True
+
+
+def test_fresh_renewed_without_period_end_still_grants(client, core, saas_db, dodo):
+    # #336 guard: a FRESH event (above both watermarks) with no period end keeps the trusted
+    # synthesis path (service.py:649) -- the money-only rule above is snapshot-window only.
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "c51fresh@example.com")
+    pay = _buy(client, saas_db, dodo, "c51fresh@example.com", kind="plan", slug="starter", interval="month")
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    first = dodo.pay(pay.provider_order_id, sub_ext="sub_c51fresh", charge_type="new", start=t0)
+    first["timestamp"] = _iso(base)
+    assert post(client, first, msg_id="c51f_1").json()["status"] == "processed"
+    renewed = _renewed("sub_c51fresh", "pay_c51fresh2", start=t0 + month, end=t0 + 2 * month)
+    del renewed["data"]["next_billing_date"]
+    renewed["timestamp"] = _iso(base + 100)
+    assert post(client, renewed, msg_id="c51f_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    row = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_c51fresh2").one()
+    assert row.status == "paid" and row.credits == 150
+    assert ledger.balance(saas_db, u.id) == 300
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert abs(sub.current_period_end.timestamp() - int(t0 + 2 * month)) < 3 * 86400  # synthesized calendar month
+
+
 def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
     r = client.post("/webhooks/dodo", content=b"{}", headers={
         b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
