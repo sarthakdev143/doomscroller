@@ -1397,7 +1397,7 @@ body.page-e:lang(hi) :is(.e-title, .e-h2, .e-h3, .e-plan__price, .e-proof__v, .e
     gap: 16px;
   }
 
-  .e-nav a:not([href="/pricing/"]):not([href$="/pricing/"]) {
+  .e-nav a:not([href="/pricing/"]):not([href$="/pricing/"]):not([href="#price"]) {
     display: none;  /* a phone keeps the one link that matters: the price */
   }
 
