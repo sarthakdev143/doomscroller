@@ -26,6 +26,8 @@
   claim_key like _defer's store), so a later claim_pending never credits refunded money.
 * #323 BMC refund arriving BEFORE any purchase files a deduped unmatched tombstone (claim_key form) and a
   later purchase for that id never grants -- verified direct path, deferred path, and claim replay alike.
+* #324 BMC tombstone landing between one_off's first check and its grant (sequential sim during
+  map_extras) is rechecked before granting: duplicate, 0 credits, no mutated/orphaned Payment.
 """
 from __future__ import annotations
 
@@ -1424,4 +1426,104 @@ def test_323_bmc_no_tombstone_extras_and_unmapped_still_defer(client, core, saas
     claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:323003").one()
     assert claim.status == "pending" and claim.reason == "no_verified_account"
     assert ledger.balance(saas_db, u.id) == 0
+
+
+# ---- #324 ------------------------------------------------------------------------------------------
+
+def _plant_tombstone_on_map_extras(monkeypatch, pay_id, email):
+    from saas.billing import bmc as bmc_mod
+    from saas.billing import service
+    from saas.models.billing import PendingClaim
+
+    orig = bmc_mod.map_extras
+
+    def planted(db, data):
+        items, bad = orig(db, data)
+        db.add(PendingClaim(provider="bmc", external_id=service.claim_key(f"pay:{pay_id}"), email=email,
+                            event_type="extra_purchase.refunded", payload=_bmc_refund(pay_id, email),
+                            status="unmatched", reason="refunded_before_purchase"))
+        db.flush()
+        return items, bad
+
+    monkeypatch.setattr(bmc_mod, "map_extras", planted)
+
+
+def test_324_bmc_tombstone_landing_during_map_extras_blocks_verified_grant(client, core, saas_db, bmc, monkeypatch):
+    # P08 verbatim: tombstone inserted+flushed by map_extras after the first check, verified user.
+    from saas.billing import ledger
+    from saas.billing.bmc import handle
+    from saas.models.billing import Payment, PendingClaim
+
+    email = "c21m324p08@example.com"
+    u = make_user(saas_db, email)
+    _plant_tombstone_on_map_extras(monkeypatch, 910008, email)
+    assert handle(saas_db, "extra_purchase.created", _bmc_extra(910008, email), user=u) == ("duplicate", "pay:910008")
+    saas_db.flush()  # clean flush state for the caller transaction
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:910008").count() == 0
+    assert saas_db.query(Payment).count() == 0
+    tomb = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:910008").one()
+    assert tomb.status == "unmatched" and tomb.reason == "refunded_before_purchase"
+
+
+def test_324_bmc_tombstone_landing_during_map_extras_restores_reused_pending(client, core, saas_db, bmc, monkeypatch):
+    # Reused pending checkout row: the recheck must restore every mutated field, grant nothing.
+    from saas.billing import ledger
+    from saas.billing.bmc import handle
+    from saas.models.billing import Payment, PendingClaim
+
+    email = "c21m324reuse@example.com"
+    u = make_user(saas_db, email)
+    pending = Payment(user_id=u.id, provider="bmc", kind="pack", item_slug="pack-300", interval="once",
+                      currency="EUR", amount_minor=111, list_amount_minor=222, credits=7,
+                      provider_order_id=None, status="pending", tier="default")
+    saas_db.add(pending)
+    saas_db.commit()
+    snapshot = (pending.provider_order_id, pending.currency, pending.amount_minor,
+                pending.list_amount_minor, pending.credits, pending.status)
+    _plant_tombstone_on_map_extras(monkeypatch, 910009, email)
+    assert handle(saas_db, "extra_purchase.created", _bmc_extra(910009, email), user=u) == ("duplicate", "pay:910009")
+    saas_db.flush()
+    saas_db.expire_all()
+    row = saas_db.get(Payment, pending.id)
+    assert (row.provider_order_id, row.currency, row.amount_minor,
+            row.list_amount_minor, row.credits, row.status) == snapshot
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:910009").count() == 0
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:910009").count() == 1
+
+
+def test_324_bmc_tombstone_landing_during_map_extras_defer_side_still_safe(client, core, saas_db, bmc, monkeypatch):
+    # P09: same sim on the unverified path still defers against the tombstone, creates nothing creditable.
+    from saas.billing.bmc import claim_pending, handle
+    from saas.models.billing import Payment, PendingClaim
+
+    email = "c21m324p09@example.com"
+    _plant_tombstone_on_map_extras(monkeypatch, 910010, email)
+    assert handle(saas_db, "extra_purchase.created", _bmc_extra(910010, email)) == ("deferred", "no_verified_account")
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:910010").all()
+    assert len(claims) == 1 and claims[0].status == "unmatched" and claims[0].reason == "refunded_before_purchase"
+    assert saas_db.query(Payment).count() == 0
+    u = make_user(saas_db, email)
+    assert claim_pending(saas_db, u) == 0
+
+
+def test_324_bmc_no_tombstone_during_map_extras_still_grants(client, core, saas_db, bmc, monkeypatch):
+    from saas.billing import bmc as bmc_mod
+    from saas.billing import ledger
+    from saas.billing.bmc import handle
+    from saas.models.billing import Payment
+
+    email = "c21m324normal@example.com"
+    u = make_user(saas_db, email)
+    orig = bmc_mod.map_extras
+    monkeypatch.setattr(bmc_mod, "map_extras", lambda db, data: orig(db, data))
+    result, detail = handle(saas_db, "extra_purchase.created", _bmc_extra(910011, email), user=u)
+    assert result == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    pay = saas_db.get(Payment, detail)
+    assert pay.status == "paid" and pay.provider_order_id == "pay:910011" and pay.credits == 300
 
