@@ -870,6 +870,57 @@ def test_referral_rewarded_after_first_paid_purchase_only(client, core, saas_db)
     assert saas_db.query(Referral).one().status == "rewarded"
 
 
+def test_grantless_dup_invoice_after_zero_dollar_earns_no_referral(client, core, saas_db, stripe):
+    # #335: a $0 first invoice grants but (collected gate, #150) does not set first_paid_at; a
+    # distinct-id full-amount invoice for the same period then dedupes the grant (credits=0)
+    # and must not set first_paid_at or reward the referrer. A later real granting payment does.
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Referral, Subscription
+    from saas.models.core import User
+
+    referrer = make_user(saas_db, "referrer335@example.com")
+    client.post("/auth/signup", json={"email": "friend335@example.com", "password": PASSWORD,
+                                      "ref": referrer.referral_code, **form_fields()})
+    client.post(f"/auth/verify/{outbox_link('/auth/verify/')}", follow_redirects=False)
+    friend = saas_db.query(User).filter(User.email == "friend335@example.com").one()
+    assert saas_db.query(Referral).one().status == "pending"
+    h = login(client, "friend335@example.com")
+    pay = saas_db.get(Payment, _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, _session_event(pay, mode="subscription", sub="sub_ext_335",
+                                              evt="evt_335s")).json()["status"] == "processed"
+    t0, month = time.time(), 30 * 86400
+    r = stripe_post(client, _invoice("evt_335_1", "in_335_1", "sub_ext_335", reason="subscription_create",
+                                     amount=0, start=t0, end=t0 + month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, friend.id) == 150
+    assert saas_db.get(User, friend.id).first_paid_at is None
+    assert ledger.balance(saas_db, referrer.id) == 0
+
+    r = stripe_post(client, _invoice("evt_335_2", "in_335_2", "sub_ext_335", reason="subscription_create",
+                                     amount=1500, start=t0, end=t0 + month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    dup = saas_db.query(Payment).filter(Payment.provider_payment_id == "in_335_2").one()
+    assert dup.credits == 0
+    assert ledger.balance(saas_db, friend.id) == 150
+    assert saas_db.get(User, friend.id).first_paid_at is None
+    assert ledger.balance(saas_db, referrer.id) == 0
+    assert saas_db.query(Referral).one().status == "pending"
+
+    r = stripe_post(client, _invoice("evt_335_3", "in_335_3", "sub_ext_335", reason="subscription_cycle",
+                                     amount=1500, start=t0 + month, end=t0 + 2 * month))
+    assert r.json()["status"] == "processed", r.text
+    saas_db.expire_all()
+    assert saas_db.get(User, friend.id).first_paid_at is not None
+    assert ledger.balance(saas_db, referrer.id) == core.referral_reward_credits
+    ref = saas_db.query(Referral).one()
+    assert ref.status == "rewarded"
+    assert ref.payment_id == saas_db.query(Payment).filter(
+        Payment.provider_payment_id == "in_335_3").one().id
+
+
 def test_self_referral_from_same_device_is_void(client, core, saas_db):
     from saas.models.billing import Referral
 

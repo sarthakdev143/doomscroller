@@ -410,7 +410,7 @@ def _mark_paid(db: Session, payment: Payment, provider_payment_id: Optional[str]
     return True
 
 
-def _after_first_payment(db: Session, user: User, payment: Payment, collected_minor=None) -> None:
+def _after_first_payment(db: Session, user: User, payment: Payment, collected_minor=None, *, granted: bool = True) -> None:
     if payment.promo_code_id:
         # A-M4: only the payment the redemption currently points at may apply it; a payment
         # whose hold was superseded/released must not consume the redemption.
@@ -419,9 +419,11 @@ def _after_first_payment(db: Session, user: User, payment: Payment, collected_mi
                                                  PromoRedemption.payment_id == payment.id)
                    .values(status="applied"))
     # #150: only money actually collected counts as the first purchase / earns a referral reward.
+    # #335: a subscription payment that granted nothing (period grant deduped, credits=0) is not a
+    # first purchase either; only the subscription caller knows, so it threads `granted`.
     collected = payment.amount_minor if collected_minor is None else collected_minor
-    first = user.first_paid_at is None and isinstance(collected, int) and not isinstance(collected, bool) \
-        and collected > 0
+    first = granted and user.first_paid_at is None and isinstance(collected, int) \
+        and not isinstance(collected, bool) and collected > 0
     if first:
         user.first_paid_at = utcnow()
         reward_referral(db, user, payment)
@@ -671,7 +673,7 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     # #333: a deduped grant (distinct-id dup for an already-granted period) granted this row
     # nothing, so stamp 0 — refunding it must not debit credits it never granted.
     payment.credits = (sub.monthly_credits or (plan.monthly_credits if plan else 0)) if granted else 0
-    _after_first_payment(db, user, payment, collected_minor=collected_minor)
+    _after_first_payment(db, user, payment, collected_minor=collected_minor, granted=granted)
     if keep is not None:
         status, keep_cancel, keep_canceled_at, keep_free = keep
         if status != "incomplete":
