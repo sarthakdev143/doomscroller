@@ -274,6 +274,16 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
         return "ignored", "not a succeeded payment"
     if db.query(Payment.id).filter(Payment.provider == "bmc", Payment.provider_order_id == external).first():
         return "duplicate", external
+    # #323: a refund that landed first filed an unmatched tombstone under this same claim_key. Check it
+    # before every granting AND _defer path so no creditable claim is ever created for refunded money
+    # (claim_pending replays through here too). "duplicate" mirrors the payment duplicate above: it is the
+    # replay-safe vocabulary -- claim_pending consumes the row without crediting instead of re-looping it.
+    # The void pair covers a claim voided by a refund that raced a claim_pending snapshot (#322 path).
+    prior = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
+                                          PendingClaim.external_id == service.claim_key(external)).one_or_none()
+    if prior is not None and (prior.status, prior.reason) in (
+            ("unmatched", "refunded_before_purchase"), ("void", "refunded before it was claimed")):
+        return "duplicate", external
     items, bad = map_extras(db, data)
     if bad:
         return _defer(db, etype, external, data, bad)
@@ -584,12 +594,27 @@ def refund(db: Session, etype: str, data: dict) -> tuple[str, str]:
     payment = db.query(Payment).filter(Payment.provider == "bmc",
                                        Payment.provider_order_id == f"pay:{data.get('id')}").one_or_none()
     if payment is None:
+        if data.get("id") is None or str(data.get("id")) == "":
+            return "ignored", "no matching payment"
         claim = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
                                               PendingClaim.external_id == service.claim_key(f"pay:{data.get('id')}")).one_or_none()  # #322: _defer stores claim_key form
-        if claim is not None and claim.status in ("pending", "unmatched"):
-            claim.status, claim.reason = "void", "refunded before it was claimed"
-            return "processed", claim.id
-        return "ignored", "no matching payment"
+        if claim is not None:
+            if claim.status == "unmatched" and claim.reason == "refunded_before_purchase":
+                return "processed", claim.id  # #323 replay: tombstone already filed; keep it intact/visible
+            if claim.status in ("pending", "unmatched"):
+                claim.status, claim.reason = "void", "refunded before it was claimed"
+                return "processed", claim.id
+            return "ignored", "no matching payment"
+        # #323: refund arrived before any purchase/claim -- file a deduped operator-visible tombstone so
+        # the later purchase (one_off) is never granted. "unmatched" is never replay-credited: claim_pending
+        # replays only "pending" rows.
+        claim = PendingClaim(provider="bmc", external_id=service.claim_key(f"pay:{data.get('id')}"),
+                             email=str(data.get("supporter_email") or "").strip().lower()[:320],
+                             event_type=etype, payload=data, status="unmatched",
+                             reason="refunded_before_purchase")
+        db.add(claim)
+        db.flush()
+        return "processed", claim.id
     # #100: BMC reports the refunded amount in major units; reverse proportionally like the others.
     # An absent/unreadable/non-positive amount falls back to a full refund (never a zero reversal).
     # shortcut: data.amount is assumed to be the cumulative refunded total on the order (the
