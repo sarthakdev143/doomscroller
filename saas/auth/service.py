@@ -950,7 +950,7 @@ def _email_spans(text: str, canon: str):
 
         seen_prose = False
         seen_internal = False  # #305: all-script opener tracking for scoped internal runs
-        prev_end = None
+        prev_start = prev_end = None
         sep_positions = ideo_positions = None  # built lazily on the first internal run
         for m in _NONASCII_RUN_RE.finditer(text, at + 1, e):
             r0, r1 = m.start(), m.end()
@@ -970,8 +970,14 @@ def _email_spans(text: str, canon: str):
                 # geometry (first run opens with an ideographic dot merged into the
                 # closer run, so prev_end is None and bisect excludes the dot at r0:
                 # com123.jos。给). The #305 condition/frag above are unchanged when they
-                # already engage; here frag starts after the last separator only when
-                # that lies within the fragment since the previous run.
+                # already engage; for later runs the frag is measured since the previous
+                # run exactly like the #305 branch (#318: trimming a separator inside
+                # that frag flips eligibility vs the mirrors). Trimming to after the
+                # last separator applies only to a first closer run — prev_end is None
+                # (adjacent closer, frag label after the last separator), or the
+                # previous run is separator-only and a label follows that separator
+                # (b。com.x给 vs the trailing-separator b。com123.jos.给, where the
+                # trimmed frag is empty and the since-previous-run frag must stand).
                 li = bisect_right(sep_positions, r0 - 1) - 1
                 if li >= 0 and sep_positions[0] < sep_positions[li]:
                     if prev_end is None:
@@ -979,7 +985,9 @@ def _email_spans(text: str, canon: str):
                             scoped, frag_start = True, sep_positions[li] + 1
                     elif bisect_right(ideo_positions, sep_positions[li] - 1):
                         scoped = True
-                        frag_start = max(prev_end, sep_positions[li] + 1)
+                        if sep_positions[li] + 1 < r0 and all(
+                                c in "。．｡" for c in text[prev_start:prev_end]):
+                            frag_start = sep_positions[li] + 1
             if scoped:
                 # #305: a run after a non-first ideographic separator (a completed domain
                 # precedes it) gets extension frag-eligibility on the fragment since the
@@ -999,7 +1007,7 @@ def _email_spans(text: str, canon: str):
                 # never opens prose for extension eligibility: it is part of this domain,
                 # not prose between addresses. Only extension runs set seen_prose (below).
                 _add_run(r0, r1)
-            prev_end = r1
+            prev_start, prev_end = r0, r1
         # Enumerate every non-ASCII run past the match: the target may sit after a second
         # digit fragment/run (com123<run>456<run>alice@). A run is a glue candidate when the
         # fragment right before it (since the previous run; for the first, since the previous
