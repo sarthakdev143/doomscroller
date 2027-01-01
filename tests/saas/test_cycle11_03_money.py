@@ -24,6 +24,8 @@
   both record (no IntegrityError rollback-clobber); _unmatched_payment files two claims for two long refs.
 * #322 BMC refund-before-claim voids the hashed claim for a >157-char payment id too (refund lookup uses
   claim_key like _defer's store), so a later claim_pending never credits refunded money.
+* #323 BMC refund arriving BEFORE any purchase files a deduped unmatched tombstone (claim_key form) and a
+  later purchase for that id never grants -- verified direct path, deferred path, and claim replay alike.
 """
 from __future__ import annotations
 
@@ -1259,4 +1261,167 @@ def test_322_bmc_refund_before_claim_voids_long_and_short_id_claims(client, core
         assert ledger.balance(saas_db, u.id) == 0
         pay = saas_db.query(Payment).filter_by(provider="bmc", provider_order_id=f"pay:{pay_id}").one()
         assert pay.status == "refunded" and pay.credits_reversed == 300
+
+
+# ---- #323 ------------------------------------------------------------------------------------------
+
+def _bmc_refund(pay_id, email=None):
+    data = {"id": pay_id, "amount": 35.0, "currency": "USD", "status": "refunded", "refunded": "true"}
+    if email is not None:
+        data["supporter_email"] = email
+    return data
+
+
+def test_323_bmc_refund_before_purchase_never_grants_verified_purchase(client, core, saas_db, bmc):
+    # P11 verbatim: refund first (777777), purchase second must credit 0, not 300.
+    from saas.billing import ledger, service
+    from saas.billing.bmc import claim_pending, refund as bmc_refund
+    from saas.models.billing import PendingClaim, Payment
+
+    email = "c20m323p11@example.com"
+    u = make_user(saas_db, email)
+    refund = _bmc_refund(777777, "C20M323P11@Example.com")
+    assert bmc_send(client, "extra_purchase.refunded", refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    key = service.claim_key("pay:777777")
+    tombstone = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=key).one()
+    assert tombstone.status == "unmatched" and tombstone.reason == "refunded_before_purchase"
+    assert tombstone.email == email and tombstone.event_type == "extra_purchase.refunded"
+    assert tombstone.payload["id"] == 777777
+    # Handler replay (stable_key dedupe covers the webhook replay below) is existence-checked: same
+    # tombstone, still unmatched -- never voided into invisibility by a second refund call.
+    assert bmc_refund(saas_db, "extra_purchase.refunded", refund) == ("processed", tombstone.id)
+    saas_db.flush()
+    assert bmc_send(client, "extra_purchase.refunded", refund).json().get("duplicate") is True
+    saas_db.expire_all()
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=key).count() == 1
+    assert saas_db.get(PendingClaim, tombstone.id).status == "unmatched"
+
+    assert bmc_send(client, "extra_purchase.created", _bmc_extra(777777, email)).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:777777").count() == 0
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=key).count() == 1
+    assert claim_pending(saas_db, u) == 0 and ledger.balance(saas_db, u.id) == 0
+
+
+def test_323_bmc_refund_before_purchase_blocks_deferred_and_replayed_claims(client, core, saas_db, bmc):
+    from saas.billing import ledger, service
+    from saas.billing.bmc import claim_pending
+    from saas.models.billing import PendingClaim, Payment
+
+    email = "c20m323deferred@example.com"
+    assert bmc_send(client, "extra_purchase.refunded", _bmc_refund(888888, email)).json()["status"] == "processed"
+    saas_db.expire_all()
+    key = service.claim_key("pay:888888")
+    # Unverified purchase hits the tombstone BEFORE _defer: no creditable pending claim is created.
+    assert bmc_send(client, "extra_purchase.created", _bmc_extra(888888, email)).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id=key).all()
+    assert len(claims) == 1 and claims[0].status == "unmatched" and claims[0].reason == "refunded_before_purchase"
+    u = make_user(saas_db, email)  # now verified
+    assert claim_pending(saas_db, u) == 0 and ledger.balance(saas_db, u.id) == 0
+    # A pre-existing/legacy pending row replayed through claim_pending -> handle -> one_off is also
+    # intercepted by the tombstone: consumed without granting (balance and Payment count stay 0).
+    legacy = PendingClaim(provider="bmc", external_id="pay:legacy-888888", email=email,
+                          event_type="extra_purchase.created", payload=_bmc_extra(888888, email),
+                          status="pending", reason="no_verified_account")
+    saas_db.add(legacy)
+    saas_db.commit()
+    claim_pending(saas_db, u)
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:888888").count() == 0
+    assert saas_db.get(PendingClaim, legacy.id).status == "claimed"
+
+
+def test_323_bmc_purchase_replay_after_refund_voided_claim_never_grants(client, core, saas_db, bmc):
+    # #322 void path: purchase deferred, refund voids the claim, then a purchase replay for the same id
+    # (direct handle, as claim_pending/operator replay would) hits the voided-refund check -- no grant.
+    from saas.billing import ledger
+    from saas.billing.bmc import claim_pending, handle
+    from saas.models.billing import PendingClaim, Payment
+
+    email = "c20m323void@example.com"
+    assert bmc_send(client, "extra_purchase.created", _bmc_extra(323777, email)).json()["status"] == "deferred"
+    assert bmc_send(client, "extra_purchase.refunded", _bmc_refund(323777, email)).json()["status"] == "processed"
+    saas_db.expire_all()
+    claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:323777").one()
+    assert claim.status == "void" and claim.reason == "refunded before it was claimed"
+    u = make_user(saas_db, email)
+    assert handle(saas_db, "extra_purchase.created", _bmc_extra(323777, email), user=u) == ("duplicate", "pay:323777")
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:323777").count() == 0
+    assert claim_pending(saas_db, u) == 0 and ledger.balance(saas_db, u.id) == 0
+
+
+def test_323_bmc_refund_before_purchase_short_and_long_ids_and_unknown_no_purchase(client, core, saas_db, bmc):
+    from saas.billing import ledger, service
+    from saas.models.billing import PendingClaim, Payment
+
+    for pay_id, tag in (("323323", "short"), ("7" * 170, "long")):
+        email = f"c20m323{tag}@example.com"
+        u = make_user(saas_db, email)
+        assert bmc_send(client, "extra_purchase.refunded",
+                        _bmc_refund(pay_id, email)).json()["status"] == "processed"
+        saas_db.expire_all()
+        tomb = saas_db.query(PendingClaim).filter_by(provider="bmc",
+                                                     external_id=service.claim_key(f"pay:{pay_id}")).one()
+        assert tomb.status == "unmatched" and tomb.reason == "refunded_before_purchase"
+        assert bmc_send(client, "extra_purchase.created",
+                        _bmc_extra(pay_id, email)).json()["status"] == "duplicate"
+        saas_db.expire_all()
+        assert ledger.balance(saas_db, u.id) == 0
+        assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id=f"pay:{pay_id}").count() == 0
+
+    # Refund for an unknown id with NO later purchase: tombstone filed (operator-visible), nothing granted.
+    assert bmc_send(client, "extra_purchase.refunded",
+                    _bmc_refund(606060, "ghost323@example.com")).json()["status"] == "processed"
+    saas_db.expire_all()
+    ghost = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:606060").one()
+    assert ghost.status == "unmatched" and ghost.reason == "refunded_before_purchase" and ghost.email == "ghost323@example.com"
+    assert saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:606060").count() == 0
+    # No id -> ignored, and no pay:None tombstone is filed.
+    assert bmc_send(client, "extra_purchase.refunded",
+                    {"amount": 35.0, "currency": "USD", "refunded": "true"}).json()["status"] == "ignored"
+    saas_db.expire_all()
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:None").count() == 0
+
+    # Normal refund-after-purchase is unchanged.
+    email = "c20m323normal@example.com"
+    u = make_user(saas_db, email)
+    assert bmc_send(client, "extra_purchase.created", _bmc_extra(323999, email)).json()["status"] == "processed"
+    assert ledger.balance(saas_db, u.id) == 300
+    assert bmc_send(client, "extra_purchase.refunded", _bmc_refund(323999, email)).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    pay = saas_db.query(Payment).filter_by(provider="bmc", provider_order_id="pay:323999").one()
+    assert pay.status == "refunded" and pay.credits_reversed == 300
+
+
+def test_323_bmc_no_tombstone_extras_and_unmapped_still_defer(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim
+
+    email = "c20m323defer@example.com"
+    u = make_user(saas_db, email)
+    unmapped = _bmc_extra(323001, email)
+    unmapped["extras"] = [{"id": 999999, "object": "extra", "amount": 35.0, "quantity": 1, "currency": "USD"}]
+    assert bmc_send(client, "extra_purchase.created", unmapped).json()["status"] == "deferred"
+    saas_db.expire_all()
+    claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:323001").one()
+    assert claim.status == "unmatched" and claim.reason == "unmapped_extra"
+    bad_qty = _bmc_extra(323002, email)
+    bad_qty["extras"] = [{"id": 77, "object": "extra", "amount": 35.0, "quantity": 0, "currency": "USD"}]
+    assert bmc_send(client, "extra_purchase.created", bad_qty).json()["status"] == "deferred"
+    saas_db.expire_all()
+    claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:323002").one()
+    assert claim.status == "unmatched" and claim.reason == "invalid_quantity"
+    assert bmc_send(client, "extra_purchase.created",
+                    _bmc_extra(323003, "c20m323ghost@example.com")).json()["status"] == "deferred"
+    saas_db.expire_all()
+    claim = saas_db.query(PendingClaim).filter_by(provider="bmc", external_id="pay:323003").one()
+    assert claim.status == "pending" and claim.reason == "no_verified_account"
+    assert ledger.balance(saas_db, u.id) == 0
 
