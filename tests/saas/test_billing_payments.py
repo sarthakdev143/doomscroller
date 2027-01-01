@@ -1281,3 +1281,12 @@ def test_abandoned_incomplete_checkout_expires_and_unblocks_checkout(client, cor
     saas_db.expire_all()
     assert saas_db.get(Subscription, sub.id).status == "canceled"
     assert _buy(client, h, kind="plan", slug="starter", interval="month")["payment_id"]
+
+
+def test_329_rzp_unknown_subscription_ended_stays_ignored(client, core, saas_db, razorpay):
+    # #329 sibling verdict: Razorpay links synchronously at checkout creation (the API response id is
+    # stored before the redirect) and _rp_subscription also links from notes.sub_id on the event itself,
+    # so a miss here is a truly-unknown subscription, not a not-yet-linked one: keep ack-and-ignore.
+    for name, eid in (("subscription.cancelled", "evt_c26_rzp_cancel"), ("subscription.halted", "evt_c26_rzp_halt")):
+        r = rzp_post(client, _sub_event(name, "sub_never_c26"), event_id=eid)
+        assert r.status_code == 200 and r.json()["status"] == "ignored", r.text

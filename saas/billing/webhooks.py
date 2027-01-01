@@ -356,7 +356,7 @@ def _stripe_subscription_updated(db: Session, obj: dict, created=None) -> tuple[
     sub = db.query(Subscription).filter(Subscription.provider == "stripe",
                                         Subscription.provider_subscription_id == obj.get("id")).one_or_none()
     if sub is None:
-        return "ignored", "unknown subscription"
+        raise RetryLater("subscription not linked yet")  # #329: snapshot may precede the link event; never ack-and-drop it
     if sub.status in service.TERMINAL_SUBSCRIPTION_STATUSES:  # #97: never resurrect a deleted subscription
         return "ignored", "subscription already ended"
     # #209/#149/#231: signed event `created` orders lifecycle snapshots against the newer paid grant or
@@ -377,7 +377,7 @@ def _stripe_subscription_deleted(db: Session, obj: dict, created=None) -> tuple[
     sub = db.query(Subscription).filter(Subscription.provider == "stripe",
                                         Subscription.provider_subscription_id == obj.get("id")).one_or_none()
     if sub is None:
-        return "ignored", "unknown subscription"
+        raise RetryLater("subscription not linked yet")  # #329: same pre-link reorder window as updated
     if _snapshot_stale(sub, created):
         return "ignored", "stale event"
     service.end_subscription(db, sub)
@@ -922,7 +922,7 @@ def _dodo_subscription_renewed(db: Session, data: dict, created=None) -> tuple[s
 def _dodo_subscription_ended(db: Session, data: dict, created=None) -> tuple[str, str]:
     sub = _dodo_subscription(db, data.get("subscription_id"))
     if sub is None:
-        return "ignored", "unknown subscription"
+        raise RetryLater("subscription not known yet")  # #329: Dodo links only via payment.succeeded; lifecycle may precede it
     if _snapshot_stale(sub, created):
         return "ignored", "stale event"  # #224/#231/#233: signed envelope timestamp orders snapshots
     status = data.get("status")
