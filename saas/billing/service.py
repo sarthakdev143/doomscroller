@@ -830,7 +830,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
         payment.status = "refunded" if payment.refunded_minor >= payment.amount_minor else "partially_refunded"
     if user is not None and paid:
         _flag(user, reason, {"payment": payment.id, "at": utcnow().isoformat(), "shortfall": shortfall, "ref": ref})
-        if reason == "chargeback" or shortfall > 0:
+        if (reason == "chargeback" and granted > 0) or shortfall > 0:
             user.billing_hold = True
     compat.log_event(db, f"payment_{reason}", "high" if reason == "chargeback" else "medium",
                      user_id=payment.user_id, detail={"payment": payment.id, "reversed": delta, "shortfall": shortfall})

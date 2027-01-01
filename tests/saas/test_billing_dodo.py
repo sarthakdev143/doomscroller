@@ -578,6 +578,41 @@ def test_distinct_dup_payment_refund_reverses_zero_and_keeps_subscription(client
     assert saas_db.get(User, u.id).billing_hold is False
 
 
+def test_grantless_dup_chargeback_does_not_set_billing_hold(client, core, saas_db, dodo):
+    # #334: a distinct-id dup granted nothing (credits=0), so its chargeback reverses 0 and
+    # must not set billing_hold (which blocks new jobs while the sub stays active).
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "c43money@example.com")
+    pay = _buy(client, saas_db, dodo, "c43money@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_c43", charge_type="new", start=t0),
+                msg_id="c43_1").json()["status"] == "processed"
+    assert post(client, _renewed("sub_c43", "pay_c43renew", start=t0 + month, end=t0 + 2 * month),
+                msg_id="c43_2").json()["status"] == "processed"
+    dodo.sessions["cks_c43dup"] = {"_body": {"metadata": {}}, "_price": 1500}
+    dup_ev = dodo.pay("cks_c43dup", sub_ext="sub_c43", charge_type="renewal", start=t0 + month, tax=150)
+    assert post(client, dup_ev, msg_id="c43_3").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    dup = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_cks_c43dup").one()
+    assert dup.status == "paid" and dup.credits == 0
+
+    dispute = {"type": "dispute.opened", "data": {"payload_type": "Dispute", "dispute_id": "dsp_c43",
+                                                  "payment_id": "pay_cks_c43dup", "amount": "1650",
+                                                  "currency": "USD", "dispute_status": "dispute_opened"}}
+    assert post(client, dispute, msg_id="c43_4").json()["status"] == "processed"
+    saas_db.expire_all()
+    dup = saas_db.get(Payment, dup.id)
+    assert dup.status == "disputed" and dup.credits_reversed == 0
+    assert ledger.balance(saas_db, u.id) == 300
+    assert saas_db.get(Subscription, pay.subscription_id).status == "active"
+    assert saas_db.get(User, u.id).billing_hold is False
+
+
 def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
     r = client.post("/webhooks/dodo", content=b"{}", headers={
         b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
