@@ -150,6 +150,16 @@ describe("app proxy", () => {
     assert.equal(rawCount(r, "x-ds-client-country"), 1);
     assert.equal(r.headers["x-ds-client-country"], "IN");
     assert.equal(r.headers["cf-ipcountry"], undefined);
+    // request.cf.country (Cloudflare-computed from the visitor IP) wins over any client-sent CF-IPCountry (#317).
+    await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
+      headers: { ...BROWSER, "CF-IPCountry": "IN" }, cf: { country: "US" },
+    })).text();
+    assert.equal(laptop.requests.at(-1).headers["x-ds-client-country"], "US");
+    // cf only (no header) still signs.
+    await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
+      headers: { ...BROWSER }, cf: { country: "GB" },
+    })).text();
+    assert.equal(laptop.requests.at(-1).headers["x-ds-client-country"], "GB");
     for (const unknown of ["XX", "T1", "india"]) {
       await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
         headers: { ...BROWSER, "CF-IPCountry": unknown }, cf: { country: unknown },

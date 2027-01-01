@@ -69,10 +69,10 @@ export async function edgeHeaders(secret, ip, nowMs = Date.now(), country = "") 
   };
 }
 
-// The visitor's country as Cloudflare's edge saw it: its CF-IPCountry header (kept across the Pages service binding),
-// else request.cf.country.
+// The visitor's country as Cloudflare's edge saw it: request.cf.country (computed by Cloudflare from the
+// visitor IP) wins over any client-sent CF-IPCountry header; the header is only a fallback (#317).
 export function visitorCountry(request) {
-  return String(request.headers.get("cf-ipcountry") || (request.cf && request.cf.country) || "").trim().toUpperCase();
+  return String((request.cf && request.cf.country) || request.headers.get("cf-ipcountry") || "").trim().toUpperCase();
 }
 
 // The app runs plain HTTP behind the tunnel, so an absolute redirect it builds from the request names
