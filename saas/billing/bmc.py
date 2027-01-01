@@ -258,10 +258,11 @@ def map_extras(db: Session, data: dict) -> tuple[list[tuple[Pack, Price, int]], 
 
 def _defer(db: Session, etype: str, external_id: str, data: dict, reason: str) -> tuple[str, str]:
     email = str(data.get("supporter_email") or "").strip().lower()[:320]
+    key = service.claim_key(external_id)  # #313: dedupe lookup and stored key must both be the hashed form
     existing = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
-                                             PendingClaim.external_id == external_id).one_or_none()
+                                             PendingClaim.external_id == key).one_or_none()
     if existing is None:
-        db.add(PendingClaim(provider="bmc", external_id=external_id[:160], email=email, event_type=etype,
+        db.add(PendingClaim(provider="bmc", external_id=key, email=email, event_type=etype,
                             payload=data, status="pending" if reason == "no_verified_account" else "unmatched",
                             reason=reason))
     return "deferred", reason
@@ -479,7 +480,7 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
         if other is not None:
             # #311: parity with #206 (service.record_subscription_payment) — captured money on a second
             # active subscription files a deduped operator claim + high event, never an invisible reject.
-            ext = f"subdup:{external}"[:160]
+            ext = service.claim_key(f"subdup:{external}")
             if db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
                                                 PendingClaim.external_id == ext).first() is None:
                 owner = db.get(User, sub.user_id)
