@@ -83,6 +83,31 @@ def claim_key(full: str) -> str:
     return full[:144] + hashlib.sha256(full.encode()).hexdigest()[:16]
 
 
+def refunded_before_paid(db: Session, provider: str, *refs) -> bool:
+    """#326: was this provider ref already refunded before it was ever paid? (unmatched tombstone)"""
+    keys = [claim_key(str(r)) for r in refs if r]
+    return bool(keys) and db.query(PendingClaim.id).filter(PendingClaim.provider == provider,
+                                                          PendingClaim.external_id.in_(keys),
+                                                          PendingClaim.status == "unmatched",
+                                                          PendingClaim.reason == "refunded_before_paid").first() is not None
+
+
+def file_refund_tombstone(db: Session, provider: str, ref: str, *, event_type: str, payload: dict,
+                          email: str = "") -> PendingClaim:
+    """#326: deduped unmatched tombstone under the exact key fulfilment will store/look up, so the
+    later paid event grants nothing. "unmatched" is never replay-credited (cf. BMC #323)."""
+    ext = claim_key(str(ref))
+    claim = db.query(PendingClaim).filter(PendingClaim.provider == provider,
+                                          PendingClaim.external_id == ext).one_or_none()
+    if claim is None:
+        claim = PendingClaim(provider=provider, external_id=ext,
+                             email=str(email or "").strip().lower()[:320], event_type=event_type[:60],
+                             payload=payload or {}, status="unmatched", reason="refunded_before_paid")
+        db.add(claim)
+        db.flush()
+    return claim
+
+
 def server_country(request: Request) -> Optional[str]:
     """The country used for pricing: Cloudflare's header (when trusted) or the tracker's GeoIP."""
     cc = client_country(request)
@@ -428,6 +453,8 @@ def fulfil_one_time(db: Session, payment: Payment, *, amount_minor, currency, pr
         return "rejected"
     if payment.status not in OPEN_STATUSES:
         return "duplicate"
+    if refunded_before_paid(db, payment.provider, provider_payment_id):
+        return "duplicate"  # #326: refunded before it was paid; never grant it back
     if not _amount_ok(db, payment, amount_minor, currency, provider_ref=provider_payment_id or ""):
         return "rejected"
     user = db.get(User, payment.user_id)
@@ -534,6 +561,8 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     `stale` (#223/#224) records the captured money only: no plan/period/lifecycle writes and no credits.
     `keep_lifecycle` (#231/#232) grants a paid period that is older than a newer lifecycle snapshot while
     preserving that snapshot's status/cancel flags (except incomplete, which a paid period activates)."""
+    if refunded_before_paid(db, sub.provider, provider_ref, provider_payment_id):
+        return "duplicate"  # #326: refunded before it was paid; never activate or grant it
     existing = existing_payment_for_ref(db, sub.provider, provider_ref)
     if existing is not None and existing.status in PAID_STATUSES:
         return "duplicate"

@@ -28,6 +28,10 @@
   later purchase for that id never grants -- verified direct path, deferred path, and claim replay alike.
 * #324 BMC tombstone landing between one_off's first check and its grant (sequential sim during
   map_extras) is rechecked before granting: duplicate, 0 credits, no mutated/orphaned Payment.
+* #326 refund-before-paid on Razorpay (pack + subscription), Dodo (pack) and Stripe (subscription
+  first charge; pack without metadata.payment_id) files a deduped unmatched tombstone and the later
+  paid event (or Razorpay reconcile replay) grants 0; the Stripe pack metadata.payment_id leg stays
+  reverse-on-pending -> later paid duplicate.
 """
 from __future__ import annotations
 
@@ -35,7 +39,9 @@ import time
 from datetime import timedelta
 
 from core_fixtures import core, login, make_user  # noqa: F401
-from test_cycle5_03_money import _iso, bmc, bmc_membership, bmc_send, dodo, dodo_map_all, dodo_pay, dodo_post  # noqa: F401
+from test_billing_payments import _buy_in, _sub_event, razorpay, rzp_post  # noqa: F401
+from test_cycle5_03_money import _iso, _wire, bmc, bmc_membership, bmc_send, dodo, dodo_map_all, dodo_pay, dodo_post  # noqa: F401
+from test_cycle5_03_money import stripe, stripe_buy, stripe_invoice, stripe_post, stripe_session  # noqa: F401
 
 
 def _dodo_renewed(sub_ext, pay_id, *, amount, start, end, timestamp=None):
@@ -1526,4 +1532,177 @@ def test_324_bmc_no_tombstone_during_map_extras_still_grants(client, core, saas_
     assert ledger.balance(saas_db, u.id) == 300
     pay = saas_db.get(Payment, detail)
     assert pay.status == "paid" and pay.provider_order_id == "pay:910011" and pay.credits == 300
+
+
+# ---- #326 ------------------------------------------------------------------------------------------
+
+def _rzp_refund(pay_id, refund_id, amount):
+    return {"event": "refund.processed", "payload": {
+        "refund": {"entity": {"id": refund_id, "payment_id": pay_id, "amount": amount}},
+        "payment": {"entity": {"id": pay_id, "amount": amount, "amount_refunded": amount}}}}
+
+
+def test_326_rzp_pack_refund_before_paid_never_grants_including_reconcile(client, core, saas_db, razorpay):
+    from saas.billing import ledger, razorpay_sync
+    from saas.models.billing import Payment, PendingClaim
+
+    u = make_user(saas_db, "c23m326rp@example.com")
+    pay = _buy_in(client, "c23m326rp@example.com", saas_db, kind="pack", slug="pack-60")
+    event = razorpay.pay(pay.provider_order_id)
+    pid = f"pay_{pay.provider_order_id}"
+    refund = _rzp_refund(pid, "rfnd_326_rp", 49900)
+    assert rzp_post(client, refund, event_id="evt_326_rp_r1").json()["status"] == "processed"
+    saas_db.expire_all()
+    # distinct idempotency key replay: deduped tombstone, never double-filed
+    assert rzp_post(client, refund, event_id="evt_326_rp_r2").json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="razorpay").all()
+    assert len(claims) == 1 and claims[0].external_id == pid
+    assert claims[0].status == "unmatched" and claims[0].reason == "refunded_before_paid"
+    assert rzp_post(client, event, event_id="evt_326_rp_paid").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+    # reconcile funnels through the same paid handler, so it cannot grant either
+    assert razorpay_sync.reconcile(saas_db, saas_db.get(Payment, pay.id)) == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_326_rzp_subscription_refund_before_first_charge_never_activates(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim, Price, Subscription
+    from saas.models.core import User
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_326"}
+    saas_db.commit()
+    u = make_user(saas_db, "c23m326rps@example.com")
+    pay = _buy_in(client, "c23m326rps@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    refund = _rzp_refund("pay_326sub", "rfnd_326_sub", 79900)
+    assert rzp_post(client, refund, event_id="evt_326_rps_r1").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert rzp_post(client, refund, event_id="evt_326_rps_r2").json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="razorpay").all()
+    assert len(claims) == 1 and claims[0].external_id == "pay_326sub"
+    assert claims[0].status == "unmatched" and claims[0].reason == "refunded_before_paid"
+    t0, month = time.time(), 30 * 86400
+    charged = _sub_event("subscription.charged", ext, pay_id="pay_326sub", start=t0, end=t0 + month)
+    assert rzp_post(client, charged, event_id="evt_326_rps_c1").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+
+
+def test_326_dodo_pack_refund_before_succeeded_never_grants(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c23m326dodo@example.com")
+    h = login(client, "c23m326dodo@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-300"}, headers=h)
+    assert r.status_code == 200, r.text
+    pay = saas_db.get(Payment, r.json()["payment_id"])
+    pid = f"pay_{pay.provider_order_id}"
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_326",
+                                                    "payment_id": pid, "amount": pay.amount_minor + 81,
+                                                    "currency": "USD", "is_partial": False}}
+    assert dodo_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert dodo_post(client, refund).json()["status"] == "processed"  # new msg id: no double-file
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="dodo").all()
+    assert len(claims) == 1 and claims[0].external_id == pid
+    assert claims[0].status == "unmatched" and claims[0].reason == "refunded_before_paid"
+    ev = dodo_pay(dodo, pay.provider_order_id, amount=pay.amount_minor, tax=81)
+    assert dodo_post(client, ev).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_326_stripe_first_charge_refund_before_invoice_paid_never_activates(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+
+    u = make_user(saas_db, "c23m326stripe@example.com")
+    pay = stripe_buy(client, saas_db, "c23m326stripe@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, stripe_session(pay, sub="sub_326")).json()["status"] == "processed"
+    refund = {"id": "evt_326_s_r1", "type": "charge.refunded",
+              "data": {"object": {"id": "ch_326", "amount": 1500, "amount_refunded": 1500,
+                                  "payment_intent": "pi_326", "invoice": "in_326", "metadata": {}}}}
+    assert stripe_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    dup = {**refund, "id": "evt_326_s_r2"}
+    assert stripe_post(client, dup).json()["status"] == "processed"  # distinct event id: no double-file
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="stripe").all()
+    assert len(claims) == 1 and claims[0].external_id == "in_326"
+    assert claims[0].status == "unmatched" and claims[0].reason == "refunded_before_paid"
+    t0, month = time.time(), 30 * 86400
+    inv = stripe_invoice("in_326", "sub_326", reason="subscription_create", amount=1500,
+                         start=t0, end=t0 + month, payment_intent="pi_326")
+    assert stripe_post(client, inv).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_326_stripe_pack_refund_before_paid_without_metadata_never_grants(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim
+
+    u = make_user(saas_db, "c23m326spack@example.com")
+    pay = stripe_buy(client, saas_db, "c23m326spack@example.com", kind="pack", slug="pack-60")
+    refund = {"id": "evt_326_sp_r1", "type": "charge.refunded",
+              "data": {"object": {"id": "ch_326p", "amount": 900, "amount_refunded": 900,
+                                  "payment_intent": "pi_326pack", "metadata": {}}}}
+    assert stripe_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="stripe").all()
+    assert len(claims) == 1 and claims[0].external_id == "pi_326pack"
+    assert claims[0].status == "unmatched" and claims[0].reason == "refunded_before_paid"
+    session = {"id": f"evt_{next(_wire)}", "type": "checkout.session.completed",
+               "data": {"object": {"id": pay.provider_order_id, "object": "checkout.session", "mode": "payment",
+                                   "client_reference_id": pay.id, "payment_status": "paid",
+                                   "amount_total": 900, "currency": "usd", "payment_intent": "pi_326pack"}}}
+    assert stripe_post(client, session).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_326_stripe_pack_with_metadata_payment_id_leg_unchanged(client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim
+
+    u = make_user(saas_db, "c23m326smeta@example.com")
+    pay = stripe_buy(client, saas_db, "c23m326smeta@example.com", kind="pack", slug="pack-60")
+    refund = {"id": "evt_326_sm_r1", "type": "charge.refunded",
+              "data": {"object": {"id": "ch_326m", "amount": 900, "amount_refunded": 900,
+                                  "payment_intent": "pi_326meta", "metadata": {"payment_id": pay.id}}}}
+    assert stripe_post(client, refund).json()["status"] == "processed"
+    saas_db.expire_all()
+    # found path unchanged: reverse-on-pending, no tombstone filed
+    assert saas_db.get(Payment, pay.id).status == "refunded"
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(PendingClaim).filter_by(provider="stripe", reason="refunded_before_paid").count() == 0
+    session = {"id": f"evt_{next(_wire)}", "type": "checkout.session.completed",
+               "data": {"object": {"id": pay.provider_order_id, "object": "checkout.session", "mode": "payment",
+                                   "client_reference_id": pay.id, "payment_status": "paid",
+                                   "amount_total": 900, "currency": "usd", "payment_intent": "pi_326meta"}}}
+    assert stripe_post(client, session).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "refunded"
 
