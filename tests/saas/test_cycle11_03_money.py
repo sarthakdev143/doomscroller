@@ -32,6 +32,11 @@
   first charge; pack without metadata.payment_id) files a deduped unmatched tombstone and the later
   paid event (or Razorpay reconcile replay) grants 0; the Stripe pack metadata.payment_id leg stays
   reverse-on-pending -> later paid duplicate.
+* #327 dispute-before-paid on Razorpay (pack + subscription), Dodo (pack + subscription) and Stripe
+  (subscription first charge via a fetched charge, and via a pi-only tombstone when the fetch fails
+  -- invoice.paid then blocks on the pi tombstone too) files a deduped disputed_before_paid unmatched
+  tombstone and the later paid event grants 0; the Stripe pack fetch+metadata found leg stays
+  reverse-on-pending -> disputed -> later paid duplicate.
 """
 from __future__ import annotations
 
@@ -1705,4 +1710,220 @@ def test_326_stripe_pack_with_metadata_payment_id_leg_unchanged(client, core, sa
     saas_db.expire_all()
     assert ledger.balance(saas_db, u.id) == 0
     assert saas_db.get(Payment, pay.id).status == "refunded"
+
+
+# ---- #327 ------------------------------------------------------------------------------------------
+
+def _rzp_dispute(pay_id, dispute_id="disp_327", amount=49900):
+    return {"event": "payment.dispute.created", "payload": {
+        "dispute": {"entity": {"id": dispute_id, "payment_id": pay_id, "amount": amount}},
+        "payment": {"entity": {"id": pay_id, "amount": amount}}}}
+
+
+def _dodo_dispute(pid, dispute_id="dsp_327"):
+    return {"type": "dispute.opened", "data": {"payload_type": "Dispute", "dispute_id": dispute_id,
+                                                "payment_id": pid, "amount": "981", "currency": "USD",
+                                                "dispute_status": "dispute_opened"}}
+
+
+def test_327_rzp_pack_dispute_before_paid_never_grants(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim
+
+    u = make_user(saas_db, "c24m327rp@example.com")
+    pay = _buy_in(client, "c24m327rp@example.com", saas_db, kind="pack", slug="pack-60")
+    event = razorpay.pay(pay.provider_order_id)
+    pid = f"pay_{pay.provider_order_id}"
+    dispute = _rzp_dispute(pid)
+    assert rzp_post(client, dispute, event_id="evt_327_rp_d1").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert rzp_post(client, dispute, event_id="evt_327_rp_d2").json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="razorpay").all()
+    assert len(claims) == 1 and claims[0].external_id == pid
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    assert rzp_post(client, event, event_id="evt_327_rp_paid").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_327_rzp_subscription_dispute_before_first_charge_never_activates(client, core, saas_db, razorpay):
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim, Price, Subscription
+    from saas.models.core import User
+
+    row = saas_db.query(Price).filter_by(item_slug="starter", interval="month", currency="INR").one()
+    row.provider_refs = {"razorpay_plan_id": "plan_327"}
+    saas_db.commit()
+    u = make_user(saas_db, "c24m327rps@example.com")
+    pay = _buy_in(client, "c24m327rps@example.com", saas_db, kind="plan", slug="starter", interval="month")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    ext = sub.provider_subscription_id
+    dispute = _rzp_dispute("pay_327sub", amount=79900)
+    assert rzp_post(client, dispute, event_id="evt_327_rps_d1").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert rzp_post(client, dispute, event_id="evt_327_rps_d2").json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="razorpay").all()
+    assert len(claims) == 1 and claims[0].external_id == "pay_327sub"
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    t0, month = time.time(), 30 * 86400
+    charged = _sub_event("subscription.charged", ext, pay_id="pay_327sub", start=t0, end=t0 + month)
+    assert rzp_post(client, charged, event_id="evt_327_rps_c1").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+
+
+def test_327_dodo_pack_dispute_before_succeeded_never_grants(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Payment, PendingClaim
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c24m327dodo@example.com")
+    h = login(client, "c24m327dodo@example.com")
+    r = client.post("/api/billing/checkout", json={"kind": "pack", "slug": "pack-300"}, headers=h)
+    assert r.status_code == 200, r.text
+    pay = saas_db.get(Payment, r.json()["payment_id"])
+    pid = f"pay_{pay.provider_order_id}"
+    dispute = _dodo_dispute(pid)
+    assert dodo_post(client, dispute).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert dodo_post(client, dispute).json()["status"] == "processed"  # new msg id: no double-file
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="dodo").all()
+    assert len(claims) == 1 and claims[0].external_id == pid
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    ev = dodo_pay(dodo, pay.provider_order_id, amount=pay.amount_minor, tax=81)
+    assert dodo_post(client, ev).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_327_dodo_subscription_dispute_before_first_charge_never_activates(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import PendingClaim, Subscription
+    from saas.models.core import User
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c24m327dodos@example.com")
+    h = login(client, "c24m327dodos@example.com")
+    r = client.post("/api/billing/checkout",
+                    json={"kind": "plan", "slug": "starter", "interval": "month"}, headers=h)
+    assert r.status_code == 200, r.text
+    from saas.models.billing import Payment
+    pay = saas_db.get(Payment, r.json()["payment_id"])
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    pid = f"pay_{pay.provider_order_id}"
+    dispute = _dodo_dispute(pid)
+    assert dodo_post(client, dispute).json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="dodo").all()
+    assert len(claims) == 1 and claims[0].external_id == pid
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    t0 = time.time()
+    ev = dodo_pay(dodo, pay.provider_order_id, amount=pay.amount_minor, tax=81,
+                  sub_ext="sub_327", charge_type="new", start=t0)
+    assert dodo_post(client, ev).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+
+
+def test_327_stripe_first_charge_dispute_before_invoice_paid_never_activates(client, core, saas_db, stripe, monkeypatch):
+    from saas.billing import ledger, providers
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+
+    monkeypatch.setattr(providers.StripeProvider, "fetch_charge",
+                        lambda self, cid: {"id": cid, "payment_intent": "pi_327", "invoice": "in_327",
+                                           "metadata": {}})
+    u = make_user(saas_db, "c24m327stripe@example.com")
+    pay = stripe_buy(client, saas_db, "c24m327stripe@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, stripe_session(pay, sub="sub_327")).json()["status"] == "processed"
+    dispute = {"id": "evt_327_s_d1", "type": "charge.dispute.created",
+               "data": {"object": {"id": "dp_327", "charge": "ch_327",
+                                   "payment_intent": "pi_327", "amount": 1500}}}
+    assert stripe_post(client, dispute).json()["status"] == "processed"
+    saas_db.expire_all()
+    dup = {**dispute, "id": "evt_327_s_d2"}
+    assert stripe_post(client, dup).json()["status"] == "processed"  # distinct event id: no double-file
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="stripe").all()
+    assert len(claims) == 1 and claims[0].external_id == "in_327"
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    t0, month = time.time(), 30 * 86400
+    inv = stripe_invoice("in_327", "sub_327", reason="subscription_create", amount=1500,
+                         start=t0, end=t0 + month, payment_intent="pi_327")
+    assert stripe_post(client, inv).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_327_stripe_first_charge_dispute_fetch_fails_pi_tombstone_blocks_invoice(client, core, saas_db, stripe, monkeypatch):
+    # Reviewer leg: fetch_charge returns None (transient Stripe failure), so the dispute tombstone
+    # can only land under the PaymentIntent; invoice.paid checks the invoice id, so the pi tombstone
+    # must still block activation when the invoice arrives carrying that pi.
+    from saas.billing import ledger, providers
+    from saas.models.billing import Payment, PendingClaim, Subscription
+    from saas.models.core import User
+
+    monkeypatch.setattr(providers.StripeProvider, "fetch_charge", lambda self, cid: None)
+    u = make_user(saas_db, "c24m327sfail@example.com")
+    pay = stripe_buy(client, saas_db, "c24m327sfail@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert stripe_post(client, stripe_session(pay, sub="sub_327f")).json()["status"] == "processed"
+    dispute = {"id": "evt_327_sf_d1", "type": "charge.dispute.created",
+               "data": {"object": {"id": "dp_327f", "charge": "ch_327f",
+                                   "payment_intent": "pi_327f", "amount": 1500}}}
+    assert stripe_post(client, dispute).json()["status"] == "processed"
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="stripe").all()
+    assert len(claims) == 1 and claims[0].external_id == "pi_327f"
+    assert claims[0].status == "unmatched" and claims[0].reason == "disputed_before_paid"
+    t0, month = time.time(), 30 * 86400
+    inv = stripe_invoice("in_327f", "sub_327f", reason="subscription_create", amount=1500,
+                         start=t0, end=t0 + month, payment_intent="pi_327f")
+    assert stripe_post(client, inv).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "incomplete"
+    assert saas_db.get(User, u.id).plan_slug == "free"
+    assert saas_db.get(Payment, pay.id).status == "pending"
+
+
+def test_327_stripe_pack_fetch_metadata_dispute_leg_unchanged(client, core, saas_db, stripe, monkeypatch):
+    from saas.billing import ledger, providers
+    from saas.models.billing import Payment, PendingClaim
+
+    u = make_user(saas_db, "c24m327smeta@example.com")
+    pay = stripe_buy(client, saas_db, "c24m327smeta@example.com", kind="pack", slug="pack-60")
+    monkeypatch.setattr(providers.StripeProvider, "fetch_charge",
+                        lambda self, cid, pid=pay.id: {"id": cid, "payment_intent": "pi_327meta",
+                                                       "metadata": {"payment_id": pid}})
+    dispute = {"id": "evt_327_sm_d1", "type": "charge.dispute.created",
+               "data": {"object": {"id": "dp_327m", "charge": "ch_327m",
+                                   "payment_intent": "pi_327meta", "amount": 900}}}
+    assert stripe_post(client, dispute).json()["status"] == "processed"
+    saas_db.expire_all()
+    # found path unchanged: reverse-on-pending -> disputed, no tombstone filed
+    assert saas_db.get(Payment, pay.id).status == "disputed"
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.query(PendingClaim).filter_by(provider="stripe").count() == 0
+    session = {"id": f"evt_{next(_wire)}", "type": "checkout.session.completed",
+               "data": {"object": {"id": pay.provider_order_id, "object": "checkout.session", "mode": "payment",
+                                   "client_reference_id": pay.id, "payment_status": "paid",
+                                   "amount_total": 900, "currency": "usd", "payment_intent": "pi_327meta"}}}
+    assert stripe_post(client, session).json()["status"] == "duplicate"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Payment, pay.id).status == "disputed"
 

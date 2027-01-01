@@ -84,25 +84,29 @@ def claim_key(full: str) -> str:
 
 
 def refunded_before_paid(db: Session, provider: str, *refs) -> bool:
-    """#326: was this provider ref already refunded before it was ever paid? (unmatched tombstone)"""
+    """#326/#327: was this provider ref refunded (#326) or disputed (#327) before it was ever
+    paid? (unmatched tombstone). Both reasons block fulfilment; the parallel dispute reason
+    keeps chargebacks operator-distinguishable from refunds on the PendingClaim row."""
     keys = [claim_key(str(r)) for r in refs if r]
     return bool(keys) and db.query(PendingClaim.id).filter(PendingClaim.provider == provider,
                                                           PendingClaim.external_id.in_(keys),
                                                           PendingClaim.status == "unmatched",
-                                                          PendingClaim.reason == "refunded_before_paid").first() is not None
+                                                          PendingClaim.reason.in_(
+                                                              ("refunded_before_paid", "disputed_before_paid"))).first() is not None
 
 
 def file_refund_tombstone(db: Session, provider: str, ref: str, *, event_type: str, payload: dict,
-                          email: str = "") -> PendingClaim:
+                          email: str = "", reason: str = "refunded_before_paid") -> PendingClaim:
     """#326: deduped unmatched tombstone under the exact key fulfilment will store/look up, so the
-    later paid event grants nothing. "unmatched" is never replay-credited (cf. BMC #323)."""
+    later paid event grants nothing. "unmatched" is never replay-credited (cf. BMC #323).
+    #327: dispute misses file through here with reason="disputed_before_paid"."""
     ext = claim_key(str(ref))
     claim = db.query(PendingClaim).filter(PendingClaim.provider == provider,
                                           PendingClaim.external_id == ext).one_or_none()
     if claim is None:
         claim = PendingClaim(provider=provider, external_id=ext,
                              email=str(email or "").strip().lower()[:320], event_type=event_type[:60],
-                             payload=payload or {}, status="unmatched", reason="refunded_before_paid")
+                             payload=payload or {}, status="unmatched", reason=reason)
         db.add(claim)
         db.flush()
     return claim

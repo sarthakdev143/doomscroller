@@ -263,6 +263,13 @@ def _stripe_invoice_paid(db: Session, obj: dict, created=None) -> tuple[str, str
                     sub.provider_subscription_id = ext_id
     if sub is None:
         raise RetryLater("subscription not linked yet")
+    # #327: a pre-invoice dispute (or #326 refund) whose charge fetch carried no invoice id files
+    # its tombstone under the PaymentIntent alone, while record_subscription_payment checks only the
+    # invoice refs below -- so a pi tombstone for this invoice's pi must block activation here too.
+    _pi = obj.get("payment_intent")
+    _pi = _pi.get("id") if isinstance(_pi, dict) else _pi
+    if _pi and service.refunded_before_paid(db, "stripe", str(_pi)):
+        return "duplicate", sub.id
     # #209 review: a delayed older invoice still records money/credits, but never rewrites the newer
     # status/cancel snapshot or rewinds a newer period. #223: a stale update/cycle records money only —
     # it never migrates the plan or trims/grants credits (the newer event already did that).
@@ -439,12 +446,29 @@ def _stripe_charge_refunded(db: Session, obj: dict) -> tuple[str, str]:
 def _stripe_dispute_created(db: Session, obj: dict) -> tuple[str, str]:
     charge: dict = {"payment_intent": obj.get("payment_intent"), "id": obj.get("charge")}
     payment = _stripe_find_payment_for_charge(db, charge) if charge.get("payment_intent") else None
+    fetched = None
     if payment is None and obj.get("charge"):
         fetched = providers.StripeProvider().fetch_charge(str(obj["charge"]))
         if fetched:
             payment = _stripe_find_payment_for_charge(db, fetched)
     if payment is None:
         compat.log_event(db, "chargeback_unmatched", "critical", detail={"provider": "stripe", "dispute": obj.get("id")})
+        # #327: tombstone under the key fulfilment stores/looks up (invoice id for subscription
+        # charges, else the PaymentIntent), mirroring the refund leg incl. fetched-charge fields
+        # when the fetch returned a charge but the lookup still missed, so later paid grants 0.
+        inv = pi = None
+        for src in ((fetched, obj) if fetched else (obj,)):
+            if inv is None:
+                v = src.get("invoice")
+                inv = v.get("id") if isinstance(v, dict) else v
+            if pi is None:
+                v = src.get("payment_intent")
+                pi = v.get("id") if isinstance(v, dict) else v
+        if inv or pi:
+            payload = {**obj, "fetched_charge": fetched} if fetched else obj
+            claim = service.file_refund_tombstone(db, "stripe", str(inv or pi), event_type="charge.dispute.created",
+                                                  payload=payload, reason="disputed_before_paid")
+            return "processed", claim.id
         return "ignored", "no matching payment"
     out = service.reverse_payment(db, payment, reason="chargeback", ref=str(obj.get("id")))
     return "processed", f"{payment.id} reversed {out['reversed']}"
@@ -609,9 +633,18 @@ def _rp_refund(db: Session, payload: dict) -> tuple[str, str]:
 
 def _rp_dispute(db: Session, payload: dict) -> tuple[str, str]:
     dispute = _rp_entity(payload, "dispute")
-    payment = _rp_payment_for(db, dispute.get("payment_id") or _rp_entity(payload, "payment").get("id"))
+    pay = _rp_entity(payload, "payment")
+    key = dispute.get("payment_id") or pay.get("id")
+    payment = _rp_payment_for(db, key)
     if payment is None:
         compat.log_event(db, "chargeback_unmatched", "critical", detail={"provider": "razorpay", "dispute": dispute.get("id")})
+        # #327: tombstone under the provider payment id fulfilment stores/looks up, so the later
+        # paid event grants 0 (mirrors the #326 refund leg).
+        if key:
+            claim = service.file_refund_tombstone(db, "razorpay", str(key), event_type="payment.dispute.created",
+                                                  payload=payload, email=pay.get("email") or "",
+                                                  reason="disputed_before_paid")
+            return "processed", claim.id
         return "ignored", "no matching payment"
     out = service.reverse_payment(db, payment, reason="chargeback", ref=str(dispute.get("id")))
     return "processed", f"{payment.id} reversed {out['reversed']}"
@@ -940,6 +973,14 @@ def _dodo_dispute(db: Session, data: dict) -> tuple[str, str]:
     if payment is None:
         compat.log_event(db, "chargeback_unmatched", "critical", detail={"provider": "dodo",
                                                                           "dispute": data.get("dispute_id")})
+        # #327: tombstone under the payment id fulfilment stores/looks up, so the later
+        # payment.succeeded grants 0 (mirrors the #326 refund leg).
+        if data.get("payment_id"):
+            claim = service.file_refund_tombstone(
+                db, "dodo", str(data["payment_id"]),
+                event_type="dispute.lost" if str(data.get("dispute_status") or "").endswith("lost") else "dispute.opened",
+                payload=data, email=_get(data, "customer", "email") or "", reason="disputed_before_paid")
+            return "processed", claim.id
         return "ignored", "no matching payment"
     out = service.reverse_payment(db, payment, reason="chargeback", ref=str(data.get("dispute_id")))
     return "processed", f"{payment.id} reversed {out['reversed']}"
