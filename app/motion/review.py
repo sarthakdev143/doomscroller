@@ -242,7 +242,8 @@ def rewrite(script: dict, beat_id: str, *, topic: str, lang: str, tone: str) -> 
                                         beats=json.dumps(current, ensure_ascii=False)), size=ai.SMALL)
     reply = reply if isinstance(reply, dict) else {}
     new = reply.get("beat")
-    if not isinstance(new, dict) or ("say" in new and not isinstance(new["say"], str)):
+    if (not isinstance(new, dict) or ("say" in new and not isinstance(new["say"], str))
+            or not any(k in old and k not in _FIXED for k in new)):
         return None
     try:
         out, moved = rebuild(script, [{**b, **new, "id": b["id"]} if b["id"] == beat_id else b for b in current])
