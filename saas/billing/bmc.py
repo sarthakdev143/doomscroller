@@ -279,10 +279,13 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     # (claim_pending replays through here too). "duplicate" mirrors the payment duplicate above: it is the
     # replay-safe vocabulary -- claim_pending consumes the row without crediting instead of re-looping it.
     # The void pair covers a claim voided by a refund that raced a claim_pending snapshot (#322 path).
-    prior = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
-                                          PendingClaim.external_id == service.claim_key(external)).one_or_none()
-    if prior is not None and (prior.status, prior.reason) in (
-            ("unmatched", "refunded_before_purchase"), ("void", "refunded before it was claimed")):
+    def _refunded_before_purchase() -> bool:
+        prior = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
+                                              PendingClaim.external_id == service.claim_key(external)).one_or_none()
+        return prior is not None and (prior.status, prior.reason) in (
+            ("unmatched", "refunded_before_purchase"), ("void", "refunded before it was claimed"))
+
+    if _refunded_before_purchase():
         return "duplicate", external
     items, bad = map_extras(db, data)
     if bad:
@@ -313,6 +316,8 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
                .order_by(Payment.created_at).first())
     payment = pending or Payment(user_id=user.id, provider="bmc", kind="pack", item_slug=pack.slug, interval="once",
                                  currency=charge_currency, tier=price.tier, status="pending")
+    saved = (payment.provider_order_id, payment.currency, payment.amount_minor,
+             payment.list_amount_minor, payment.credits, payment.status) if pending is not None else None
     payment.provider_order_id = external
     payment.currency = charge_currency
     payment.amount_minor = expected_total
@@ -321,6 +326,17 @@ def one_off(db: Session, etype: str, data: dict, user: Optional[User] = None) ->
     if pending is None:
         db.add(payment)
     db.flush()
+    # #324: a tombstone may have landed during map_extras/find_verified_user, after the check above
+    # (cross-table: no unique saves the verified path). Recheck before granting; undo the pending
+    # mutation so the caller transaction commits no orphaned/mutated Payment.
+    if _refunded_before_purchase():
+        if pending is None:
+            db.delete(payment)
+        else:
+            (payment.provider_order_id, payment.currency, payment.amount_minor,
+             payment.list_amount_minor, payment.credits, payment.status) = saved
+        db.flush()
+        return "duplicate", external
     if not service._mark_paid(db, payment, str(data.get("transaction_id") or external)):
         return "duplicate", payment.id
     ledger.grant(db, user.id, payment.credits, kind="purchase", idempotency_key=f"purchase:{payment.id}",
