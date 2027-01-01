@@ -214,15 +214,17 @@ def _paid_stale(sub: Subscription, created, period_end=None) -> bool:
     """#223/#231: a paid invoice/charge is stale against the paid-grant watermark only; a newer
     snapshot event that granted nothing never makes a later-delivered renewal/switch stale. The one
     snapshot case kept (#209): an invoice older than a newer snapshot that would rewind the newer paid
-    period stays money-only. #233: money events with no timestamp keep the legacy unordered record path
-    (captured money must still be recorded; existing providers/tests omit timestamps on charges)."""
+    period stays money-only. #336: in that snapshot window an unknown period end also stays money-only
+    (it never proves the period extends the current one, BMC #280 shape); a fresh event above both
+    watermarks keeps the trusted synthesis path. #233: money events with no timestamp keep the legacy
+    unordered record path (captured money must still be recorded; existing providers/tests omit them)."""
     if created is None:
         return False
     if sub.last_event_at is not None and created < sub.last_event_at:
         return True
     return (sub.last_snapshot_at is not None and created < sub.last_snapshot_at
-            and period_end is not None and sub.current_period_end is not None
-            and period_end < sub.current_period_end)
+            and (period_end is None or (sub.current_period_end is not None
+                                         and period_end < sub.current_period_end)))
 
 
 def _stripe_invoice_plan_price(obj: dict) -> tuple[Optional[int], Optional[str]]:
