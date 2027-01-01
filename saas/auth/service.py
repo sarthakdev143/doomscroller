@@ -859,6 +859,9 @@ def _shrink_bound(text: str, lo: int, hi: int) -> int:
 _LOCAL_RUN_RE = re.compile(r"[\x80-\U0010ffffA-Za-z0-9_!#$%&'*+/=?^`{|}~.-]*")
 _NONASCII_RUN_RE = re.compile(r"[^\x00-\x7f]+")
 _RUN_OR_END_RE = re.compile(r"[^\x00-\x7f]+|[@ \t\n\r\x0b\x0c]")
+# #319: final-label tail past a TLD match that stopped at a digit (jos1), then
+# a single ASCII dot, then an ideographic dot opening the closer run.
+_LABEL_TAIL_DOT_RE = re.compile(r"[A-Za-z0-9]*\.(?=[。．｡])")
 
 
 def _token_at(text: str, s: int, dom_cache: Optional[dict] = None) -> Optional[tuple[int, int, int]]:
@@ -1039,7 +1042,8 @@ def _email_spans(text: str, canon: str):
             elif lb > at + 1 and text[lb - 1] == "." \
                     and any(c.isalpha() for c in text[lb:e]) \
                     and (any(text.find(d, at + 1, lb - 1) >= 0 for d in "。．｡")
-                         or (e < n and text[e] in "。．｡"
+                         or (e < n and (text[e] in "。．｡"
+                                        or _LABEL_TAIL_DOT_RE.match(text, e))
                              and any(text.find(d, at + 1, lb - 1) >= 0 for d in ".。．｡"))):
                 # #315: ASCII dot before the final label must not reset frag0 past a
                 # letter segment when a completed domain precedes that label via a
@@ -1047,6 +1051,9 @@ def _email_spans(text: str, canon: str):
                 # closer run at e opens with an ideographic dot after an earlier
                 # separator (com123.jos。💩 adjacent closer, mirroring the #305
                 # ideographic branch above). Pure-ASCII com123.jos💩 keeps frag0=e.
+                # #319: same when a single trailing ASCII dot sits between the
+                # label and that closer (com123.jos.。给; com123.jos1.。给 has
+                # the TLD match stopped at the digit, e inside the label).
                 frag0 = lb
             for m in _RUN_OR_END_RE.finditer(text, e):
                 if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
