@@ -7,6 +7,7 @@ a missing number or a 60-character label it cannot fit.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Optional
 
 # Stdlib only at import (the AI client loads in `write`): the SaaS web process validates scripts with this module.
@@ -85,7 +86,11 @@ unit, max 12 characters ("-89.2°C")."""
 
 def _text(raw: object, limit: int) -> str:
     clean = " ".join(str(raw or "").replace("#", " ").split())
-    return clean if len(clean) <= limit else clean[:limit].rsplit(" ", 1)[0]
+    out = clean if len(clean) <= limit else clean[:limit].rsplit(" ", 1)[0]
+    # Cf-only content is blank for gate purposes (#330): format chars survive .split() but render invisible, so
+    # judge blankness on a Cf-stripped copy of the returned text; mixed visible+Cf is returned unchanged
+    # (ZWJ/ZWNJ shaping inside real words must survive verbatim).
+    return out if any(unicodedata.category(c) != "Cf" and not c.isspace() for c in out) else ""
 
 
 def _number(raw: object) -> Optional[float]:
@@ -184,7 +189,8 @@ def clean(template: str, reply: object) -> Optional[dict]:
         items = sorted(_items(reply.get("items"), _ranked), key=lambda it: it["value"])
         if len(items) < 3:
             return None
-        extra = {k: reply[k] for k in ("model",) if isinstance(reply.get(k), str) and reply[k]}
+        model = _text(reply.get("model"), 24) if isinstance(reply.get("model"), str) else ""
+        extra = {"model": model} if model else {}
         measure = _text(reply.get("measure"), 24) if isinstance(reply.get("measure"), str) else ""
         if measure:  # blank-after-strip drops the key (the renderer then falls back to the model's own
             extra["measure"] = measure  # dimension); any other truthy value still ≠ "volume" -> linear

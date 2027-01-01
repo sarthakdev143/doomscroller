@@ -694,6 +694,65 @@ def test_limits_match_what_clean_keeps():
         assert len(facts["scenes"][0][k]) <= review.LIMITS["facts"][k], k
 
 
+def test_format_char_only_labels_are_blank_but_mixed_visible_text_survives():
+    """#330: Cf-only (ZWSP/BOM/ZWNJ/ZWJ/WJ/SHY/MVS/ISP) strings bypass every blank gate in script._text, render
+    blank and are uneditable in review (series/frames appear in no beat). They must clean to "" so the existing
+    gates drop the row/frame/beat exactly as Zs-only already does — but Cf inside visible text (ZWJ/ZWNJ shaping,
+    trailing ZWSP) must survive verbatim. Script-level model must be _text-bounded like item-level."""
+    from app.motion import script
+
+    cf_chars = ("\u200b", "\ufeff", "\u200c", "\u200d", "\u2060", "\u00ad", "\u180e", "\u2063")
+
+    items = [{"name": n, "value": v, "say": f"{n} say"} for n, v in (("A", 1), ("B", 2), ("C", 3))]
+    base = {"title": "T", "unit": "u", "hook": "h", "outro": "o", "items": items}
+    race = {"title": "T", "unit": "u", "hook": "h", "outro": "o",
+            "series": [{"name": "A"}, {"name": "B"}, {"name": "C"}],
+            "frames": [{"label": "1950", "values": [1, 2, 3]}, {"label": "2000", "values": [4, 5, 6]}],
+            "beats": [{"say": "b1"}]}
+    for cf in cf_chars:
+        assert script._text(cf, 10) == "" and script._text(f" {cf} {cf} ", 10) == "", repr(cf)
+        assert script._text(cf * 20 + " visible", 10) == "", repr(cf)  # visible past the limit is truncated away
+        # series name drop-row
+        out = script.clean("barrace", {**race, "series": [{"name": cf}, *race["series"]]})
+        assert [s["name"] for s in out["series"]] == ["A", "B", "C"], repr(cf)
+        # frame label drop-frame
+        out = script.clean("barrace", {**race, "frames": [{"label": "1900", "values": [0, 0, 0]},
+                                                          {"label": cf, "values": [9, 9, 9]}, *race["frames"]]})
+        assert [f["label"] for f in out["frames"]] == ["1900", "1950", "2000"], repr(cf)
+        # beats say: all-Cf beats fail safe, a Cf beat among visible ones is dropped
+        assert script.clean("barrace", {**race, "beats": [{"say": cf}]}) is None, repr(cf)
+        assert script.lines(script.clean("barrace", {**race, "beats": [{"say": cf}, {"say": "b1"}]})) == ["h", "b1", "o"]
+        # ranking item name+say drop the item; Cf-only hook fails safe
+        bad = {"name": cf, "value": 9, "say": "bad say"}
+        assert [i["name"] for i in script.clean("ranking", {**base, "items": [*items, bad]})["items"]] == ["A", "B", "C"]
+        assert [i["name"] for i in script.clean("ranking", {**base, "items": [*items, {**bad, "name": "Bad", "say": cf}]})["items"]] == ["A", "B", "C"]
+        assert script.clean("ranking", {**base, "hook": cf}) is None, repr(cf)
+        # script-level model: blank/Cf-only drops the key; 5000 chars bounded to 24; valid key kept (bounded)
+        assert "model" not in script.clean("ranking", {**base, "model": cf}), repr(cf)
+        assert "model" not in script.clean("sizes", {**base, "model": cf}), repr(cf)
+
+    # Zs-only unchanged: whitespace-only still drops series row (pre-existing behaviour)
+    assert script._text("   ", 10) == ""
+    assert [s["name"] for s in script.clean("barrace", {**race, "series": [{"name": "   "}, *race["series"]]})["series"]] == ["A", "B", "C"]
+
+    # mixed visible+Cf preserved verbatim (no blanket Cf-strip of stored text)
+    zwj_word, zwnj_word = "A\u200dB", "A\u200cB"
+    out = script.clean("barrace", {**race, "series": [{"name": zwj_word}, {"name": "B"}, {"name": "C"}],
+                                   "frames": [{"label": "1950\u200b", "values": [1, 2, 3]}, race["frames"][1]],
+                                   "beats": [{"say": zwnj_word}]})
+    assert out["series"][0]["name"] == zwj_word and out["frames"][0]["label"] == "1950\u200b"
+    assert script.lines(out) == ["h", zwnj_word, "o"]
+    mixed = script.clean("ranking", {**base, "items": [{**items[0], "name": zwj_word, "say": f"x\u200b"}, *items[1:]]})
+    assert mixed["items"][0]["name"] == zwj_word and mixed["items"][0]["say"] == "x\u200b"
+
+    # script-level model bounded like item-level (24)
+    assert "model" not in script.clean("ranking", {**base, "model": "   "})
+    long_model = script.clean("ranking", {**base, "model": "x" * 5000})
+    assert len(long_model["model"]) == 24 and set(long_model["model"]) == {"x"}
+    assert script.clean("ranking", {**base, "model": " satellite "})["model"] == "satellite"
+    assert "model" not in script.clean("ranking", base)
+
+
 def test_a_story_edit_changes_words_not_its_shot_plan():
     from app.motion import review
 
