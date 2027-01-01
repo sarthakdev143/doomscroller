@@ -13,7 +13,7 @@ import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { canonicalIp, hmacHex, verifyHmacHex } from "../src/crypto.js";
-import { forwardHeaders } from "../src/proxy.js";
+import { forwardHeaders, visitorCountry } from "../src/proxy.js";
 import { BMC_SECRET, EDGE_SECRET, PUBLIC, RELAY_TOKEN, disposeAll, makeMf, migrate } from "./helpers.mjs";
 
 const vectors = JSON.parse(readFileSync(new URL("./vectors.json", import.meta.url), "utf8"));
@@ -143,8 +143,10 @@ describe("app proxy", () => {
 
   test("the visitor's country goes to the app as X-DS-Client-Country (billing prices in it); a client's copy never does", async () => {
     laptop.requests.length = 0;
+    // cf.country:"" pins the header-only case (#320): with no cf option Miniflare supplies a runtime
+    // default country (fetched cf.json, or the US fallback under NODE_ENV=test), which cf-first would sign.
     await (await mf.dispatchFetch(`${PUBLIC}/app/billing`, {
-      headers: { ...BROWSER, "CF-IPCountry": "IN", "X-DS-Client-Country": "US" },
+      headers: { ...BROWSER, "CF-IPCountry": "IN", "X-DS-Client-Country": "US" }, cf: { country: "" },
     })).text();
     let r = laptop.requests.at(-1);
     assert.equal(rawCount(r, "x-ds-client-country"), 1);
@@ -166,6 +168,10 @@ describe("app proxy", () => {
       })).text();
       r = laptop.requests.at(-1);
       assert.equal(r.headers["x-ds-client-country"], undefined, unknown);
+    }
+    // No-cf-country fallback pinned without the runtime (#320): absent/empty cf.country uses the header.
+    for (const cf of [undefined, {}, { country: "" }]) {
+      assert.equal(visitorCountry({ cf, headers: new Headers({ "CF-IPCountry": "IN" }) }), "IN", JSON.stringify(cf));
     }
   });
 
