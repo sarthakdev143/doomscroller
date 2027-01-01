@@ -414,6 +414,16 @@ def _stripe_charge_refunded(db: Session, obj: dict) -> tuple[str, str]:
     payment = _stripe_find_payment_for_charge(db, obj)
     if payment is None:
         compat.log_event(db, "refund_unmatched", "high", detail={"provider": "stripe", "charge": obj.get("id")})
+        # #326: tombstone under the key fulfilment stores/looks up (invoice id for subscription
+        # charges, else the PaymentIntent a pack fulfilment stores), so the later paid event grants 0.
+        inv = obj.get("invoice")
+        inv = inv.get("id") if isinstance(inv, dict) else inv
+        pi = obj.get("payment_intent")
+        pi = pi.get("id") if isinstance(pi, dict) else pi
+        if inv or pi:
+            claim = service.file_refund_tombstone(db, "stripe", str(inv or pi), event_type="charge.refunded",
+                                                  payload=obj)
+            return "processed", claim.id
         return "ignored", "no matching payment"
     refunded = int(obj.get("amount_refunded") or 0)
     key = f"{obj.get('id') or ''}:{refunded}"
@@ -572,6 +582,13 @@ def _rp_refund(db: Session, payload: dict) -> tuple[str, str]:
     payment = _rp_payment_for(db, refund.get("payment_id") or pay.get("id"))
     if payment is None:
         compat.log_event(db, "refund_unmatched", "high", detail={"provider": "razorpay", "refund": refund.get("id")})
+        # #326: tombstone under the provider payment id fulfilment stores/looks up, so the later
+        # paid event (webhook or reconcile) grants 0. No link id exists in any in-repo refund shape.
+        key = refund.get("payment_id") or pay.get("id")
+        if key:
+            claim = service.file_refund_tombstone(db, "razorpay", str(key), event_type="refund.processed",
+                                                  payload=payload, email=pay.get("email") or "")
+            return "processed", claim.id
         return "ignored", "no matching payment"
     # #227: honor refund_ids even when the payment snapshot carries amount_refunded; the same refund
     # arrives under both payment.refunded and refund.processed with distinct event ids.
@@ -898,6 +915,13 @@ def _dodo_refund(db: Session, data: dict) -> tuple[str, str]:
     payment = _dodo_paid(db, data.get("payment_id"))
     if payment is None:
         compat.log_event(db, "refund_unmatched", "high", detail={"provider": "dodo", "refund": data.get("refund_id")})
+        # #326: tombstone under the payment id fulfilment stores/looks up, so the later
+        # payment.succeeded grants 0. No checkout_session_id exists in any in-repo refund shape.
+        if data.get("payment_id"):
+            claim = service.file_refund_tombstone(db, "dodo", str(data["payment_id"]),
+                                                  event_type="refund.succeeded", payload=data,
+                                                  email=_get(data, "customer", "email") or "")
+            return "processed", claim.id
         return "ignored", "no matching payment"
     seen = list((payment.meta or {}).get("refund_ids", []))
     if data.get("refund_id") in seen:
