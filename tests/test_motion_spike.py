@@ -85,6 +85,39 @@ def test_new_templates_validate_their_scene_data():
     assert script.clean("nope", {"title": "T"}) is None
 
 
+def test_barrace_junk_frames_blank_emoji_and_ranking_measure_do_not_persist():
+    """#328: invisible barrace values (junk/negative/blank label) must drop the whole frame — a frame's
+    values align by index to series, so dropping one value would shift every later bar; a provider 0 stays
+    0.0. A blank series emoji drops the key, not the row (the row's values sit in every frame by index)."""
+    race = {"title": "T", "unit": "u", "hook": "h", "outro": "o",
+            "series": [{"name": "A", "emoji": "🙂"}, {"name": "B", "emoji": "   "}, {"name": "C", "emoji": "#"}],
+            "frames": [{"label": "1950", "values": [0, 2, 3]},
+                       {"label": "1960", "values": ["n/a", 2, 3]},
+                       {"label": "1970", "values": [-5, 2, 3]},
+                       {"label": "   ", "values": [1, 2, 3]},
+                       {"label": "1980", "values": [None, 2, 3]},
+                       {"label": "1990", "values": ["4", "5x", 6, "junk-extra"]},
+                       {"label": "2000", "values": [7, 8, 9]}],
+            "beats": [{"say": "b1"}]}
+    out = script.clean("barrace", race)
+    assert [f["label"] for f in out["frames"]] == ["1950", "1990", "2000"]
+    assert [f["values"] for f in out["frames"]] == [[0.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
+    assert [s["name"] for s in out["series"]] == ["A", "B", "C"]
+    assert out["series"][0]["emoji"] == "🙂" and "emoji" not in out["series"][1] and "emoji" not in out["series"][2]
+    thin = {**race, "frames": race["frames"][:2]}  # the junk frame drops, leaving <2 frames
+    assert script.clean("barrace", thin) is None
+    items = [{"name": n, "value": v, "say": n} for n, v in (("A", 1), ("B", 2), ("C", 3))]
+    base = {"title": "T", "unit": "u", "hook": "h", "outro": "o", "items": items}
+    assert "measure" not in script.clean("ranking", {**base, "measure": "   "})
+    long = script.clean("ranking", {**base, "measure": "x" * 5000})
+    assert len(long["measure"]) == 24 and set(long["measure"]) == {"x"}  # bounded like unit/model; still non-"volume"
+    assert script.clean("ranking", {**base, "measure": "  volume  "})["measure"] == "volume"
+    assert script.clean("ranking", {**base, "measure": "linear"})["measure"] == "linear"
+    assert script.clean("ranking", {**base, "measure": "bogus"})["measure"] == "bogus"  # truthy non-volume -> linear
+    assert "measure" not in script.clean("ranking", {**base, "measure": 123})
+    assert "measure" not in script.clean("ranking", base)
+
+
 def test_overlap_gate_catches_band_safe_area_and_collisions():
     from app.motion import quality
     band = quality.LAYOUT["band"]
