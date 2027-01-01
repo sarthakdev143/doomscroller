@@ -50,6 +50,11 @@ router = APIRouter(route_class=ApiRoute)
 ONE_OFF = ("donation.created", "extra_purchase.created")
 REFUNDS = ("donation.refunded", "extra_purchase.refunded")
 MEMBERSHIP = ("membership.started", "membership.updated", "membership.cancelled", "membership.paused")
+# #309: parseable-but-implausible period dates (negative epoch / year-0001 ISO) must defer like garbage
+# instead of granting an ancient period. BMC launched in 2019 and every fixture is post-2000, so
+# 2000-01-01 UTC is a generous lower bound. Applied at period start/end only (not to_dt-wide), so
+# `created` ordering for stale detection is untouched.
+MIN_PLAUSIBLE_PERIOD = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 
 # ---- parsing helpers ------------------------------------------------------------------------------
@@ -85,6 +90,10 @@ def to_dt(ts: Any):
                     return None
                 if parsed.tzinfo is None:
                     parsed = parsed.replace(tzinfo=timezone.utc)
+                try:  # #310 review: an offset ISO at the ceiling (9999…-14:00) is unrepresentable in UTC
+                    parsed = parsed.astimezone(timezone.utc)
+                except (OverflowError, ValueError):
+                    return None
                 return parsed.replace(microsecond=0)
     else:
         try:
@@ -319,6 +328,10 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     status = str(data.get("status") or "").lower()
     start, end = to_dt(data.get("current_period_start")), to_dt(data.get("current_period_end"))
     created_dt = to_dt(created)
+    if start is not None and start < MIN_PLAUSIBLE_PERIOD:
+        start = None  # #309: implausible ancient start -> the #301 defer below, never a grant
+    if end is not None and end < MIN_PLAUSIBLE_PERIOD:
+        end = None  # #309: an ancient end proves nothing; fresh synthesis / stale money-only handles None
 
     # #149: signed `created` orders lifecycle snapshots; an older snapshot never mutates the subscription.
     # #272: a stale paid membership is never ignored — it still routes through duplicate/terminal/money paths.
@@ -395,6 +408,18 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
         # replays "pending" rows, so this never re-grants); the well-formed epoch event still
         # processes normally and grants exactly once.
         return _defer(db, etype, external, data, "missing_or_unparseable_period_start")
+    if not stale:
+        # #310: a fresh Dec-9999 start makes service's missing-end synthesis (add_months) overflow at
+        # the datetime ceiling -> HTTP 500 poison loop, money unrecorded. Defer unmatched like #301
+        # (before any sub/payment mutation); stale events instead go money-only below (#280). A yearly
+        # start also needs add_months(start, 1) for next_grant_at in service.
+        try:
+            if end is None:
+                service.add_months(start, 12 if price.interval == "year" else 1)
+            if price.interval == "year":
+                service.add_months(start, 1)
+        except (OverflowError, ValueError):
+            return _defer(db, etype, external, data, "period_end_out_of_range")
     if sub is not None and service.existing_payment_for_ref(db, "bmc", external) is not None:
         if stale:
             # #149/#272: already recorded; an older event never rewrites the newer snapshot's flags.
@@ -452,6 +477,22 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
                  .filter(Subscription.user_id == sub.user_id, Subscription.id != sub.id,
                          Subscription.status.in_(("active", "past_due"))).first())
         if other is not None:
+            # #311: parity with #206 (service.record_subscription_payment) — captured money on a second
+            # active subscription files a deduped operator claim + high event, never an invisible reject.
+            ext = f"subdup:{external}"[:160]
+            if db.query(PendingClaim.id).filter(PendingClaim.provider == "bmc",
+                                                PendingClaim.external_id == ext).first() is None:
+                owner = db.get(User, sub.user_id)
+                db.add(PendingClaim(provider="bmc", external_id=ext,
+                                    email=str(owner.email or "").strip().lower()[:320] if owner is not None else "",
+                                    event_type="subscription_payment_rejected",
+                                    payload={"sub_id": sub.id, "provider_subscription_id": sub.provider_subscription_id,
+                                             "provider_ref": external, "amount_minor": reported,
+                                             "currency": currency or charge_currency},
+                                    status="unmatched", reason="duplicate_active_subscription"))
+                compat.log_event(db, "payment_rejected_duplicate_subscription", "high", user_id=sub.user_id,
+                                 detail={"provider": "bmc", "sub": sub.id, "ref": external,
+                                         "other_sub": other[0], "amount_minor": reported})
             return "rejected", sub.id  # #146: never migrate/activate a second concurrent subscription
     # #272/#280: a paid event older than a newer snapshot grants its period/credits only when that snapshot
     # just toggled flags on an active same-plan sub; an ended/paused/different-plan sub, an older period, or an
@@ -463,18 +504,22 @@ def membership(db: Session, etype: str, data: dict, user: Optional[User] = None,
     # plus 2 days slack: BMC monthly periods are start+30d (fixtures) while a calendar month is
     # 28-31d, so +2d covers month-end/February variance (Jan 31 + 30d = add_months + 2d at most).
     # Otherwise money-only. Fresh/non-stale stays provider-trusted.
-    stale_money_only = stale and not (
-        sub.status == "active"
-        and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
-        and start is not None
-        and end is not None
-        and sub.current_period_start is not None
-        and sub.current_period_end is not None
-        and start >= sub.current_period_start
-        and start >= sub.current_period_end
-        and start <= sub.current_period_end + timedelta(days=2)
-        and start < end
-        and end <= service.add_months(start, 12 if price.interval == "year" else 1) + timedelta(days=2))
+    try:
+        stale_grant = stale and (
+            sub.status == "active"
+            and (sub.plan_slug, sub.interval) == (plan.slug, price.interval)
+            and start is not None
+            and end is not None
+            and sub.current_period_start is not None
+            and sub.current_period_end is not None
+            and start >= sub.current_period_start
+            and start >= sub.current_period_end
+            and start <= sub.current_period_end + timedelta(days=2)
+            and start < end
+            and end <= service.add_months(start, 12 if price.interval == "year" else 1) + timedelta(days=2))
+    except (OverflowError, ValueError):
+        stale_grant = False  # #310: year-9999 bound arithmetic overflow -> money-only, never a 500
+    stale_money_only = stale and not stale_grant
     # #275: membership.updated as the first paid event settles the checkout intent row when it matches
     # the mapped plan; a different-plan update records its own row and supersedes the intent row.
     intent = None

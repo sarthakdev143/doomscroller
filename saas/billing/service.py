@@ -597,7 +597,16 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                 user.plan_slug if user.plan_slug == "free" else None)  # Dodo on_hold dropped the plan to free
     now = utcnow()
     start = period_start or now
-    end = period_end or add_months(start, 12 if sub.interval == "year" else 1)
+    try:
+        end = period_end or add_months(start, 12 if sub.interval == "year" else 1)
+        next_grant = add_months(start, 1) if sub.interval == "year" else None
+    except (OverflowError, ValueError):
+        # #310: a provider date at the datetime ceiling (year 9999) overflows synthesis; the payment
+        # above is already marked paid, so record it money-only (credits=0) instead of raising a 500
+        # that would roll back and poison-loop the webhook. BMC fresh events defer earlier (bmc.py).
+        payment.credits = 0
+        db.flush()
+        return "rejected"
     sub.status = "active"
     sub.current_period_start = start
     sub.current_period_end = end
@@ -608,7 +617,7 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     if sub.interval == "year":
         # Annual plans pay once a year but get credits monthly (so rollover caps mean the same thing).
         _grant_subscription_month(db, sub, start, payment_id=payment.id)
-        sub.next_grant_at = add_months(start, 1)
+        sub.next_grant_at = next_grant
     else:
         _grant_subscription_month(db, sub, start, payment_id=payment.id)
         sub.next_grant_at = None
