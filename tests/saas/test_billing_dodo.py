@@ -501,6 +501,36 @@ def test_plan_change_without_tax_uses_gross_and_rejects_unknown_gross(client, co
     assert (sub.plan_slug, sub.monthly_credits, sub.amount_minor) == ("pro", 500, 3900)
 
 
+def test_distinct_payment_same_period_reentry_does_not_expire_again(client, core, saas_db, dodo):
+    # #332: a distinct payment id for the same service period re-enters after subscription.renewed;
+    # the period grant dedupes, so the rollover expire must not run again and claw credits back.
+    from saas.billing import ledger
+    from saas.models.billing import CreditEntry, Payment
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "c39@example.com")
+    pay = _buy(client, saas_db, dodo, "c39@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_c39", charge_type="new", start=t0),
+                msg_id="c1").json()["status"] == "processed"
+    assert post(client, _renewed("sub_c39", "pay_c39renew", start=t0 + month, end=t0 + 2 * month),
+                msg_id="c2").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    dodo.sessions["cks_c39dup"] = {"_body": {"metadata": {}}, "_price": 1500}
+    again = dodo.pay("cks_c39dup", sub_ext="sub_c39", charge_type="renewal", start=t0 + month, tax=150)
+    assert post(client, again, msg_id="c3").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    stamp2 = int(t0 + month)
+    grants = saas_db.query(CreditEntry).filter_by(idempotency_key=f"subgrant:{pay.subscription_id}:{stamp2}").all()
+    assert len(grants) == 1
+    expires = saas_db.query(CreditEntry).filter_by(idempotency_key=f"subexpire:{pay.subscription_id}:{stamp2}").all()
+    assert expires == []
+    dup = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_cks_c39dup").one()
+    assert dup.status == "paid"
+
+
 def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
     r = client.post("/webhooks/dodo", content=b"{}", headers={
         b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
