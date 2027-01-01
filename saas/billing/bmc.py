@@ -585,7 +585,7 @@ def refund(db: Session, etype: str, data: dict) -> tuple[str, str]:
                                        Payment.provider_order_id == f"pay:{data.get('id')}").one_or_none()
     if payment is None:
         claim = db.query(PendingClaim).filter(PendingClaim.provider == "bmc",
-                                              PendingClaim.external_id == f"pay:{data.get('id')}").one_or_none()
+                                              PendingClaim.external_id == service.claim_key(f"pay:{data.get('id')}")).one_or_none()  # #322: _defer stores claim_key form
         if claim is not None and claim.status in ("pending", "unmatched"):
             claim.status, claim.reason = "void", "refunded before it was claimed"
             return "processed", claim.id

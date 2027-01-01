@@ -22,6 +22,8 @@
 * c18 webhooks truncation: process_event lookup/insert and _unmatched_payment both use service.claim_key, so a
   >160-char event id dedupes on replay (handler runs once) and two distinct long ids sharing a 160-char prefix
   both record (no IntegrityError rollback-clobber); _unmatched_payment files two claims for two long refs.
+* #322 BMC refund-before-claim voids the hashed claim for a >157-char payment id too (refund lookup uses
+  claim_key like _defer's store), so a later claim_pending never credits refunded money.
 """
 from __future__ import annotations
 
@@ -1207,4 +1209,54 @@ def test_c18_process_event_preexisting_truncated_row_refires_once_then_dedupes(s
     second = webhooks.process_event("stripe", raw, "checkout.session.completed", handler, {})
     assert json.loads(second.body) == {"ok": True, "duplicate": True}
     assert len(calls) == 1  # deduped from here on
+
+
+# ---- #322 ------------------------------------------------------------------------------------------
+
+def _bmc_extra(pay_id, email):
+    return {"id": pay_id, "object": "payment", "transaction_id": f"pi_{pay_id}", "status": "succeeded",
+            "refunded": "false", "amount": 35.0, "currency": "USD", "supporter_email": email,
+            "support_type": "Extra", "extras": [{"id": 77, "object": "extra", "title": "300 minutes",
+                                                  "amount": 35.0, "quantity": 1, "currency": "USD"}]}
+
+
+def test_322_bmc_refund_before_claim_voids_long_and_short_id_claims(client, core, saas_db, bmc):
+    from saas.billing import ledger, service
+    from saas.billing.bmc import claim_pending
+    from saas.models.billing import PendingClaim, Payment
+
+    for pay_id, tag in (("9" * 170, "long"), ("424242", "short")):
+        email = f"c19m322{tag}@example.com"
+        assert bmc_send(client, "extra_purchase.created", _bmc_extra(pay_id, email)).json()["status"] == "deferred"
+        saas_db.expire_all()
+        claim = saas_db.query(PendingClaim).one()
+        assert claim.status == "pending"
+        assert claim.external_id == service.claim_key(f"pay:{pay_id}")  # #313 store form
+        refund = {"id": pay_id, "amount": 35.0, "currency": "USD", "status": "refunded", "refunded": "true"}
+        assert bmc_send(client, "extra_purchase.refunded", refund).json()["status"] == "processed"
+        saas_db.expire_all()
+        claim = saas_db.get(PendingClaim, claim.id)
+        assert claim.status == "void" and claim.reason == "refunded before it was claimed"
+        # replay of the same refund dedupes via stable_key and leaves the void untouched
+        assert bmc_send(client, "extra_purchase.refunded", refund).json().get("duplicate") is True
+        saas_db.expire_all()
+        assert saas_db.get(PendingClaim, claim.id).status == "void"
+        u = make_user(saas_db, email)
+        assert claim_pending(saas_db, u) == 0  # refunded money is never credited on verification
+        assert ledger.balance(saas_db, u.id) == 0
+        saas_db.delete(claim)
+        saas_db.commit()
+
+    # normal claimed-payment refund path unchanged (payment-side raw pay:{id} lookup, short and long)
+    for pay_id, tag in (("515151", "paidshort"), ("8" * 170, "paidlong")):
+        email = f"c19m322{tag}@example.com"
+        u = make_user(saas_db, email)
+        assert bmc_send(client, "extra_purchase.created", _bmc_extra(pay_id, email)).json()["status"] == "processed"
+        assert ledger.balance(saas_db, u.id) == 300
+        refund = {"id": pay_id, "amount": 35.0, "currency": "USD", "status": "refunded", "refunded": "true"}
+        assert bmc_send(client, "extra_purchase.refunded", refund).json()["status"] == "processed"
+        saas_db.expire_all()
+        assert ledger.balance(saas_db, u.id) == 0
+        pay = saas_db.query(Payment).filter_by(provider="bmc", provider_order_id=f"pay:{pay_id}").one()
+        assert pay.status == "refunded" and pay.credits_reversed == 300
 
