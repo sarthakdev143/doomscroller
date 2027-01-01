@@ -19,6 +19,9 @@
 * #311 BMC renewal with a second active sub files the #206 duplicate claim + high event (deduped), never invisible.
 * #312 ceiling period_end + past_due grace READ never raises: public_subscription grace is None at the ceiling.
 * #313 subdup:/subterm:/_defer claim keys over 160 chars carry a hash suffix, so distinct long refs never collide.
+* c18 webhooks truncation: process_event lookup/insert and _unmatched_payment both use service.claim_key, so a
+  >160-char event id dedupes on replay (handler runs once) and two distinct long ids sharing a 160-char prefix
+  both record (no IntegrityError rollback-clobber); _unmatched_payment files two claims for two long refs.
 """
 from __future__ import annotations
 
@@ -1099,4 +1102,109 @@ def test_313_subterm_and_defer_long_refs_file_distinct_claims(client, core, saas
     saas_db.commit()
     saas_db.expire_all()
     assert saas_db.query(PendingClaim).filter_by(provider="bmc", reason="no_matching_plan").count() == 2
+
+
+# ---- c18 webhooks truncation (cycle-17 S5/S2) ---------------------------------------------------------
+
+def test_c18_process_event_long_id_replay_runs_handler_once(saas_db):
+    import json
+
+    from saas.billing import webhooks
+    from saas.models.billing import WebhookEvent
+
+    calls = []
+
+    def handler(db, payload):
+        calls.append(1)
+        return "processed", "ok"
+
+    event_id = "evt_" + "x" * 196  # 200 chars: stored form must hash, and lookup must use the same form
+    first = webhooks.process_event("stripe", event_id, "checkout.session.completed", handler, {})
+    second = webhooks.process_event("stripe", event_id, "checkout.session.completed", handler, {})
+    assert json.loads(first.body) == {"ok": True, "status": "processed"}
+    assert json.loads(second.body) == {"ok": True, "duplicate": True}
+    assert len(calls) == 1  # replay dedupes at lookup, never reruns the handler
+    saas_db.expire_all()
+    rows = saas_db.query(WebhookEvent).filter_by(provider="stripe").all()
+    assert len(rows) == 1 and len(rows[0].event_id) == 160
+
+
+def test_c18_process_event_distinct_long_ids_sharing_prefix_both_record(saas_db):
+    import json
+
+    from saas.billing import webhooks
+    from saas.models.billing import WebhookEvent
+
+    calls = []
+
+    def handler(db, payload):
+        calls.append(1)
+        return "processed", "ok"
+
+    prefix = "evt_" + "y" * 156  # exactly 160 shared chars; ids differ only after the old truncation point
+    for suffix in ("AAAA", "BBBB"):
+        r = webhooks.process_event("stripe", prefix + suffix, "checkout.session.completed", handler, {})
+        assert json.loads(r.body) == {"ok": True, "status": "processed"}, r.body
+    assert len(calls) == 2  # neither delivery is rollback-clobbered by the other's truncated row
+    saas_db.expire_all()
+    rows = saas_db.query(WebhookEvent).filter_by(provider="stripe").all()
+    assert len(rows) == 2 and len({row.event_id for row in rows}) == 2
+    assert all(len(row.event_id) == 160 for row in rows)
+
+
+def test_c18_unmatched_payment_distinct_long_refs_file_two_claims(saas_db):
+    from saas.billing import webhooks
+    from saas.models.billing import PendingClaim
+    from saas.models.security import SecurityEvent
+
+    prefix = "pay_" + "z" * 156  # 160 shared chars
+    for suffix in ("AAAA", "BBBB"):
+        status, _detail = webhooks._unmatched_payment(saas_db, "stripe", prefix + suffix, "checkout.session.completed",
+                                                      "c18@example.com", {})
+        assert status == "deferred"
+    saas_db.commit()
+    saas_db.expire_all()
+    claims = saas_db.query(PendingClaim).filter_by(provider="stripe", reason="no_matching_payment").all()
+    assert len(claims) == 2  # distinct long refs sharing the old 160-char prefix file two claims, not one
+    assert len({c.external_id for c in claims}) == 2 and all(len(c.external_id) == 160 for c in claims)
+    # the high log still fires on every call (replay included), now keyed by the hashed form
+    assert (saas_db.query(SecurityEvent).filter_by(kind="payment_unmatched_captured").count() == 2)
+    for suffix in ("AAAA", "BBBB"):
+        webhooks._unmatched_payment(saas_db, "stripe", prefix + suffix, "checkout.session.completed",
+                                    "c18@example.com", {})
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.query(PendingClaim).filter_by(provider="stripe", reason="no_matching_payment").count() == 2
+    assert (saas_db.query(SecurityEvent).filter_by(kind="payment_unmatched_captured").count() == 4)
+
+
+def test_c18_process_event_preexisting_truncated_row_refires_once_then_dedupes(saas_db):
+    # Transition (reviewer finding): a prod row stored under the old raw[:160] form misses the hashed
+    # lookup, so the first post-deploy replay refires the handler once and commits a second (hashed) row
+    # instead of IntegrityError->duplicate; downstream handler guards make that refire benign, and every
+    # later replay dedupes on the hashed key. Distinct long ids are never dropped by a legacy truncated row.
+    import json
+
+    from saas.billing import service, webhooks
+    from saas.models.billing import WebhookEvent
+
+    calls = []
+
+    def handler(db, payload):
+        calls.append(1)
+        return "processed", "ok"
+
+    raw = "evt_" + "w" * 196
+    saas_db.add(WebhookEvent(provider="stripe", event_id=raw[:160], event_type="checkout.session.completed",
+                             status="processed", detail="ok"))
+    saas_db.commit()
+    first = webhooks.process_event("stripe", raw, "checkout.session.completed", handler, {})
+    assert json.loads(first.body) == {"ok": True, "status": "processed"}
+    assert len(calls) == 1  # one benign refire, handlers are idempotent downstream
+    saas_db.expire_all()
+    stored = {row.event_id for row in saas_db.query(WebhookEvent).filter_by(provider="stripe").all()}
+    assert stored == {raw[:160], service.claim_key(raw)}
+    second = webhooks.process_event("stripe", raw, "checkout.session.completed", handler, {})
+    assert json.loads(second.body) == {"ok": True, "duplicate": True}
+    assert len(calls) == 1  # deduped from here on
 

@@ -47,13 +47,17 @@ def _get(d: Any, *path: str) -> Any:
 def process_event(provider: str, event_id: str, event_type: str, handler: Optional[Handler], payload: dict) -> JSONResponse:
     db = SessionLocal()
     try:
-        if db.query(WebhookEvent.id).filter(WebhookEvent.provider == provider, WebhookEvent.event_id == event_id).first():
+        # c18 (#313 family): lookup and insert must use the SAME stored key form; claim_key hashes >160-char ids
+        # (<=160 unchanged byte-for-byte) so a long-id replay dedupes instead of rerunning, and distinct long ids
+        # sharing a 160-char prefix never collide into the unique constraint.
+        key = service.claim_key(event_id)
+        if db.query(WebhookEvent.id).filter(WebhookEvent.provider == provider, WebhookEvent.event_id == key).first():
             return JSONResponse({"ok": True, "duplicate": True})
         if handler is None:
             status, detail = "ignored", "unhandled event type"
         else:
             status, detail = handler(db, payload)
-        db.add(WebhookEvent(provider=provider, event_id=event_id[:160], event_type=event_type[:80], status=status,
+        db.add(WebhookEvent(provider=provider, event_id=key, event_type=event_type[:80], status=status,
                             detail=detail[:1000] if detail else None))
         db.commit()
         return JSONResponse({"ok": True, "status": status})
@@ -76,7 +80,7 @@ def _unmatched_payment(db: Session, provider: str, external_id: str, event_type:
                        payload: dict) -> tuple[str, str]:
     """#151: a captured payment we could not match to a local Payment. Keep it for an operator review
     (never silently drop collected money) and log it high. Unmatched claims are not auto-claimed."""
-    ext = external_id[:160]
+    ext = service.claim_key(external_id)  # c18 (#313 family): hashed >160 form dedupes and stores alike; <=160 unchanged
     existing = db.query(PendingClaim).filter(PendingClaim.provider == provider,
                                              PendingClaim.external_id == ext).one_or_none()
     if existing is None:
