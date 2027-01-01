@@ -859,9 +859,10 @@ def _shrink_bound(text: str, lo: int, hi: int) -> int:
 _LOCAL_RUN_RE = re.compile(r"[\x80-\U0010ffffA-Za-z0-9_!#$%&'*+/=?^`{|}~.-]*")
 _NONASCII_RUN_RE = re.compile(r"[^\x00-\x7f]+")
 _RUN_OR_END_RE = re.compile(r"[^\x00-\x7f]+|[@ \t\n\r\x0b\x0c]")
-# #319: final-label tail past a TLD match that stopped at a digit (jos1), then
-# a single ASCII dot, then an ideographic dot opening the closer run.
-_LABEL_TAIL_DOT_RE = re.compile(r"[A-Za-z0-9]*\.(?=[。．｡])")
+# #319/#321: final-label tail past a TLD match that stopped at a digit/hyphen/
+# underscore tail (jos1, jos-1, jos_1), then an optional single ASCII dot, then
+# an ideographic dot opening the closer run.
+_LABEL_TAIL_DOT_RE = re.compile(r"[A-Za-z0-9_-]*\.?(?=[。．｡])")
 
 
 def _token_at(text: str, s: int, dom_cache: Optional[dict] = None) -> Optional[tuple[int, int, int]]:
@@ -1054,6 +1055,8 @@ def _email_spans(text: str, canon: str):
                 # #319: same when a single trailing ASCII dot sits between the
                 # label and that closer (com123.jos.。给; com123.jos1.。给 has
                 # the TLD match stopped at the digit, e inside the label).
+                # #321: the tail may also hold -/_ digits with no letter after
+                # e and no trailing dot at all (jos1。💩, jos_1。给, jos-1.。给).
                 frag0 = lb
             for m in _RUN_OR_END_RE.finditer(text, e):
                 if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
