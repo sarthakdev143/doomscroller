@@ -716,3 +716,124 @@ def test_210_refund_latest_of_two_passes_shortens_to_remaining_pass(client, core
     assert timedelta(days=29, hours=23) < sub.current_period_end - sub.current_period_start <= timedelta(days=30)
     assert service.expire_ended_subscriptions(saas_db, utcnow()) == 0
     assert ledger.balance(saas_db, sub.user_id) == 150
+
+
+# ---- #329 ------------------------------------------------------------------------------------------
+
+def _wh_count(saas_db, provider, event_id):
+    from saas.models.billing import WebhookEvent
+
+    return saas_db.query(WebhookEvent).filter_by(provider=provider, event_id=event_id).count()
+
+
+def test_329_stripe_updated_before_link_retries_then_applies_and_invoice_preserves_flag(
+        client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+
+    u = make_user(saas_db, "c26upd@example.com")
+    pay = stripe_buy(client, saas_db, "c26upd@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.provider_subscription_id is None  # Stripe links only via session/invoice webhooks
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    upd = {"id": "evt_c26_upd_pre", "type": "customer.subscription.updated", "created": base + 200,
+           "data": {"object": {"id": "sub_c26a", "status": "active", "cancel_at_period_end": True}}}
+    r = stripe_post(client, upd)
+    assert r.status_code == 503 and r.json()["error"] == "retry_later", r.text
+    saas_db.expire_all()
+    assert _wh_count(saas_db, "stripe", "evt_c26_upd_pre") == 0  # rollback: redelivery must not dedupe
+    # Link, then redeliver the SAME event: it applies now.
+    assert stripe_post(client, stripe_session(pay, sub="sub_c26a")).json()["status"] == "processed"
+    assert stripe_post(client, upd).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.cancel_at_period_end is True and sub.status == "incomplete"  # only a paid invoice activates
+    assert _wh_count(saas_db, "stripe", "evt_c26_upd_pre") == 1
+    # An older paid invoice still grants its money but preserves the newer cancel snapshot (keep_lifecycle).
+    inv = stripe_invoice("in_c26a_1", "sub_c26a", reason="subscription_create", amount=1500,
+                         start=t0, end=t0 + month, created=base + 100)
+    assert stripe_post(client, inv).json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert ledger.balance(saas_db, u.id) == 150
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    # Stale snapshot after link is still ignored, flag untouched.
+    stale = {"id": "evt_c26_upd_stale", "type": "customer.subscription.updated", "created": base + 50,
+             "data": {"object": {"id": "sub_c26a", "status": "past_due", "cancel_at_period_end": False}}}
+    assert stripe_post(client, stale).json()["status"] == "ignored"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "active" and sub.cancel_at_period_end is True
+    # A never-existent subscription id 503s until Stripe abandons (parity with invoice.paid); nothing recorded.
+    never = {"id": "evt_c26_upd_never", "type": "customer.subscription.updated", "created": base + 300,
+             "data": {"object": {"id": "sub_never_c26", "status": "active", "cancel_at_period_end": True}}}
+    r = stripe_post(client, never)
+    assert r.status_code == 503 and r.json()["error"] == "retry_later", r.text
+    saas_db.expire_all()
+    assert _wh_count(saas_db, "stripe", "evt_c26_upd_never") == 0
+
+
+def test_329_stripe_deleted_before_link_retries_then_ends_and_terminal_paths_hold(
+        client, core, saas_db, stripe):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+
+    u = make_user(saas_db, "c26del@example.com")
+    pay = stripe_buy(client, saas_db, "c26del@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    t0, month, base = time.time(), 30 * 86400, int(time.time())
+    deleted = {"id": "evt_c26_del_pre", "type": "customer.subscription.deleted", "created": base + 200,
+               "data": {"object": {"id": "sub_c26b", "status": "canceled"}}}
+    r = stripe_post(client, deleted)
+    assert r.status_code == 503 and r.json()["error"] == "retry_later", r.text
+    saas_db.expire_all()
+    assert _wh_count(saas_db, "stripe", "evt_c26_del_pre") == 0
+    assert stripe_post(client, stripe_session(pay, sub="sub_c26b")).json()["status"] == "processed"
+    assert stripe_post(client, deleted).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    # An older paid invoice after the (now-applied) delete grants nothing: terminal reject.
+    inv = stripe_invoice("in_c26b_1", "sub_c26b", reason="subscription_create", amount=1500,
+                         start=t0, end=t0 + month, created=base + 100)
+    assert stripe_post(client, inv).json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 0
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+    # Terminal-status ignored path unchanged: a newer updated snapshot cannot resurrect it.
+    upd = {"id": "evt_c26_upd_term", "type": "customer.subscription.updated", "created": base + 400,
+           "data": {"object": {"id": "sub_c26b", "status": "active", "cancel_at_period_end": False}}}
+    assert stripe_post(client, upd).json()["status"] == "ignored"
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).status == "canceled"
+
+
+def test_329_dodo_ended_before_link_retries_then_applies(client, core, saas_db, dodo):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+
+    dodo_map_all(saas_db)
+    u = make_user(saas_db, "c26dodo@example.com")
+    pay = stripe_buy(client, saas_db, "c26dodo@example.com")
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.provider_subscription_id is None  # Dodo links only via payment.succeeded
+    t0, base = time.time(), int(time.time())
+    ended = {"type": "subscription.cancelled", "timestamp": _iso(base + 200),
+             "data": {"payload_type": "Subscription", "subscription_id": "sub_c26d", "status": "cancelled"}}
+    r = dodo_post(client, ended, msg_id="msg_c26d_pre")
+    assert r.status_code == 503 and r.json()["error"] == "retry_later", r.text
+    saas_db.expire_all()
+    assert _wh_count(saas_db, "dodo", "msg_c26d_pre") == 0
+    first = dodo_pay(dodo, pay.provider_order_id, amount=1500, tax=150, sub_ext="sub_c26d",
+                     charge_type="new", start=t0)
+    assert dodo_post(client, first).json()["status"] == "processed"
+    assert dodo_post(client, ended, msg_id="msg_c26d_pre").json()["status"] == "processed"
+    saas_db.expire_all()
+    sub = saas_db.get(Subscription, sub.id)
+    assert sub.status == "canceled" and ledger.balance(saas_db, u.id) == 150  # granted credits stay
+    # Never-existent id: 503 until Dodo abandons (parity with renewed), nothing recorded.
+    never = {"type": "subscription.cancelled", "timestamp": _iso(base + 300),
+             "data": {"payload_type": "Subscription", "subscription_id": "sub_never_c26", "status": "cancelled"}}
+    r = dodo_post(client, never, msg_id="msg_c26d_never")
+    assert r.status_code == 503 and r.json()["error"] == "retry_later", r.text
+    saas_db.expire_all()
+    assert _wh_count(saas_db, "dodo", "msg_c26d_never") == 0
