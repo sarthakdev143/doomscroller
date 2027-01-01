@@ -10,6 +10,7 @@ Every money path is driven by our own `Payment` row:
 from __future__ import annotations
 
 import calendar
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -70,6 +71,16 @@ def from_unix(ts) -> Optional[datetime]:
         return datetime.fromtimestamp(int(ts), tz=timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
+
+
+def claim_key(full: str) -> str:
+    """#313: a PendingClaim external_id within its 160-char column. Over-long keys keep a 144-char
+    prefix plus a sha256 suffix of the FULL key, so distinct long refs never collide on truncation;
+    keys at or under 160 chars are unchanged byte-for-byte (no migration)."""
+    full = str(full)
+    if len(full) <= 160:
+        return full
+    return full[:144] + hashlib.sha256(full.encode()).hexdigest()[:16]
 
 
 def server_country(request: Request) -> Optional[str]:
@@ -488,7 +499,7 @@ def file_terminal_subscription_reject(db: Session, sub: Subscription, *, provide
                                       amount_minor, currency) -> None:
     """#225: captured money on an already-terminal subscription files an operator-visible claim + high event
     (deduped like #206's duplicate-active claim), so a late provider charge can never vanish silently."""
-    ext = f"subterm:{provider_ref}"[:160]
+    ext = claim_key(f"subterm:{provider_ref}")
     if db.query(PendingClaim.id).filter(PendingClaim.provider == sub.provider,
                                         PendingClaim.external_id == ext).first() is not None:
         return
@@ -539,7 +550,7 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
                      Subscription.status.in_(("active", "past_due"))).first())
     if other is not None:
         # #206: captured money on a second subscription must stay operator-visible, never silently dropped.
-        ext = f"subdup:{provider_ref}"[:160]
+        ext = claim_key(f"subdup:{provider_ref}")
         if db.query(PendingClaim.id).filter(PendingClaim.provider == sub.provider,
                                             PendingClaim.external_id == ext).first() is None:
             db.add(PendingClaim(provider=sub.provider, external_id=ext,
@@ -649,7 +660,10 @@ def grant_due_subscription_credits(db: Session, now: Optional[datetime] = None) 
                 break
             if _grant_subscription_month(db, sub, sub.next_grant_at, payment_id=None):
                 granted += 1
-            sub.next_grant_at = add_months(sub.next_grant_at, 1)
+            try:
+                sub.next_grant_at = add_months(sub.next_grant_at, 1)
+            except (OverflowError, ValueError):
+                sub.next_grant_at = None  # #312 audit: a ceiling next_grant_at has no representable successor
     db.flush()
     return granted
 
@@ -884,7 +898,10 @@ def public_subscription(sub: Optional[Subscription]) -> Optional[dict]:
         if sub.cancel_at_period_end and sub.current_period_end is not None:
             grace_end = sub.current_period_end
         elif sub.current_period_end or sub.canceled_at:
-            grace_end = (sub.current_period_end or sub.canceled_at) + PAST_DUE_GRACE
+            try:
+                grace_end = (sub.current_period_end or sub.canceled_at) + PAST_DUE_GRACE
+            except (OverflowError, ValueError):
+                grace_end = None  # #312: a ceiling-dated period has no representable grace end; the READ must not 500
     return {"id": sub.id, "plan": sub.plan_slug, "interval": sub.interval, "status": sub.status,
             "provider": sub.provider, "currency": sub.currency,
             "amount": catalog.format_amount(sub.amount_minor, sub.currency),

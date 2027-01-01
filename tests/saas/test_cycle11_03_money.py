@@ -17,6 +17,8 @@
 * #309 BMC parseable-but-implausible ancient period starts (negative epoch / year-0001 ISO) defer like garbage.
 * #310 BMC year-9999 dates never 500: stale bounds money-only, fresh missing-end deferred, service synthesis guarded.
 * #311 BMC renewal with a second active sub files the #206 duplicate claim + high event (deduped), never invisible.
+* #312 ceiling period_end + past_due grace READ never raises: public_subscription grace is None at the ceiling.
+* #313 subdup:/subterm:/_defer claim keys over 160 chars carry a hash suffix, so distinct long refs never collide.
 """
 from __future__ import annotations
 
@@ -867,4 +869,234 @@ def test_311_bmc_renewal_with_second_active_sub_files_deduped_claim_and_high_eve
     assert (saas_db.query(SecurityEvent)
             .filter_by(kind="payment_rejected_duplicate_subscription").count() == 1)
     assert ledger.balance(saas_db, u.id) == 150
+
+
+# ---- #312 ------------------------------------------------------------------------------------------
+
+def test_312_public_subscription_ceiling_grace_never_raises():
+    from datetime import datetime, timezone
+
+    from saas.billing.service import public_subscription
+    from saas.models.billing import Subscription
+
+    ceiling = datetime(9999, 12, 31, tzinfo=timezone.utc)
+
+    def view(**kw):
+        sub = Subscription(plan_slug="starter", interval="month", status="past_due", provider="bmc",
+                           currency="USD", amount_minor=1500, monthly_credits=150, **kw)
+        return public_subscription(sub)
+
+    # period_end ceiling: grace addition overflows -> None, never a raise on the READ
+    assert view(current_period_end=ceiling)["grace_ends_at"] is None
+    # canceled_at ceiling branch (no period end): same guard
+    assert view(canceled_at=ceiling)["grace_ends_at"] is None
+    # cancel-at-period-end branch does no addition: the ceiling end itself (already safe, pinned)
+    assert view(current_period_end=ceiling, cancel_at_period_end=True)["grace_ends_at"] == ceiling.isoformat()
+    # sane dates are byte-identical: period end + PAST_DUE_GRACE (14d)
+    sane = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert view(current_period_end=sane)["grace_ends_at"] == "2026-01-15T00:00:00+00:00"
+    assert view(canceled_at=sane)["grace_ends_at"] == "2026-01-15T00:00:00+00:00"
+
+
+def test_312_ceiling_past_due_subscription_reads_and_cancel_never_500(client, core, saas_db, bmc):
+    from saas.billing import ledger
+    from saas.models.billing import Subscription
+
+    u = make_user(saas_db, "c16m312@example.com")
+    t0, base = int(time.time()) - 7200, int(time.time())
+    fresh = bmc_membership(966, "c16m312@example.com", start=t0)
+    fresh["current_period_start"] = "9999-12-01T00:00:00Z"
+    fresh["current_period_end"] = "9999-12-31T00:00:00Z"  # end-present ceiling grants by design (#310)
+    assert bmc_send(client, "membership.started", fresh, created=base - 100).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.query(Subscription).one().current_period_end.year == 9999
+
+    paused = bmc_membership(966, "c16m312@example.com", start=t0, status="paused")
+    assert bmc_send(client, "membership.paused", paused, created=base - 20).json()["status"] == "processed"
+    saas_db.expire_all()
+    assert saas_db.query(Subscription).one().status == "past_due"
+
+    headers = login(client, "c16m312@example.com")
+    r = client.get("/api/billing/subscription", headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["subscription"]["status"] == "past_due"
+    assert r.json()["subscription"]["grace_ends_at"] is None
+    assert r.json()["subscription"]["current_period_end"].startswith("9999-12-31")
+    r = client.post("/api/billing/subscription/cancel", headers=headers)
+    assert r.status_code == 200, r.text  # routes.py cancel also renders public_subscription
+    assert r.json()["subscription"]["grace_ends_at"] is None
+
+
+def test_312_grant_due_ceiling_next_grant_advance_never_raises(client, core, saas_db, bmc):
+    from datetime import datetime, timezone
+
+    from saas.billing import service
+    from saas.models.billing import Subscription
+
+    u = make_user(saas_db, "c16m312g@example.com")
+    sub = Subscription(user_id=u.id, plan_slug="starter", interval="year", status="active", provider="bmc",
+                       provider_subscription_id="967g", currency="USD", amount_minor=1500, monthly_credits=150,
+                       current_period_start=datetime(9999, 1, 1, tzinfo=timezone.utc),
+                       current_period_end=datetime(9999, 12, 31, tzinfo=timezone.utc),
+                       next_grant_at=datetime(9999, 12, 1, tzinfo=timezone.utc))
+    saas_db.add(sub)
+    saas_db.commit()
+    # Forced ceiling clock (planted shape): the Dec-9999 grant lands once, the +1mo advance
+    # overflows -> next_grant_at ends (None), never a ValueError out of the sweep.
+    assert service.grant_due_subscription_credits(
+        saas_db, now=datetime(9999, 12, 31, tzinfo=timezone.utc)) == 1
+    saas_db.expire_all()
+    assert saas_db.get(Subscription, sub.id).next_grant_at is None
+
+
+# ---- #313 ------------------------------------------------------------------------------------------
+
+def test_313_claim_key_short_refs_unchanged_long_refs_distinct():
+    import hashlib
+
+    from saas.billing.service import claim_key
+
+    assert claim_key("subdup:mem:965:123456") == "subdup:mem:965:123456"
+    assert claim_key("subterm:pay_p2b_r2") == "subterm:pay_p2b_r2"
+    assert claim_key("mem:965:123456") == "mem:965:123456"
+    assert claim_key("x" * 160) == "x" * 160  # exactly at the column width: unchanged
+    for full in ("subdup:mem:" + "a" * 149 + "A:999", "subdup:mem:" + "a" * 149 + "B:999"):
+        key = claim_key(full)
+        assert len(key) == 160
+        assert key == full[:144] + hashlib.sha256(full.encode()).hexdigest()[:16]
+    key_a = claim_key("subdup:mem:" + "a" * 149 + "A:999")
+    key_b = claim_key("subdup:mem:" + "a" * 149 + "B:999")
+    assert key_a != key_b  # distinct refs sharing the old truncated 160-char prefix never collide
+
+
+def test_313_bmc_long_ref_subdup_files_two_claims_and_logs_with_service_interop(client, core, saas_db, bmc):
+    from datetime import datetime, timezone
+
+    from saas.billing import service
+    from saas.models.billing import PendingClaim, Subscription
+    from saas.models.security import SecurityEvent
+
+    t0, month, base = int(time.time()) - 7200, 30 * 86400, int(time.time())
+    prefix = "m" * 149  # "subdup:mem:" (11) + 149 = the old 160-char truncation kept only these
+    cases = []
+    for suffix, email in (("A-suffix", "c16m313a@example.com"), ("B-suffix", "c16m313b@example.com")):
+        mem_id = prefix + suffix
+        u = make_user(saas_db, email)
+        bmc_sub = Subscription(user_id=u.id, plan_slug="starter", interval="month", status="active",
+                               provider="bmc", provider_subscription_id=mem_id, currency="USD",
+                               amount_minor=1500, monthly_credits=150)
+        saas_db.add(bmc_sub)
+        saas_db.add(Subscription(user_id=u.id, plan_slug="starter", interval="month", status="active",
+                                 provider="dodo", provider_subscription_id=f"second-{email}", currency="USD",
+                                 amount_minor=1500, monthly_credits=150))
+        saas_db.commit()
+        cases.append((mem_id, email, bmc_sub.id, u.id))
+
+    def claim_count():
+        return (saas_db.query(PendingClaim)
+                .filter_by(provider="bmc", reason="duplicate_active_subscription").count())
+
+    def log_count():
+        return (saas_db.query(SecurityEvent)
+                .filter_by(kind="payment_rejected_duplicate_subscription").count())
+
+    for mem_id, email, _sub_id, _uid in cases:
+        renewal = bmc_membership(mem_id, email, start=t0 + month)
+        r = bmc_send(client, "membership.updated", renewal, created=base - 10)
+        assert r.status_code == 200 and r.json()["status"] == "rejected", r.text
+    saas_db.expire_all()
+    assert claim_count() == 2  # p19 shape: two distinct long refs file two claims, not one
+    assert log_count() == 2
+    refs = {c.payload["provider_ref"] for c in
+            saas_db.query(PendingClaim).filter_by(provider="bmc", reason="duplicate_active_subscription").all()}
+    assert refs == {f"mem:{prefix}A-suffix:{t0 + month}", f"mem:{prefix}B-suffix:{t0 + month}"}
+    for claim in saas_db.query(PendingClaim).filter_by(provider="bmc", reason="duplicate_active_subscription").all():
+        assert len(claim.external_id) <= 160 and claim.external_id.startswith("subdup:mem:")
+
+    for mem_id, email, _sub_id, _uid in cases:  # replay of each files nothing new
+        renewal = bmc_membership(mem_id, email, start=t0 + month)
+        assert bmc_send(client, "membership.updated", renewal, created=base - 5).json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert claim_count() == 2 and log_count() == 2
+
+    # BMC<->service interop (#311 p15/p16): the same long ref via the service path dedupes to the BMC claim.
+    mem_id, _email, sub_id, _uid = cases[0]
+    ext = f"mem:{mem_id}:{t0 + month}"
+    result = service.record_subscription_payment(
+        saas_db, saas_db.get(Subscription, sub_id), provider_ref=ext, provider_payment_id=ext,
+        amount_minor=1500, currency="USD",
+        period_start=datetime.fromtimestamp(t0 + month, tz=timezone.utc),
+        period_end=datetime.fromtimestamp(t0 + 2 * month, tz=timezone.utc), first=False)
+    assert result == "rejected"
+    saas_db.expire_all()
+    assert claim_count() == 2 and log_count() == 2
+
+    # Reverse interop: the service path files first for a third long ref, then BMC dedupes to it.
+    mem_id_c = prefix + "C-suffix"
+    u_c = make_user(saas_db, "c16m313c@example.com")
+    sub_c = Subscription(user_id=u_c.id, plan_slug="starter", interval="month", status="active",
+                         provider="bmc", provider_subscription_id=mem_id_c, currency="USD",
+                         amount_minor=1500, monthly_credits=150)
+    saas_db.add(sub_c)
+    saas_db.add(Subscription(user_id=u_c.id, plan_slug="starter", interval="month", status="active",
+                             provider="dodo", provider_subscription_id="second-c16m313c", currency="USD",
+                             amount_minor=1500, monthly_credits=150))
+    saas_db.commit()
+    ext_c = f"mem:{mem_id_c}:{t0 + month}"
+    assert service.record_subscription_payment(
+        saas_db, saas_db.get(Subscription, sub_c.id), provider_ref=ext_c, provider_payment_id=ext_c,
+        amount_minor=1500, currency="USD",
+        period_start=datetime.fromtimestamp(t0 + month, tz=timezone.utc),
+        period_end=datetime.fromtimestamp(t0 + 2 * month, tz=timezone.utc), first=False) == "rejected"
+    saas_db.commit()
+    saas_db.expire_all()
+    assert claim_count() == 3 and log_count() == 3
+    renewal_c = bmc_membership(mem_id_c, "c16m313c@example.com", start=t0 + month)
+    assert bmc_send(client, "membership.updated", renewal_c, created=base - 1).json()["status"] == "rejected"
+    saas_db.expire_all()
+    assert claim_count() == 3 and log_count() == 3
+
+
+def test_313_subterm_and_defer_long_refs_file_distinct_claims(client, core, saas_db, bmc):
+    from saas.billing import service
+    from saas.billing.bmc import _defer
+    from saas.models.billing import PendingClaim, Subscription
+    from saas.models.security import SecurityEvent
+
+    u = make_user(saas_db, "c16m313t@example.com")
+    sub = Subscription(user_id=u.id, plan_slug="starter", interval="month", status="canceled", provider="bmc",
+                       provider_subscription_id="968t", currency="USD", amount_minor=1500, monthly_credits=150)
+    saas_db.add(sub)
+    saas_db.commit()
+    for ref in ("r" * 152 + "A", "r" * 152 + "B"):  # "subterm:" (8) + 152 shared chars = the old 160 truncation
+        service.file_terminal_subscription_reject(saas_db, sub, provider_ref=ref, amount_minor=1500, currency="USD")
+    saas_db.commit()
+    saas_db.expire_all()
+    term = saas_db.query(PendingClaim).filter_by(provider="bmc", reason="terminal_subscription").all()
+    assert len(term) == 2
+    assert {c.payload["provider_ref"][-1] for c in term} == {"A", "B"}
+    assert all(len(c.external_id) <= 160 for c in term)
+    assert (saas_db.query(SecurityEvent)
+            .filter_by(kind="payment_rejected_terminal_subscription").count() == 2)
+    for ref in ("r" * 152 + "A", "r" * 152 + "B"):  # replay dedupes on the hashed key
+        service.file_terminal_subscription_reject(saas_db, sub, provider_ref=ref, amount_minor=1500, currency="USD")
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", reason="terminal_subscription").count() == 2
+
+    for suffix in ("A", "B"):  # _defer: externals sharing the old 160-char truncation, differing after
+        _defer(saas_db, "membership.updated", "mem:" + "d" * 156 + suffix + ":999",
+               {"supporter_email": "c16m313t@example.com"}, "no_matching_plan")
+    saas_db.commit()
+    saas_db.expire_all()
+    deferred = saas_db.query(PendingClaim).filter_by(provider="bmc", reason="no_matching_plan").all()
+    assert len(deferred) == 2
+    assert all(len(c.external_id) <= 160 for c in deferred)
+    for suffix in ("A", "B"):
+        _defer(saas_db, "membership.updated", "mem:" + "d" * 156 + suffix + ":999",
+               {"supporter_email": "c16m313t@example.com"}, "no_matching_plan")
+    saas_db.commit()
+    saas_db.expire_all()
+    assert saas_db.query(PendingClaim).filter_by(provider="bmc", reason="no_matching_plan").count() == 2
 
