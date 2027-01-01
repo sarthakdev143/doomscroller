@@ -230,6 +230,55 @@ def test_hidden_wordmark_keeps_a_44px_tap_target():
     assert ".e-brand span" in block and "display: none;" in block
 
 
+def test_nav_links_get_a_44px_tap_target_on_coarse_pointers():
+    """#314: base .e-nav a is 9+9 padding + 14px/1 line = 32px at every width. .e-nav is a flex item of
+    .e-head__in (align-items:center), so the nav is content-sized (not stretched to the 58px pill
+    content) and the links stay 32px. The coarse/<=640px block -- which already raises the header
+    CTA and .e-link to 44px -- must raise .e-nav a too, with the text centred in the taller box.
+    Fine-pointer >640px (desktop) must be unchanged: no height treatment in the base rule."""
+    css = CSS_E.read_text(encoding="utf-8")
+    base = re.search(r"\.e-nav a \{([^}]*)\}", css, re.S)
+    assert base, "base .e-nav a rule"
+    pad = re.search(r"padding: (\d+)px (\d+)px;", base.group(1))
+    assert pad and "500 14px / 1" in base.group(1), base.group(1)
+    base_h = 2 * int(pad.group(1)) + 14  # 9+9 + line-height 14
+    assert base_h == 32
+    assert not re.search(r"(?:min-)?height\s*:", base.group(1)), "desktop (fine, >640px) height must stay 32px"
+    assert "inline-flex" not in base.group(1) and "display:" not in base.group(1), "base display unchanged"
+
+    start = css.index("@media (max-width: 640px), (pointer: coarse)")
+    block = css[start:]
+    block = block[:block.index("@media", 10)]
+    rule = re.search(r"\.e-nav a \{([^}]*)\}", block, re.S)
+    assert rule, "coarse block must treat .e-nav a (#314)"
+    decls = rule.group(1)
+    size = re.search(r"(?:min-)?height:\s*(\d+)px;", decls)
+    assert size and int(size.group(1)) >= 44, decls
+    assert re.search(r"display:\s*(?:inline-)?flex;", decls), "flex so the text can centre in 44px"
+    assert re.search(r"align-items:\s*center;", decls), "text vertically centred, as the equal padding centred it"
+    assert max(base_h, int(size.group(1))) == 44, "effective coarse tap height is 44px"
+
+    # the only 44px treatment for .e-nav a lives inside that block (fine >640px rules never see it)
+    for m in re.finditer(r"\.e-nav a \{([^}]*)\}", css, re.S):
+        if re.search(r"(?:min-)?height:\s*44px;", m.group(1)):
+            assert start <= m.start() < start + len(block), ".e-nav a 44px treatment must be coarse-block-only"
+
+    # focus ring fits the pill: 60px pill, 1px borders -> 58px content; a centred 44px link leaves
+    # 7px top/bottom, and the ring (2px outline + 3px offset) reaches only 5px beyond the link box.
+    tokens = (WEB / "static" / "css" / "tokens.css").read_text(encoding="utf-8")
+    header_h = int(re.search(r"--header-h:\s*(\d+)px;", tokens).group(1))
+    tap = int(re.search(r"--tap:\s*(\d+)px;", tokens).group(1))
+    assert header_h == 60 and tap == 44
+    pill = re.search(r"\.e-head__in \{([^}]*)\}", css, re.S)
+    border = int(re.search(r"border: (\d+)px solid", pill.group(1)).group(1))
+    focus = re.search(r":focus-visible \{([^}]*)\}",
+                      (WEB / "static" / "css" / "base.css").read_text(encoding="utf-8"), re.S)
+    ring = int(re.search(r"outline: (\d+)px solid", focus.group(1)).group(1)) + \
+        int(re.search(r"outline-offset: (\d+)px;", focus.group(1)).group(1))
+    clearance = (header_h - 2 * border - tap) // 2
+    assert clearance == 7 and clearance >= ring, "ring stays inside the pill border (8px from outer edge, 5px ring)"
+
+
 def test_hindi_price_link_survives_the_phone_nav_hide():
     """#303: at <=900px a phone keeps the one link that matters, the price. The English header's Pricing
     ({{ site_url }}/pricing/) is exempt via the /pricing/ matches; the Hindi header's price link is the
