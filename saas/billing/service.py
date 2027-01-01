@@ -662,13 +662,15 @@ def record_subscription_payment(db: Session, sub: Subscription, *, provider_ref:
     user.plan_slug = sub.plan_slug
     if sub.interval == "year":
         # Annual plans pay once a year but get credits monthly (so rollover caps mean the same thing).
-        _grant_subscription_month(db, sub, start, payment_id=payment.id)
+        granted = _grant_subscription_month(db, sub, start, payment_id=payment.id)
         sub.next_grant_at = next_grant
     else:
-        _grant_subscription_month(db, sub, start, payment_id=payment.id)
+        granted = _grant_subscription_month(db, sub, start, payment_id=payment.id)
         sub.next_grant_at = None
     plan = catalog.get_plan(db, sub.plan_slug)
-    payment.credits = sub.monthly_credits or (plan.monthly_credits if plan else 0)
+    # #333: a deduped grant (distinct-id dup for an already-granted period) granted this row
+    # nothing, so stamp 0 — refunding it must not debit credits it never granted.
+    payment.credits = (sub.monthly_credits or (plan.monthly_credits if plan else 0)) if granted else 0
     _after_first_payment(db, user, payment, collected_minor=collected_minor)
     if keep is not None:
         status, keep_cancel, keep_canceled_at, keep_free = keep
@@ -836,7 +838,9 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     fully_reversed = (reason == "chargeback"
                       or refunded_minor is None
                       or (payment.amount_minor > 0 and int(refunded_minor or 0) >= int(payment.amount_minor)))
-    if paid and fully_reversed and payment.kind == "plan":
+    # #333: a grantless row (deduped dup stamped 0 above; #310 ceiling money-only rows likewise)
+    # granted and activated nothing, so refunding it never ends the subscription.
+    if paid and granted > 0 and fully_reversed and payment.kind == "plan":
         # A-M2: a fully refunded/charged-back PLAN payment ends the subscription — otherwise
         # monthly grants keep flowing for money that was given back. #210: passes (manual_renewal,
         # kind="plan") stack 30-day periods on one subscription; refunding one pass drops only
