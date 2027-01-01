@@ -135,12 +135,26 @@ def _scene(raw: dict) -> Optional[dict]:
 
 
 def _race(reply: dict) -> Optional[dict]:
-    series = _items(reply.get("series"), lambda r: {"name": _text(r.get("name"), 16), "emoji": _text(r.get("emoji"), 8)}
-                    if _text(r.get("name"), 16) else None)
+    # A blank emoji drops the key, never the row: every frame's values align to series by index, so the
+    # row (and its bars) must stay even when the renderer has no flag to show for it (#328).
+    def _series(r: dict) -> Optional[dict]:
+        name, emoji = _text(r.get("name"), 16), _text(r.get("emoji"), 8)
+        return {"name": name, **({"emoji": emoji} if emoji else {})} if name else None
+
+    series = _items(reply.get("series"), _series)
     n = len(series)
-    frames = _items(reply.get("frames"), lambda r: {"label": _text(r.get("label"), 10),
-                                                    "values": [_number(v) or 0.0 for v in (r.get("values") or [])][:n]}
-                    if isinstance(r.get("values"), list) and len(r["values"]) >= n else None)
+
+    # A value _number cannot parse, or a negative one, drops the whole frame: inventing 0.0 or clamping
+    # would draw a bar the provider never said, and dropping one value would shift every later series.
+    # A provider-said 0 parses to 0.0 and stays. Excess values past the first n are trimmed as before.
+    def _frame(r: dict) -> Optional[dict]:
+        label = _text(r.get("label"), 10)
+        if not label or not isinstance(r.get("values"), list) or len(r["values"]) < n:
+            return None
+        values = [_number(v) for v in r["values"][:n]]
+        return {"label": label, "values": values} if all(v is not None and v >= 0 for v in values) else None
+
+    frames = _items(reply.get("frames"), _frame)
     beats = _items(reply.get("beats"), lambda r: {"say": _text(r.get("say"), 160)} if _text(r.get("say"), 160) else None)
     if not 3 <= n <= 8 or len(frames) < 2 or not beats:
         return None
@@ -170,7 +184,10 @@ def clean(template: str, reply: object) -> Optional[dict]:
         items = sorted(_items(reply.get("items"), _ranked), key=lambda it: it["value"])
         if len(items) < 3:
             return None
-        extra = {k: reply[k] for k in ("model", "measure") if isinstance(reply.get(k), str) and reply[k]}
+        extra = {k: reply[k] for k in ("model",) if isinstance(reply.get(k), str) and reply[k]}
+        measure = _text(reply.get("measure"), 24) if isinstance(reply.get("measure"), str) else ""
+        if measure:  # blank-after-strip drops the key (the renderer then falls back to the model's own
+            extra["measure"] = measure  # dimension); any other truthy value still ≠ "volume" -> linear
         return {**head, "unit": _text(reply.get("unit"), 24), **ends, "items": items, **extra}
     if template == "barrace":
         race = _race(reply)

@@ -88,7 +88,7 @@ function BarRace({ data, lk }) {
       </Zone>
       <Zone name="info" style={{ gap: 10 }}>
         <Fit id="year" text={year} lang="en" role="display" base={250} lines={1} style={{ color: 'var(--accent)' }} />
-        <Pill id="leader">{`👑 ${leader.emoji} ${leader.name} ${LEAD[data.lang] || LEAD.en}`}</Pill>
+        <Pill id="leader">{`👑 ${leader.emoji ? `${leader.emoji} ` : ''}${leader.name} ${LEAD[data.lang] || LEAD.en}`}</Pill>
       </Zone>
       {rows.map(({ j, y, end }) => (
         <React.Fragment key={j}>
