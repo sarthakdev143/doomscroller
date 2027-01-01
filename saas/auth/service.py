@@ -629,7 +629,10 @@ def _fold_label(label: str) -> str:
     # following combining mark attaches to the ι (signup's mapping order), not the base (#289)
     folded = label.replace("\u03f2", "σ").replace("\u0345", "ι")
     folded = unicodedata.normalize("NFC", unicodedata.normalize("NFKC", folded)).lower()
-    folded = folded.translate(_FOLD_TABLE)
+    # Re-NFC only when the drop/map changed the string: a VS between U+0345->ι and a mark
+    # must not block composition (#306); unchanged labels skip it (perf, #271 shapes).
+    translated = folded.translate(_FOLD_TABLE)
+    folded = unicodedata.normalize("NFC", translated) if translated != folded else translated
     return folded if folded and _FOLD_BAD_RE.search(folded) is None else label
 
 
@@ -745,11 +748,27 @@ def _resolve_span(text: str, s: int, e: int, target_local: str, target_domain: s
     if j is None:
         return None
     left = [s]
+    base_sp = None  # S/P-ness of the last non-VS/ZWJ char stepped over (#307 lead loop:
+    # carried so a mid-VS-run token start rescans to its base once, not per step)
     while len(left) <= _MAX_TRIM and left[-1] < at - 1:
         c = text[left[-1]]
         # Step over lead specials and prose glue only: stepping over any non-ASCII splits a
         # longer mailbox whose local starts non-ASCII (приветalice@, éalice@ — #269).
-        if c not in _LEAD_TRIM_ASCII and (ord(c) < 0x80 or not _is_prose_glue(c)):
+        if ord(c) < 0x80:
+            if c not in _LEAD_TRIM_ASCII:
+                break
+            base_sp = unicodedata.category(c)[0] in "SP"
+        elif _is_vs_zwj(c):
+            if base_sp is None:
+                jj = left[-1] - 1
+                while jj >= 0 and _is_vs_zwj(text[jj]):
+                    jj -= 1
+                base_sp = jj >= 0 and unicodedata.category(text[jj])[0] in "SP"
+            if not base_sp:
+                break
+        elif _is_prose_glue(c):
+            base_sp = unicodedata.category(c)[0] in "SP"
+        else:
             break
         left.append(left[-1] + 1)
     for i in left:
@@ -765,18 +784,50 @@ def _is_prose_glue(c: str) -> bool:
     if unicodedata.category(c)[0] in "SP":
         return True
     o = ord(c)  # fast path for the common prose scripts; name() only for rarer letters
+    # #308: halfwidth kana/Hangul, Jamo Ext-A/B, CJK compat + Ext-C..H, kana ext blocks
     if (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
-            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF):
+            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF
+            or 0xFF66 <= o <= 0xFFDC or 0xA960 <= o <= 0xA97C or 0xD7B0 <= o <= 0xD7FB
+            or 0xF900 <= o <= 0xFAFF or 0x2A700 <= o <= 0x2FA1F or 0x30000 <= o <= 0x323AF
+            or 0x1AFF0 <= o <= 0x1B1AD):
         return True
     name = unicodedata.name(c, "")
     return "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name or "HANGUL" in name
 
 
 def _is_script_prose(c: str) -> bool:
-    """Prose by script range (CJK/Hangul/Kana), unlike symbol/punct prose (#251)."""
+    """Prose by script (CJK/Hangul/Kana blocks), unlike symbol/punct prose (#251/#308):
+    the same fast-path ranges as _is_prose_glue, else its name fallback minus S/P chars."""
     o = ord(c)
-    return (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
-            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF)
+    if (0x3400 <= o <= 0x9FFF or 0x3040 <= o <= 0x31FF or 0xAC00 <= o <= 0xD7AF
+            or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0x20000 <= o <= 0x2A6DF
+            or 0xFF66 <= o <= 0xFFDC or 0xA960 <= o <= 0xA97C or 0xD7B0 <= o <= 0xD7FB
+            or 0xF900 <= o <= 0xFAFF or 0x2A700 <= o <= 0x2FA1F or 0x30000 <= o <= 0x323AF
+            or 0x1AFF0 <= o <= 0x1B1AD):
+        return True
+    if unicodedata.category(c)[0] in "SP":
+        return False
+    name = unicodedata.name(c, "")
+    return "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name or "HANGUL" in name
+
+
+def _is_vs_zwj(c: str) -> bool:
+    o = ord(c)
+    return o == 0x200D or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
+
+
+def _glue_at(text: str, i: int) -> bool:
+    """_is_prose_glue at text[i], plus VS/ZWJ as glue only as grapheme continuations: scanning
+    back over VS/ZWJ, the base char must be S/P category (#307: 💩️/👨‍👩‍👧 count as the bare
+    emoji; keycap/digit/letter/Indic bases keep VS/ZWJ as local content, never glue)."""
+    c = text[i]
+    o = ord(c)
+    if o == 0x200D or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF:
+        j = i - 1
+        while j >= 0 and _is_vs_zwj(text[j]):
+            j -= 1
+        return j >= 0 and unicodedata.category(text[j])[0] in "SP"
+    return _is_prose_glue(c)
 
 
 def _lead_steps(text: str, k: int, at: int) -> int:
@@ -784,7 +835,7 @@ def _lead_steps(text: str, k: int, at: int) -> int:
     n = 0
     while n <= _MAX_TRIM and k + n < at - 1:
         c = text[k + n]
-        if c not in _LEAD_TRIM_ASCII and (ord(c) < 0x80 or not _is_prose_glue(c)):
+        if c not in _LEAD_TRIM_ASCII and (ord(c) < 0x80 or not _glue_at(text, k + n)):
             break
         n += 1
     return n
@@ -869,7 +920,7 @@ def _email_spans(text: str, canon: str):
         # com123приветalice@): glue runs qualify only after a dotted completed-domain prefix, each
         # extension fragment is judged on its own (letters before any prose run may be the next
         # mailbox's ASCII local prefix), a trim candidate opens with prose, and a glue-sourced hit must either
-        # trim only prose chars (_is_prose_glue) or start at a boundary that is not local
+        # trim only prose chars (_glue_at) or start at a boundary that is not local
         # content. Separator and glue attempts are capped separately so neither starves the
         # other (round-3 review).
         glue_direct: set = set()
@@ -878,22 +929,56 @@ def _email_spans(text: str, canon: str):
         def _add_run(r0: int, r1: int) -> None:
             # A trim candidate starts at r0 only when the run itself opens with prose glue:
             # a run opening with a letter (é in xémile@) is inside a longer local, never glue.
-            if _is_prose_glue(text[r0]):
+            if _glue_at(text, r0):
                 glue_trim.add(r0)
-            if all(_is_prose_glue(c) for c in text[r0:r1]):
+            # All-glue check in one pass, carrying the last non-VS/ZWJ base (#307 semantics
+            # without per-index scan-back, which is O(n^2) on long VS/ZWJ runs): a VS/ZWJ
+            # is glue iff that base is S/P (the char before the run is its initial base).
+            base_sp = r0 > 0 and unicodedata.category(text[r0 - 1])[0] in "SP"
+            for i in range(r0, r1):
+                c = text[i]
+                if _is_vs_zwj(c):
+                    if not base_sp:
+                        break
+                elif _is_prose_glue(c):
+                    base_sp = unicodedata.category(c)[0] in "SP"
+                else:
+                    break
+            else:
                 glue_direct.add(r1)
 
         seen_prose = False
+        seen_internal = False  # #305: all-script opener tracking for scoped internal runs
+        prev_end = None
+        sep_positions = ideo_positions = None  # built lazily on the first internal run
         for m in _NONASCII_RUN_RE.finditer(text, at + 1, e):
             r0, r1 = m.start(), m.end()
             if r1 == e and e < n and ord(text[e]) >= 0x80:  # run crosses the match end: take it whole
                 r1 = _NONASCII_RUN_RE.match(text, r0).end()
-            if any(text.find(d, at + 1, r0) >= 0 for d in ".。．｡") and (text[r0 - 1].isalnum()
+            if sep_positions is None:
+                sep_positions = [i for i in range(at + 1, e) if text[i] in ".。．｡"]
+                ideo_positions = [i for i in sep_positions if text[i] in "。．｡"]
+            ii = bisect_right(ideo_positions, r0 - 1) - 1
+            if prev_end is not None and ii >= 0 and sep_positions[0] < ideo_positions[ii]:
+                # #305: a run after a non-first ideographic separator (a completed domain
+                # precedes it) gets extension frag-eligibility on the fragment since the
+                # previous run, instead of unconditional _add_run: a letter fragment is
+                # eligible only once an eligible all-script internal run has opened glue
+                # and this run is itself all-script (#298 invariant via the dot route).
+                # True targets behind <dot>123给/<dot>x给 keep their digit/single frags.
+                frag = text[prev_end:r0]
+                if not any(c.isalpha() for c in frag) or len(frag) <= 1 \
+                        or (seen_internal and all(_is_script_prose(c) for c in text[r0:r1])):
+                    _add_run(r0, r1)
+                    seen_internal = seen_internal \
+                        or all(_is_script_prose(c) for c in text[r0:r1])
+            elif any(text.find(d, at + 1, r0) >= 0 for d in ".。．｡") and (text[r0 - 1].isalnum()
                     or (text[r0 - 1] in ".-。．｡" and r0 > at + 2 and text[r0 - 2].isalnum())):
                 # #287: a domain-internal run (CJK domain label, glue eaten into the TLD)
                 # never opens prose for extension eligibility: it is part of this domain,
                 # not prose between addresses. Only extension runs set seen_prose (below).
                 _add_run(r0, r1)
+            prev_end = r1
         # Enumerate every non-ASCII run past the match: the target may sit after a second
         # digit fragment/run (com123<run>456<run>alice@). A run is a glue candidate when the
         # fragment right before it (since the previous run; for the first, since the previous
@@ -910,6 +995,18 @@ def _email_spans(text: str, canon: str):
                 lb -= 1
             if lb > at + 1 and ord(text[lb - 1]) >= 0x80 and text[lb - 1] not in "。．｡":
                 frag0 = lb  # previous run sits in the final label: fragment starts after it
+            elif lb > at + 1 and text[lb - 1] in "。．｡" \
+                    and any(c.isalpha() for c in text[lb:e]):
+                # #305: a dot run ending the final label must not reset frag0 past a letter
+                # TLD segment when an earlier separator precedes the dot run (completed
+                # domain before it): the segment stays in the fragment, so a following
+                # non-script closer cannot bypass the letter fragment. First-separator
+                # cases (b。com123给) keep the #288 reset and digit-frag eligibility.
+                rs = lb
+                while rs > at + 1 and ord(text[rs - 1]) >= 0x80:
+                    rs -= 1
+                if any(text.find(d, at + 1, rs) >= 0 for d in ".。．｡"):
+                    frag0 = lb
             for m in _RUN_OR_END_RE.finditer(text, e):
                 if ord(text[m.start()]) < 0x80:  # '@' or whitespace ends the extension region
                     break
@@ -977,12 +1074,12 @@ def _email_spans(text: str, canon: str):
                                     canon_cache, dend_cache)
                 if hit is not None and is_glue:
                     if hit[0] > k:
-                        if any(not _is_prose_glue(c) for c in text[k:hit[0]]):
+                        if any(not _glue_at(text, i) for i in range(k, hit[0])):
                             hit = None
                     elif k > 0 and ((ord(text[k - 1]) < 0x80
                                      and (text[k - 1].isalnum() or text[k - 1] in _LOCAL_ASCII))
                                     or (ord(text[k - 1]) >= 0x80
-                                        and not _is_prose_glue(text[k - 1]))):
+                                        and not _glue_at(text, k - 1))):
                         # Target starts exactly at the candidate but the char before it is local
                         # content (xémile@, x中文@): the hit splits a longer non-ASCII local.
                         hit = None
