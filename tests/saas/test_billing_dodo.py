@@ -531,6 +531,53 @@ def test_distinct_payment_same_period_reentry_does_not_expire_again(client, core
     assert dup.status == "paid"
 
 
+def test_distinct_dup_payment_refund_reverses_zero_and_keeps_subscription(client, core, saas_db, dodo):
+    # #333: a distinct-id dup for an already-granted period granted nothing, so it stamps
+    # credits=0; refunding it reverses nothing and must not end the subscription the real
+    # payments bought (the dup row itself still records the money moved back).
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Subscription
+    from saas.models.core import User
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "c42money@example.com")
+    pay = _buy(client, saas_db, dodo, "c42money@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_c42", charge_type="new", start=t0),
+                msg_id="c42_1").json()["status"] == "processed"
+    assert post(client, _renewed("sub_c42", "pay_c42renew", start=t0 + month, end=t0 + 2 * month),
+                msg_id="c42_2").json()["status"] == "processed"
+    dodo.sessions["cks_c42dup"] = {"_body": {"metadata": {}}, "_price": 1500}
+    dup_ev = dodo.pay("cks_c42dup", sub_ext="sub_c42", charge_type="renewal", start=t0 + month, tax=150)
+    assert post(client, dup_ev, msg_id="c42_3").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    dup = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_cks_c42dup").one()
+    assert dup.status == "paid" and dup.credits == 0  # grant deduped: this row granted nothing
+
+    partial = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_c42p",
+                                                     "payment_id": "pay_cks_c42dup", "amount": 825, "currency": "USD",
+                                                     "is_partial": True}}
+    assert post(client, partial, msg_id="c42_4").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300  # partial refund of a grantless row debits nothing
+    dup = saas_db.get(Payment, dup.id)
+    assert dup.status == "partially_refunded" and dup.credits_reversed == 0
+
+    full = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_c42f",
+                                                 "payment_id": "pay_cks_c42dup", "amount": 1650, "currency": "USD",
+                                                 "is_partial": False}}
+    assert post(client, full, msg_id="c42_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    assert ledger.balance(saas_db, u.id) == 300
+    dup = saas_db.get(Payment, dup.id)
+    assert dup.status == "refunded" and dup.credits == 0 and dup.credits_reversed == 0
+    assert dup.refunded_minor == 1500  # the refund itself is still recorded as money moved back
+    sub = saas_db.get(Subscription, pay.subscription_id)
+    assert sub.status == "active" and saas_db.get(User, u.id).plan_slug == "starter"
+    assert saas_db.get(User, u.id).billing_hold is False
+
+
 def test_non_ascii_signature_header_is_rejected_not_500(client, core, dodo):
     r = client.post("/webhooks/dodo", content=b"{}", headers={
         b"webhook-id": b"msg_nonascii", b"webhook-timestamp": str(int(time.time())).encode(),
