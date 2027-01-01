@@ -564,6 +564,51 @@ def test_a_malformed_rewrite_reply_returns_none_instead_of_raising(monkeypatch):
         assert review.rewrite(_facts(), "scenes.1", topic="moon", lang="en", tone="curious") is None
 
 
+def _nest(depth):
+    out = {}
+    for _ in range(depth):
+        out = {"x": out}
+    return out
+
+
+@pytest.mark.parametrize("beat", [{"text": "Tides would fall."}, {"x": _nest(300)}, {}, {"id": "scenes.9"},
+                                  {"kind": "fact"}])
+def test_a_rewrite_with_no_mergable_key_returns_none(monkeypatch, beat):
+    """#325: rebuild merges only keys already in the beat and not in _FIXED, so a beat carrying none of those
+    changes no word; it must not be reported as a (flag-clearing) rewrite."""
+    from app.clipper import ai
+    from app.motion import review
+
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: {
+        "beat": beat, "verdict": "ok", "confidence": 90, "note": "fine", "source": "NASA"})
+    assert review.rewrite(_facts(), "scenes.1", topic="moon", lang="en", tone="curious") is None
+
+
+def test_a_valid_rewrite_still_applies(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: {
+        "beat": {"say": "Tides would fall by a third."}, "verdict": "ok", "confidence": 90,
+        "note": "fine", "source": "NASA"})
+    out, moved, entry = review.rewrite(_facts(), "scenes.1", topic="moon", lang="en", tone="curious")
+    assert out["scenes"][1]["say"] == "Tides would fall by a third."
+    assert moved["scenes.1"] == "scenes.1" and entry["rewritten"] and not entry["flagged"]
+
+
+def test_a_valid_non_say_rewrite_still_applies(monkeypatch):
+    from app.clipper import ai
+    from app.motion import review
+
+    monkeypatch.setattr(ai, "ask_json", lambda prompt, **kw: {
+        "beat": {"headline": "Fewer tides"}, "verdict": "ok", "confidence": 90,
+        "note": "fine", "source": "NASA"})
+    out, _moved, entry = review.rewrite(_facts(), "scenes.1", topic="moon", lang="en", tone="curious")
+    assert out["scenes"][1]["headline"] == "Fewer tides"
+    assert out["scenes"][1]["say"] == "Tides would drop by two thirds."
+    assert entry["rewritten"] and not entry["flagged"]
+
+
 def test_a_fix_the_template_cannot_take_is_not_applied(monkeypatch):
     from app.clipper import ai
     from app.motion import review
