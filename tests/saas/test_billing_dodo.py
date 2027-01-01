@@ -253,7 +253,12 @@ def test_subscription_first_charge_renewals_rollover_cap_and_endings(client, cor
     assert ledger.balance(saas_db, u.id) == 150 and saas_db.get(User, u.id).plan_slug == "starter"
     assert saas_db.get(Subscription, sub.id).provider_subscription_id == "sub_d1"
 
-    assert post(client, renewal_first, msg_id="m2").json()["status"] == "processed"
+    # Fresh envelope for the redelivery: reposting renewal_first would keep its pre-link
+    # timestamp, which is _paid_stale money-only once a whole-second boundary sits between
+    # its build and the first charge (Windows CI flake) — the provider's own retry arrives
+    # with the renewal's payment.succeeded companion; here the rebuilt event is that shape.
+    assert post(client, _renewed("sub_d1", "pay_r2", start=t0 + month, end=t0 + 2 * month),
+                msg_id="m2").json()["status"] == "processed"
     assert ledger.balance(saas_db, u.id) == 300
     # the same renewal also arrives as payment.succeeded: one grant
     dodo.sessions["cks_r2"] = {"_body": {"metadata": {}}, "_price": 1500}
