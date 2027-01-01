@@ -514,7 +514,9 @@ def _grant_subscription_month(db: Session, sub: Subscription, at: datetime, *, p
     key = f"subgrant:{sub.id}:{payment_id}" if (sub.manual_renewal and payment_id) else f"subgrant:{sub.id}:{stamp}"
     # #226: each prepaid 30-day pass delivers its full monthly credits; stacked passes are not
     # auto-renewing rollover, so the rollover cap must not trim already-paid pass credits.
-    if not sub.manual_renewal:
+    # #332: if this period's grant already landed, re-entry must not expire again (the first expire may
+    # have been excess-0, so its key was never stored and re-running it would claw back the new grant).
+    if not sub.manual_renewal and ledger._applied(db, key) is None:
         ledger.expire_subscription_excess(db, sub.user_id, credits * max(0, rollover),
                                           idempotency_key=f"subexpire:{sub.id}:{stamp}")
     entry = None
