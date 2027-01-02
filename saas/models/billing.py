@@ -158,6 +158,9 @@ class Payment(Base):
     tier: Mapped[str] = mapped_column(String(24), default="default")
     refunded_minor: Mapped[int] = mapped_column(Integer, default=0)
     credits_reversed: Mapped[int] = mapped_column(Integer, default=0)
+    # #343: bumped by every rescale lowering; post-rescale transitions key in the new epoch
+    # (reverse:{id}:e{n}:...) because the restore already returned the excess. 0 = #339 keys.
+    reverse_epoch: Mapped[int] = mapped_column(Integer, default=0)
     meta: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     paid_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
