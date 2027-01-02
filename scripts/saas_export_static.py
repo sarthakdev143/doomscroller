@@ -331,7 +331,15 @@ def _clear_previous(out: Path) -> None:
     manifest = out / MANIFEST
     if not manifest.is_file():
         return
-    for rel in json.loads(manifest.read_text(encoding="utf-8")):
+    try:
+        previous = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # torn write (#342): treat as no previous manifest, still unlink below
+        previous = []
+    if not isinstance(previous, list):
+        previous = []
+    for rel in previous:
+        if not isinstance(rel, str):
+            continue
         path = (out / rel).resolve()
         if out.resolve() in path.parents and path.is_file():
             path.unlink()
