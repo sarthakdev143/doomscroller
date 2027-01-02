@@ -334,6 +334,51 @@ def test_reexport_removes_only_its_own_files_and_restores_globals(tmp_path):
         assert templates.env.globals.get(key) == before.get(key), key
 
 
+@pytest.mark.parametrize("corrupt", ['["index.html",', "{}", '{"keep.txt": 1}', '"keep.txt"', "123"])
+def test_clear_previous_survives_a_corrupt_manifest(tmp_path, corrupt):
+    """#342: a torn/wrong-shape .static-export.json must not block every later export (mirrors the LASTMOD guard)."""
+    exporter = _exporter()
+    out = tmp_path / "public"
+    out.mkdir()
+    keep = out / "keep.txt"
+    keep.write_text("keep", encoding="utf-8")
+    (out / exporter.MANIFEST).write_text(corrupt, encoding="utf-8")
+    exporter._clear_previous(out)
+    assert keep.is_file(), "a corrupt manifest clears nothing extra"
+    assert not (out / exporter.MANIFEST).exists(), "the trap is unlinked so the next export can heal it"
+
+
+def test_clear_previous_skips_non_string_manifest_entries(tmp_path):
+    """#342: a list mixing valid rel-paths with non-strings keeps the valid deletions and skips the rest."""
+    exporter = _exporter()
+    out = tmp_path / "public"
+    out.mkdir()
+    stale = out / "stale.txt"
+    stale.write_text("stale", encoding="utf-8")
+    keep = out / "keep.txt"
+    keep.write_text("keep", encoding="utf-8")
+    (out / exporter.MANIFEST).write_text(
+        json.dumps(["stale.txt", 123, None, {"x": 1}, ["keep.txt"]]), encoding="utf-8")
+    exporter._clear_previous(out)
+    assert not stale.exists()
+    assert keep.is_file()
+    assert not (out / exporter.MANIFEST).exists()
+
+
+def test_reexport_heals_a_torn_manifest(tmp_path):
+    """#342: kill/disk-full mid-write at the manifest write must self-heal on the next export."""
+    exporter = _exporter()
+    out = tmp_path / "public"
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    (out / "_redirects").write_text("/old /new 301\n", encoding="utf-8")  # someone else's file
+    (out / exporter.MANIFEST).write_text('["index.html",', encoding="utf-8")  # torn write
+    exporter.export(out, brand="Zebracut", public_url="https://z.pages.dev")
+    assert (out / "_redirects").is_file()
+    assert (out / "index.html").is_file()
+    healed = json.loads((out / exporter.MANIFEST).read_text(encoding="utf-8"))
+    assert isinstance(healed, list) and "index.html" in healed
+
+
 def test_reexport_removes_the_legacy_waitlist_thanks_page(tmp_path):
     """#130: /waitlist/thanks was dropped, but an old export could leave waitlist/thanks/index.html behind."""
     exporter = _exporter()
