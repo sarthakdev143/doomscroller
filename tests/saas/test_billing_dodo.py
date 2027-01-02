@@ -609,6 +609,166 @@ def test_rescaled_partial_second_partial_on_consumed_target_redebits(client, cor
     assert ledger.balance(saas_db, referrer.id) == 9
 
 
+def test_rescaled_partial_referral_due_rehit_claws_again(client, core, saas_db, dodo):
+    # c91 P1 natural cell: +76 gross lands payment target 82 (fresh) but referral due 11
+    # again (the pre-rescale clawed value, restored to 10 by the companion). The claw must
+    # debit again: referrer 10 -> 9, clawed 10 -> 11, permanently (no later self-correction).
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo339p1@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo339p1@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_339p1", charge_type="new", start=t0),
+                msg_id="339p1_1").json()["status"] == "processed"
+    renewed = _renewed("sub_339p1", "pay_339p1renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="339p1_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_339p1renew").one()
+    referrer = make_user(saas_db, "ref339p1referrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test339p1",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339p1",
+                                                   "payment_id": "pay_339p1renew", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="339p1_3").json()["status"] == "processed"
+    dodo.sessions["cks_339p1"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_339p1", sub_ext="sub_339p1", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_339p1renew"
+    assert post(client, succeeded, msg_id="339p1_4").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 10 and ledger.balance(saas_db, referrer.id) == 10
+    # +76 gross: cumulative 886 -> ours 820 -> payment target 82, referral due 11 again.
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339p1b",
+                                                   "payment_id": "pay_339p1renew", "amount": 76, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="339p1_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 82 and renewal.refunded_minor == 820
+    assert ledger.balance(saas_db, u.id) == 218
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 11 and ledger.balance(saas_db, referrer.id) == 9
+
+
+def test_referral_claw_not_recorded_when_debit_not_applied(client, core, saas_db, dodo):
+    # c91 P1 ignored-return pin: if the claw debit returns None (key already applied), the
+    # recorded claw must NOT advance — every later claw is due-minus-recorded, so recording
+    # an untaken due would lose the delta permanently. Pre-apply the exact transition key
+    # reverse:referral:{ref}:10:11, then drive a refund whose referral due re-attempts it.
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo339p1g@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo339p1g@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_339p1g", charge_type="new", start=t0),
+                msg_id="339p1g_1").json()["status"] == "processed"
+    renewed = _renewed("sub_339p1g", "pay_339p1grenew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="339p1g_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_339p1grenew").one()
+    referrer = make_user(saas_db, "ref339p1greferrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test339p1g",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339p1g",
+                                                   "payment_id": "pay_339p1grenew", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="339p1g_3").json()["status"] == "processed"
+    dodo.sessions["cks_339p1g"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_339p1g", sub_ext="sub_339p1g", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_339p1grenew"
+    assert post(client, succeeded, msg_id="339p1g_4").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 10 and ledger.balance(saas_db, referrer.id) == 10
+    applied = ledger.debit(saas_db, referrer.id, 1, kind="refund",
+                           idempotency_key=f"reverse:referral:{ref.id}:10:11", clamp=True,
+                           note="Referral reward reversed (refund)")
+    assert applied is not None
+    saas_db.commit()
+    assert ledger.balance(saas_db, referrer.id) == 9  # the pre-applied entry took the credit
+    # +65 gross: payment target 81 (fresh transition, debits), referral due 11 re-attempts the
+    # pre-applied :10:11 key -> debit returns None -> recorded claw must stay 10.
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339p1gb",
+                                                   "payment_id": "pay_339p1grenew", "amount": 65, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="339p1g_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 81 and renewal.refunded_minor == 810
+    assert ledger.balance(saas_db, u.id) == 219
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 10 and ledger.balance(saas_db, referrer.id) == 9
+
+
+def test_rescaled_1499_edge_chargeback_reverses_granted_total(client, core, saas_db, dodo):
+    # c91 P2: a 1499-gross partial books target 150 (= granted, half-up) pre-companion while
+    # staying partially_refunded; the companion rescales to 139; a chargeback then re-targets
+    # the granted total 150 and must debit the 11 again (terminal: no later event re-targets
+    # anything else), voiding the referral at clawed 20.
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Referral, Subscription
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo339p2@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo339p2@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_339p2", charge_type="new", start=t0),
+                msg_id="339p2_1").json()["status"] == "processed"
+    renewed = _renewed("sub_339p2", "pay_339p2renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="339p2_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_339p2renew").one()
+    referrer = make_user(saas_db, "ref339p2referrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test339p2",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339p2",
+                                                   "payment_id": "pay_339p2renew", "amount": 1499, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="339p2_3").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.status == "partially_refunded" and renewal.credits_reversed == 150
+    dodo.sessions["cks_339p2"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_339p2", sub_ext="sub_339p2", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_339p2renew"
+    assert post(client, succeeded, msg_id="339p2_4").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 139 and renewal.refunded_minor == 1387
+    assert ledger.balance(saas_db, u.id) == 161
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 19 and ledger.balance(saas_db, referrer.id) == 1
+    dispute = {"type": "dispute.opened", "data": {"payload_type": "Dispute", "dispute_id": "dsp_339p2",
+                                                  "payment_id": "pay_339p2renew", "amount": "1620",
+                                                  "currency": "USD", "dispute_status": "dispute_opened"}}
+    assert post(client, dispute, msg_id="339p2_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.status == "disputed" and renewal.credits_reversed == 150
+    assert ledger.balance(saas_db, u.id) == 150
+    assert saas_db.get(Subscription, pay.subscription_id).status == "canceled"
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.status == "void" and ref.reward_clawed == 20
+    assert ledger.balance(saas_db, referrer.id) == 0
+
+
 def test_renewed_first_partial_refund_rescale_keeps_shortfall_hold(client, core, saas_db, dodo):
     # #337 shortfall leg: with only 70 left, the 81 debit clamps (shortfall 11, billing_hold set).
     # The companion rescale targets 75 but the clamped debit took only 70, so nothing is

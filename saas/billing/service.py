@@ -881,10 +881,14 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
                 due = reward
             claw = max(0, due - already)
             if claw > 0:
-                ledger.debit(db, ref_row.referrer_id, claw, kind="refund",
-                             idempotency_key=f"reverse:referral:{ref_row.id}:{already}:{due}", clamp=True,
-                             note="Referral reward reversed (refund)")
-                ref_row.reward_clawed = due
+                # Guarded advance, mirroring the payment leg: recording an untaken due would
+                # lose the delta permanently (later claws are due-minus-recorded). A clamped
+                # debit returns an entry, so shortfall claws still record due.
+                entry = ledger.debit(db, ref_row.referrer_id, claw, kind="refund",
+                                     idempotency_key=f"reverse:referral:{ref_row.id}:{already}:{due}", clamp=True,
+                                     note="Referral reward reversed (refund)")
+                if entry is not None:
+                    ref_row.reward_clawed = due
         if fully_reversed:
             ref_row.status = "void"
             ref_row.reason = "payment_reversed"
