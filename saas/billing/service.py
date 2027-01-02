@@ -796,6 +796,31 @@ def _drop_pass_period(db: Session, sub: Subscription) -> None:
     sub.canceled_at = sub.canceled_at or now
 
 
+def _reverse_epoch(db: Session, payment: Payment) -> int:
+    """#343: the key epoch for reversal transitions of this payment, from committed row state.
+
+    rescale_partial_reversal bumps the stored epoch on every lowering, so concurrent duplicates
+    of one (post-rescale) delivery load the same Payment snapshot, derive the same epoch and
+    collide on one deterministic key. A row rescaled before the column existed reads 0 but has
+    committed restore entries; heal it to epoch 1 (a namespace no pre-fix key ever used) so its
+    next re-hit debits anew instead of dying on the consumed epoch-0 transition key.
+    """
+    epoch = int(getattr(payment, "reverse_epoch", 0) or 0)
+    if epoch:
+        return epoch
+    restored = db.query(CreditEntry.id).filter(
+        CreditEntry.payment_id == payment.id,
+        CreditEntry.idempotency_key.startswith(f"reverse-restore:{payment.id}:")).first()
+    if restored is None:
+        ref = db.query(Referral.id).filter(Referral.payment_id == payment.id).first()
+        if ref is not None:
+            restored = db.query(CreditEntry.id).filter(
+                CreditEntry.idempotency_key.startswith(f"reverse:referral-restore:{ref[0]}:")).first()
+    if restored is not None:
+        payment.reverse_epoch = epoch = 1
+    return epoch
+
+
 def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_minor: Optional[int] = None,
                     ref: str = "") -> dict:
     """Take back the credits a refunded or disputed payment granted.
@@ -815,13 +840,20 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
         # A-N3: integer half-up (float round() is banker's and can be off by one credit).
         refunded = min(int(refunded_minor), int(payment.amount_minor))
         target = (2 * refunded * granted + int(payment.amount_minor)) // (2 * int(payment.amount_minor)) if granted else 0
-    delta = target - int(payment.credits_reversed or 0)
+    booked = int(payment.credits_reversed or 0)
+    delta = target - booked
+    epoch = _reverse_epoch(db, payment)
     shortfall = 0
     if paid and delta > 0:
         # #339: key the (booked -> target) transition, not the target alone — a rescale (#337)
         # lowers booked, so re-reaching a consumed target is a fresh transition, while concurrent
         # duplicates of one delivery share the same booked snapshot and die on the unique key.
-        entry = ledger.debit(db, payment.user_id, delta, kind="refund", idempotency_key=f"reverse:{payment.id}:{int(payment.credits_reversed or 0)}:{target}",
+        # #343: after a rescale the same (booked -> target) transition may already be consumed
+        # (the rescale landed on its start and restored the excess), so post-rescale transitions
+        # carry the payment's epoch; epoch 0 keeps the #339 keys byte-identical.
+        rev_key = (f"reverse:{payment.id}:{booked}:{target}" if epoch == 0
+                   else f"reverse:{payment.id}:e{epoch}:{booked}:{target}")
+        entry = ledger.debit(db, payment.user_id, delta, kind="refund", idempotency_key=rev_key,
                              payment_id=payment.id, clamp=True,
                              note="Chargeback: credits reversed" if reason == "chargeback" else "Refund: credits reversed")
         if entry is not None:
@@ -884,8 +916,10 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
                 # Guarded advance, mirroring the payment leg: recording an untaken due would
                 # lose the delta permanently (later claws are due-minus-recorded). A clamped
                 # debit returns an entry, so shortfall claws still record due.
+                ref_key = (f"reverse:referral:{ref_row.id}:{already}:{due}" if epoch == 0
+                           else f"reverse:referral:{ref_row.id}:e{epoch}:{already}:{due}")
                 entry = ledger.debit(db, ref_row.referrer_id, claw, kind="refund",
-                                     idempotency_key=f"reverse:referral:{ref_row.id}:{already}:{due}", clamp=True,
+                                     idempotency_key=ref_key, clamp=True,
                                      note="Referral reward reversed (refund)")
                 if entry is not None:
                     ref_row.reward_clawed = due
@@ -948,6 +982,9 @@ def rescale_partial_reversal(db: Session, payment: Payment, *, target: int, refu
                                  note="Referral claw corrected (#337)")
                 ref_row.reward_clawed = due
     payment.credits_reversed = target
+    # #343: every lowering retires the transition keys booked at the old scale (the prefix sums
+    # above and in later rescales still match, as epoch keys keep the reverse:{id}: prefix).
+    payment.reverse_epoch = int(getattr(payment, "reverse_epoch", 0) or 0) + 1
     payment.refunded_minor = int(refunded_minor)
     compat.log_event(db, "payment_refund_rescaled", "medium", user_id=payment.user_id,
                      detail={"payment": payment.id, "restored": restore, "target": target})
