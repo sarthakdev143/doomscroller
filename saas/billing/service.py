@@ -24,7 +24,7 @@ from ..auth import compat
 from ..auth.errors import ApiError
 from ..common import client_country, utcnow
 from ..config import settings
-from ..models.billing import Payment, PendingClaim, PromoCode, PromoRedemption, Referral, Subscription
+from ..models.billing import CreditEntry, Payment, PendingClaim, PromoCode, PromoRedemption, Referral, Subscription
 from ..models.core import User
 from .catalog import on_sale
 from . import catalog, ledger, providers
@@ -888,6 +888,64 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
         db.flush()
     db.flush()
     return {"reversed": max(0, delta), "shortfall": shortfall}
+
+
+def rescale_partial_reversal(db: Session, payment: Payment, *, target: int, refunded_minor: int) -> dict:
+    """#337: undo only the excess of a partial reversal booked at the wrong scale.
+
+    Downward only: a corrected target at/above the booked reversal is left for the next
+    reverse_payment, and a full/chargeback reversal is never touched. Restore is capped at
+    what the clamped refund debits actually took (a shortfall debit took less than booked).
+    billing_hold is deliberately NOT cleared: it may reflect a genuine shortfall even at the
+    corrected scale, and only an operator clears it. Kind/admin_adjust: no grant kind means
+    "refund correction", and admin_adjust is the existing either-direction adjustment kind.
+    """
+    if payment.status != "partially_refunded" or int(payment.amount_minor or 0) <= 0:
+        return {"restored": 0}
+    granted = int(payment.credits or 0)
+    booked = int(payment.credits_reversed or 0)
+    if granted <= 0 or target < 0 or target >= booked:
+        return {"restored": 0}
+    entries = (db.query(CreditEntry)
+               .filter(CreditEntry.payment_id == payment.id, CreditEntry.kind == "refund",
+                       CreditEntry.idempotency_key.startswith(f"reverse:{payment.id}:")).all())
+    taken = -sum(int(e.amount or 0) for e in entries)
+    restore = min(booked - target, max(0, taken - target))
+    # The refund debits took the non-sub bucket first, so the excess sits in the sub part last.
+    sub_restore = min(restore, sum(int((e.meta or {}).get("sub", 0) or 0) for e in entries))
+    if sub_restore > 0:
+        ledger.grant(db, payment.user_id, sub_restore, kind="admin_adjust",
+                     idempotency_key=f"reverse-restore:{payment.id}:{target}:sub", payment_id=payment.id,
+                     bucket="sub", note="Refund reversal corrected (#337)")
+    if restore - sub_restore > 0:
+        ledger.grant(db, payment.user_id, restore - sub_restore, kind="admin_adjust",
+                     idempotency_key=f"reverse-restore:{payment.id}:{target}:other", payment_id=payment.id,
+                     note="Refund reversal corrected (#337)")
+    ref_row = db.query(Referral).filter(Referral.payment_id == payment.id,
+                                        Referral.status == "rewarded").one_or_none()
+    if ref_row is not None:
+        reward = int(ref_row.reward_credits or settings.referral_reward_credits or 0)
+        already = int(getattr(ref_row, "reward_clawed", 0) or 0)
+        if reward > 0:
+            granted_total = int(payment.credits or reward)
+            due = (2 * target * reward + granted_total) // (2 * granted_total) if granted_total > 0 else reward
+            if due < already:
+                ref_taken = -sum(int(e.amount or 0) for e in db.query(CreditEntry)
+                                 .filter(CreditEntry.user_id == ref_row.referrer_id, CreditEntry.kind == "refund",
+                                         CreditEntry.idempotency_key.startswith(
+                                             f"reverse:referral:{ref_row.id}:")).all())
+                ref_restore = min(already - due, max(0, ref_taken - due))
+                if ref_restore > 0:
+                    ledger.grant(db, ref_row.referrer_id, ref_restore, kind="referral",
+                                 idempotency_key=f"reverse:referral-restore:{ref_row.id}:{due}",
+                                 note="Referral claw corrected (#337)")
+                ref_row.reward_clawed = due
+    payment.credits_reversed = target
+    payment.refunded_minor = int(refunded_minor)
+    compat.log_event(db, "payment_refund_rescaled", "medium", user_id=payment.user_id,
+                     detail={"payment": payment.id, "restored": restore, "target": target})
+    db.flush()
+    return {"restored": restore}
 
 
 # ---- referrals ------------------------------------------------------------------------------------

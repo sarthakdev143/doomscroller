@@ -738,7 +738,22 @@ def _dodo_charge(db: Session, sub: Subscription, dodo_payment_id: str, *, amount
     existing = _dodo_paid(db, dodo_payment_id)
     if existing is not None:
         if total is not None:  # #101: a later payment.succeeded carries the tax-inclusive total the renewal lacked
-            existing.meta = {**(existing.meta or {}), "dodo_total": int(total)}
+            new_total = int(total)
+            old_basis = service._exact_int((existing.meta or {}).get("dodo_total")) \
+                or int(existing.amount_minor or 0)
+            existing.meta = {**(existing.meta or {}), "dodo_total": new_total}
+            # #337: a partial refund booked before this companion scaled against the pre-tax
+            # fallback (old_basis). Rescale late rather than deferring refunds on RetryLater:
+            # the companion is not guaranteed to arrive, and the reversal is already booked.
+            gross_refunded = service._exact_int((existing.meta or {}).get("dodo_refunded")) or 0
+            if gross_refunded > 0 and new_total != old_basis and new_total > 0 \
+                    and int(existing.amount_minor or 0) > 0 and int(existing.credits or 0) > 0:
+                # Mirror _dodo_refund's floor scale so the result matches companion-first order.
+                corrected = min(int(existing.amount_minor),
+                                int(existing.amount_minor) * gross_refunded // new_total)
+                amount = int(existing.amount_minor)
+                target = (2 * corrected * int(existing.credits) + amount) // (2 * amount)
+                service.rescale_partial_reversal(db, existing, target=target, refunded_minor=corrected)
         return "duplicate"
     result = service.record_subscription_payment(
         db, sub, provider_ref=dodo_payment_id, provider_payment_id=dodo_payment_id, amount_minor=amount_minor,
