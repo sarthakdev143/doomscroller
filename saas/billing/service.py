@@ -818,7 +818,10 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     delta = target - int(payment.credits_reversed or 0)
     shortfall = 0
     if paid and delta > 0:
-        entry = ledger.debit(db, payment.user_id, delta, kind="refund", idempotency_key=f"reverse:{payment.id}:{target}",
+        # #339: key the (booked -> target) transition, not the target alone — a rescale (#337)
+        # lowers booked, so re-reaching a consumed target is a fresh transition, while concurrent
+        # duplicates of one delivery share the same booked snapshot and die on the unique key.
+        entry = ledger.debit(db, payment.user_id, delta, kind="refund", idempotency_key=f"reverse:{payment.id}:{int(payment.credits_reversed or 0)}:{target}",
                              payment_id=payment.id, clamp=True,
                              note="Chargeback: credits reversed" if reason == "chargeback" else "Refund: credits reversed")
         if entry is not None:
@@ -879,7 +882,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
             claw = max(0, due - already)
             if claw > 0:
                 ledger.debit(db, ref_row.referrer_id, claw, kind="refund",
-                             idempotency_key=f"reverse:referral:{ref_row.id}:{due}", clamp=True,
+                             idempotency_key=f"reverse:referral:{ref_row.id}:{already}:{due}", clamp=True,
                              note="Referral reward reversed (refund)")
                 ref_row.reward_clawed = due
         if fully_reversed:

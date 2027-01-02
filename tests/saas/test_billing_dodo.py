@@ -552,6 +552,63 @@ def test_renewed_first_partial_refund_rescales_referral_claw(client, core, saas_
     assert renewal.credits_reversed == 75 and ledger.balance(saas_db, u.id) == 225
 
 
+def test_rescaled_partial_second_partial_on_consumed_target_redebits(client, core, saas_db, dodo):
+    # #339: after the companion rescale rolls 81 -> 75, a further partial whose cumulative
+    # target is exactly 81 must debit again (the pre-rescale reverse key is still consumed),
+    # on both the payment and referral legs.
+    from saas.billing import ledger
+    from saas.models.billing import Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo339@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo339@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_339", charge_type="new", start=t0),
+                msg_id="339_1").json()["status"] == "processed"
+    renewed = _renewed("sub_339", "pay_339renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="339_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_339renew").one()
+    referrer = make_user(saas_db, "ref339referrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test339",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339",
+                                                   "payment_id": "pay_339renew", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="339_3").json()["status"] == "processed"
+    dodo.sessions["cks_339"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_339", sub_ext="sub_339", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_339renew"  # companion: $15.00 + $1.20 tax = $16.20 gross
+    assert post(client, succeeded, msg_id="339_4").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 75 and renewal.refunded_minor == 750
+    assert ledger.balance(saas_db, u.id) == 225
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 10 and ledger.balance(saas_db, referrer.id) == 10
+    # +65 gross: cumulative 875 gross -> ours 810 -> target 81, the pre-rescale target.
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_339b",
+                                                   "payment_id": "pay_339renew", "amount": 65, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="339_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 81 and renewal.refunded_minor == 810
+    assert ledger.balance(saas_db, u.id) == 219
+    ref = saas_db.get(Referral, ref.id)
+    assert ref.reward_clawed == 11 and ledger.balance(saas_db, referrer.id) == 9
+    # Redelivery of the same refund must not debit twice.
+    assert post(client, second, msg_id="339_6").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 81 and ledger.balance(saas_db, u.id) == 219
+    assert ledger.balance(saas_db, referrer.id) == 9
+
+
 def test_renewed_first_partial_refund_rescale_keeps_shortfall_hold(client, core, saas_db, dodo):
     # #337 shortfall leg: with only 70 left, the 81 debit clamps (shortfall 11, billing_hold set).
     # The companion rescale targets 75 but the clamped debit took only 70, so nothing is
