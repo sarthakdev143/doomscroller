@@ -948,6 +948,120 @@ def test_two_precompanion_partials_1499_rescale_onto_transition_start_terminal(c
     assert ledger.balance(saas_db, referrer.id) == 0
 
 
+def test_stale_snapshot_straddling_committed_rescale_redebits_full_delta(client, core, saas_db, dodo):
+    # #343 GAP1 sequential straddle sim: a delivery that loaded the Payment BEFORE the companion
+    # rescale committed (booked 88, epoch 0) resumes afterwards with a cumulative target above
+    # the pre-rescale booked (93). Driving the debit from that stale snapshot must re-read the
+    # committed rescale (booked 81, epoch 1) and debit the full 12 — debiting the stale delta
+    # (5, over money the restore already returned as part of the 7) would leave booked/money
+    # diverged by the restored excess permanently.
+    from saas.billing import ledger, service
+    from saas.models.billing import Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo343stale@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo343stale@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_343stale", charge_type="new", start=t0),
+                msg_id="343stale_1").json()["status"] == "processed"
+    renewed = _renewed("sub_343stale", "pay_343stalerenew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="343stale_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_343stalerenew").one()
+    referrer = make_user(saas_db, "ref343stalereferrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test343stale",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_343stale",
+                                                   "payment_id": "pay_343stalerenew", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="343stale_3").json()["status"] == "processed"
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_343staleb",
+                                                   "payment_id": "pay_343stalerenew", "amount": 65, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="343stale_4").json()["status"] == "processed"
+    # Stale snapshot: this object keeps booked=88/epoch=0 in the identity map from here on.
+    saas_db.expire_all()
+    stale = saas_db.get(Payment, renewal.id)
+    assert stale.credits_reversed == 88 and int(stale.reverse_epoch or 0) == 0
+    # Companion commits the rescale underneath it: booked 88 -> 81, restore 7, epoch -> 1.
+    dodo.sessions["cks_343stale"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_343stale", sub_ext="sub_343stale", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_343stalerenew"
+    assert post(client, succeeded, msg_id="343stale_5").json()["status"] == "duplicate"
+    # The straddled delivery resumes (cum 1004 gross -> ours 929 -> target 93) on the stale object.
+    out = service.reverse_payment(saas_db, stale, reason="refund", refunded_minor=929)
+    saas_db.commit()
+    assert out["reversed"] == 12
+    # The held object itself was cache-busted: it now carries the committed epoch/booked,
+    # not the pre-rescale snapshot it was loaded with (88/epoch 0).
+    assert int(stale.reverse_epoch or 0) == 1 and stale.credits_reversed == 93
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.credits_reversed == 93 and renewal.refunded_minor == 929
+    assert ledger.balance(saas_db, u.id) == 207
+    assert ref.reward_clawed == 12 and ledger.balance(saas_db, referrer.id) == 8
+
+
+def test_second_rescale_to_same_target_restores_excess_again(client, core, saas_db, dodo):
+    # #343 GAP2 (c98 P3 commit-once): a second lowering to the SAME target (booked re-advanced
+    # between lowerings) must grant the restore anew — keying restore grants by the pre-lowering
+    # epoch keeps the second grant out of the first lowering's consumed key, so booked and money
+    # cannot diverge when the grant would otherwise return None.
+    from saas.billing import ledger, service
+    from saas.models.billing import Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo343p3@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo343p3@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_343p3", charge_type="new", start=t0),
+                msg_id="343p3_1").json()["status"] == "processed"
+    renewed = _renewed("sub_343p3", "pay_343p3renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="343p3_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_343p3renew").one()
+    referrer = make_user(saas_db, "ref343p3referrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test343p3",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_343p3",
+                                                   "payment_id": "pay_343p3renew", "amount": 810, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, refund, msg_id="343p3_3").json()["status"] == "processed"
+    dodo.sessions["cks_343p3"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_343p3", sub_ext="sub_343p3", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_343p3renew"
+    assert post(client, succeeded, msg_id="343p3_4").json()["status"] == "duplicate"
+    # First lowering (via the companion): 81 -> 75. Re-advance to 81 via the next partial.
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_343p3b",
+                                                   "payment_id": "pay_343p3renew", "amount": 65, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="343p3_5").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.credits_reversed == 81 and ledger.balance(saas_db, u.id) == 219
+    assert ref.reward_clawed == 11 and ledger.balance(saas_db, referrer.id) == 9
+    # Second lowering to the same target 75: the 6cr/1cr excess must actually be granted again.
+    out = service.rescale_partial_reversal(saas_db, renewal, target=75, refunded_minor=750)
+    saas_db.commit()
+    assert out["restored"] == 6
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.credits_reversed == 75 and renewal.refunded_minor == 750
+    assert ledger.balance(saas_db, u.id) == 225
+    assert ref.reward_clawed == 10 and ledger.balance(saas_db, referrer.id) == 10
+
+
 def test_renewed_first_partial_refund_rescale_keeps_shortfall_hold(client, core, saas_db, dodo):
     # #337 shortfall leg: with only 70 left, the 81 debit clamps (shortfall 11, billing_hold set).
     # The companion rescale targets 75 but the clamped debit took only 70, so nothing is

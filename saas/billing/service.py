@@ -796,6 +796,31 @@ def _drop_pass_period(db: Session, sub: Subscription) -> None:
     sub.canceled_at = sub.canceled_at or now
 
 
+def _refresh_reversal_state(db: Session, payment: Payment) -> None:
+    """#343 GAP1: serialize on the account row, then re-read the committed money columns.
+
+    ledger._lock is the codebase's existing serialization point (a no-op UPDATE of the account
+    row, ledger.py:177-179): a concurrent rescale's restore grant touches the same row, so
+    whoever holds the lock commits first and the other's refresh below sees its committed
+    booked/epoch. Without this, a snapshot loaded before a concurrent rescale committed would
+    debit the pre-rescale delta under the old epoch and advance booked over money the restore
+    already returned. Targeted refresh preserves not-yet-flushed handler meta (refund_ids,
+    dodo_refunded, dodo_total), which reverse_payment/rescale rely on.
+    """
+    ledger._lock(db, payment.user_id)
+    # Expire before refresh: the identity map (per-delivery SessionLocal, db.py:47) would
+    # otherwise hand back the snapshot loaded at handler entry. Expired attributes must be
+    # re-SELECTed, and the SELECT runs after the lock, so a competitor that committed while
+    # we waited for the lock is visible (PG READ COMMITTED per-statement snapshots; SQLite
+    # serializes writers behind the same lock). Columns = everything read pre-decision in
+    # reverse_payment/rescale (status/credits/amount_minor for paid+granted+target, booked/
+    # epoch/refunded_minor for delta+keys); meta stays untouched (handler mutations), and
+    # kind/subscription_id are creation-time immutable and only read post-decision.
+    cols = ["credits_reversed", "reverse_epoch", "refunded_minor", "status", "credits", "amount_minor"]
+    db.expire(payment, cols)
+    db.refresh(payment, attribute_names=cols)
+
+
 def _reverse_epoch(db: Session, payment: Payment) -> int:
     """#343: the key epoch for reversal transitions of this payment, from committed row state.
 
@@ -828,6 +853,7 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     Rule (CONTRACT.md): reverse up to the current balance, never below zero; record any shortfall;
     flag the user; chargebacks (and refunds with a shortfall) set billing_hold, which blocks new jobs.
     """
+    _refresh_reversal_state(db, payment)
     user = db.get(User, payment.user_id)
     # Reviewer HIGH (#99 follow-up): a payment that was never paid (e.g. a promo-rejected pending
     # payment an operator refunds) granted no credits — refunding it must not debit unrelated
@@ -901,6 +927,9 @@ def reverse_payment(db: Session, payment: Payment, *, reason: str, refunded_mino
     # ledger key is idempotent, and the referral voids only at full reversal.
     ref_row = db.query(Referral).filter(Referral.payment_id == payment.id,
                                         Referral.status == "rewarded").one_or_none()
+    if ref_row is not None:
+        db.expire(ref_row, ["reward_clawed"])  # GAP1: same straddle, referral leg (expire: bust identity cache)
+        db.refresh(ref_row, attribute_names=["reward_clawed"])
     if ref_row is not None and payment.amount_minor > 0:
         reward = int(ref_row.reward_credits or settings.referral_reward_credits or 0)
         if reward > 0:
@@ -941,6 +970,7 @@ def rescale_partial_reversal(db: Session, payment: Payment, *, target: int, refu
     corrected scale, and only an operator clears it. Kind/admin_adjust: no grant kind means
     "refund correction", and admin_adjust is the existing either-direction adjustment kind.
     """
+    _refresh_reversal_state(db, payment)  # GAP1 mirror: never lower from a stale snapshot
     if payment.status != "partially_refunded" or int(payment.amount_minor or 0) <= 0:
         return {"restored": 0}
     granted = int(payment.credits or 0)
@@ -952,19 +982,26 @@ def rescale_partial_reversal(db: Session, payment: Payment, *, target: int, refu
                        CreditEntry.idempotency_key.startswith(f"reverse:{payment.id}:")).all())
     taken = -sum(int(e.amount or 0) for e in entries)
     restore = min(booked - target, max(0, taken - target))
+    # GAP2: key restores by the pre-lowering epoch. A genuinely new lowering (booked re-advanced
+    # since, epoch bumped) grants anew instead of dying on the consumed restore key and lowering
+    # booked over money never returned; grant=None now means a same-epoch concurrent duplicate
+    # already restored this exact lowering, so the unconditional advance below stays correct.
+    epoch = int(getattr(payment, "reverse_epoch", 0) or 0)
     # The refund debits took the non-sub bucket first, so the excess sits in the sub part last.
     sub_restore = min(restore, sum(int((e.meta or {}).get("sub", 0) or 0) for e in entries))
     if sub_restore > 0:
         ledger.grant(db, payment.user_id, sub_restore, kind="admin_adjust",
-                     idempotency_key=f"reverse-restore:{payment.id}:{target}:sub", payment_id=payment.id,
+                     idempotency_key=f"reverse-restore:{payment.id}:e{epoch}:{target}:sub", payment_id=payment.id,
                      bucket="sub", note="Refund reversal corrected (#337)")
     if restore - sub_restore > 0:
         ledger.grant(db, payment.user_id, restore - sub_restore, kind="admin_adjust",
-                     idempotency_key=f"reverse-restore:{payment.id}:{target}:other", payment_id=payment.id,
+                     idempotency_key=f"reverse-restore:{payment.id}:e{epoch}:{target}:other", payment_id=payment.id,
                      note="Refund reversal corrected (#337)")
     ref_row = db.query(Referral).filter(Referral.payment_id == payment.id,
                                         Referral.status == "rewarded").one_or_none()
     if ref_row is not None:
+        db.expire(ref_row, ["reward_clawed"])  # GAP1: committed clawed, not a stale snapshot
+        db.refresh(ref_row, attribute_names=["reward_clawed"])
         reward = int(ref_row.reward_credits or settings.referral_reward_credits or 0)
         already = int(getattr(ref_row, "reward_clawed", 0) or 0)
         if reward > 0:
@@ -978,7 +1015,7 @@ def rescale_partial_reversal(db: Session, payment: Payment, *, target: int, refu
                 ref_restore = min(already - due, max(0, ref_taken - due))
                 if ref_restore > 0:
                     ledger.grant(db, ref_row.referrer_id, ref_restore, kind="referral",
-                                 idempotency_key=f"reverse:referral-restore:{ref_row.id}:{due}",
+                                 idempotency_key=f"reverse:referral-restore:{ref_row.id}:e{epoch}:{due}",
                                  note="Referral claw corrected (#337)")
                 ref_row.reward_clawed = due
     payment.credits_reversed = target
