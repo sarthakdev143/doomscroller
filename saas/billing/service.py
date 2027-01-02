@@ -826,9 +826,12 @@ def _reverse_epoch(db: Session, payment: Payment) -> int:
 
     rescale_partial_reversal bumps the stored epoch on every lowering, so concurrent duplicates
     of one (post-rescale) delivery load the same Payment snapshot, derive the same epoch and
-    collide on one deterministic key. A row rescaled before the column existed reads 0 but has
-    committed restore entries; heal it to epoch 1 (a namespace no pre-fix key ever used) so its
-    next re-hit debits anew instead of dying on the consumed epoch-0 transition key.
+    collide on one deterministic key. A row rescaled before the column existed reads 0; heal it
+    to epoch 1 (a namespace no pre-fix key ever used) so its next re-hit debits anew instead of
+    dying on the consumed epoch-0 transition key. #344: a zero-restore lowering left no restore
+    entries to key on, so also heal when a committed refund transition ends above booked —
+    booked only ever decreases via a lowering (reverse_payment advances it to the created
+    entry's end, rescale lowers it), hence max-end > booked proves a lowering retired it.
     """
     epoch = int(getattr(payment, "reverse_epoch", 0) or 0)
     if epoch:
@@ -841,6 +844,22 @@ def _reverse_epoch(db: Session, payment: Payment) -> int:
         if ref is not None:
             restored = db.query(CreditEntry.id).filter(
                 CreditEntry.idempotency_key.startswith(f"reverse:referral-restore:{ref[0]}:")).first()
+    if restored is None:
+        booked = int(payment.credits_reversed or 0)
+        # Same prefix/kind set the taken-cap sums in rescale_partial_reversal; every era's key
+        # ends in :{target} (legacy :{target}, epoch-0 :{booked}:{target}, epoch-n :e{n}:...),
+        # and referral/restore keys never match this payment-id prefix. Clamped take-0 debits
+        # still carry their end — exactly the entry a zero-restore lowering strands.
+        for (key,) in db.query(CreditEntry.idempotency_key).filter(
+                CreditEntry.payment_id == payment.id, CreditEntry.kind == "refund",
+                CreditEntry.idempotency_key.startswith(f"reverse:{payment.id}:")).all():
+            try:
+                end = int(str(key).rsplit(":", 1)[-1])
+            except ValueError:
+                continue
+            if end > booked:
+                restored = True
+                break
     if restored is not None:
         payment.reverse_epoch = epoch = 1
     return epoch
