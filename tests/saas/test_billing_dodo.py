@@ -1433,6 +1433,177 @@ def test_clamped_terminal_1499_chargeback_debits_shortfall(client, core, saas_db
     assert ledger.balance(saas_db, u.id) == 9  # declared-full delta-0, no movement
 
 
+def test_legacy_zero_restore_terminal_chargeback_debits_anew(client, core, saas_db, dodo):
+    # #344 S1 (cycle102): a row rescaled BEFORE #343 with restore 0 on BOTH legs (both users
+    # spent to the floor, so the companion granted nothing) has no committed restore entries
+    # for the #343 heal to key on. Its first post-fix event is a chargeback re-targeting the
+    # consumed epoch-0 transition 139:150 — the debit must land anew in the healed epoch
+    # (booked 150 / balance 9 after earn-20, referral clawed 20 / referrer 0), and the
+    # terminal state must stay there (declared-full delta-0, earn-10 -> 19, dispute again 19).
+    from saas.billing import ledger
+    from saas.models.billing import CreditEntry, Payment, Referral, Subscription
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo344s1@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo344s1@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_344s1", charge_type="new", start=t0),
+                msg_id="344s1_1").json()["status"] == "processed"
+    renewed = _renewed("sub_344s1", "pay_344s1renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="344s1_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_344s1renew").one()
+    referrer = make_user(saas_db, "ref344s1referrer@example.com")
+    ledger.grant(saas_db, referrer.id, 20, kind="referral", idempotency_key="referral:test344s1",
+                 note="Referral reward")
+    ref = Referral(referrer_id=referrer.id, referred_id=u.id, status="rewarded", reward_credits=20,
+                   payment_id=renewal.id)
+    saas_db.add(ref)
+    saas_db.commit()
+    first = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s1",
+                                                  "payment_id": "pay_344s1renew", "amount": 1390, "currency": "USD",
+                                                  "is_partial": True}}
+    assert post(client, first, msg_id="344s1_3").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.credits_reversed == 139 and ledger.balance(saas_db, u.id) == 161
+    assert ref.reward_clawed == 19 and ledger.balance(saas_db, referrer.id) == 1
+    ledger.debit(saas_db, u.id, 161, kind="admin_adjust", idempotency_key="test344s1:spend", clamp=True)
+    ledger.debit(saas_db, referrer.id, 1, kind="admin_adjust", idempotency_key="test344s1:refspend", clamp=True)
+    saas_db.commit()
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s1b",
+                                                   "payment_id": "pay_344s1renew", "amount": 109, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, second, msg_id="344s1_4").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.status == "partially_refunded" and renewal.credits_reversed == 150
+    assert renewal.refunded_minor == 1499 and ledger.balance(saas_db, u.id) == 0  # 139:150 take 0
+    assert ref.reward_clawed == 20 and ledger.balance(saas_db, referrer.id) == 0  # 19:20 take 0
+    # Companion rescales to the pre-fix outcome: corrected 1387, target 139, restore 0 on both legs.
+    dodo.sessions["cks_344s1"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_344s1", sub_ext="sub_344s1", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_344s1renew"
+    assert post(client, succeeded, msg_id="344s1_5").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.credits_reversed == 139 and renewal.refunded_minor == 1387
+    assert ledger.balance(saas_db, u.id) == 0
+    assert ref.reward_clawed == 19 and ledger.balance(saas_db, referrer.id) == 0
+    # Legacy-ify: the rescale committed before #343, so the epoch backfills to 0 — and with
+    # zero restore on both legs there are no restore entries for the heal to find.
+    renewal.reverse_epoch = 0
+    saas_db.commit()
+    assert saas_db.query(CreditEntry).filter(
+        CreditEntry.idempotency_key.startswith(f"reverse-restore:{renewal.id}:")).count() == 0
+    assert saas_db.query(CreditEntry).filter(
+        CreditEntry.idempotency_key.startswith(f"reverse:referral-restore:{ref.id}:")).count() == 0
+    ledger.grant(saas_db, u.id, 20, kind="admin_adjust", idempotency_key="test344s1:earn",
+                 note="Simulated earn")
+    saas_db.commit()
+    dispute = {"type": "dispute.opened", "data": {"payload_type": "Dispute", "dispute_id": "dsp_344s1",
+                                                  "payment_id": "pay_344s1renew", "amount": "1620",
+                                                  "currency": "USD", "dispute_status": "dispute_opened"}}
+    assert post(client, dispute, msg_id="344s1_6").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    ref = saas_db.get(Referral, ref.id)
+    assert renewal.status == "disputed" and renewal.credits_reversed == 150
+    assert ledger.balance(saas_db, u.id) == 9  # chargeback debits 11 anew (20 -> 9)
+    assert saas_db.get(Subscription, pay.subscription_id).status == "canceled"
+    assert ref.status == "void" and ref.reward_clawed == 20
+    assert ledger.balance(saas_db, referrer.id) == 0
+    assert saas_db.query(CreditEntry).filter_by(
+        idempotency_key=f"reverse:{renewal.id}:e1:139:150").count() == 1
+    assert saas_db.query(CreditEntry).filter_by(
+        idempotency_key=f"reverse:referral:{ref.id}:e1:19:20").count() == 1
+    full = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s1full",
+                                                 "payment_id": "pay_344s1renew", "amount": 1620, "currency": "USD",
+                                                 "is_partial": False}}
+    assert post(client, full, msg_id="344s1_7").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.status == "refunded" and renewal.credits_reversed == 150
+    assert ledger.balance(saas_db, u.id) == 9  # declared-full delta-0
+    ledger.grant(saas_db, u.id, 10, kind="admin_adjust", idempotency_key="test344s1:earn2",
+                 note="Simulated earn")
+    saas_db.commit()
+    assert post(client, dispute, msg_id="344s1_8").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 150 and ledger.balance(saas_db, u.id) == 19  # terminal exact
+
+
+def test_legacy_zero_restore_intermediate_rehit_debits_anew(client, core, saas_db, dodo):
+    # #344 S2 (cycle102): single-leg twin of S1 — no referral at all. A pre-#343 rescaled row
+    # with restore 0 (first debit clamped take 70/81, second 81:88 take 0) re-hits 88 under
+    # the consumed epoch-0 key; the heal must fire so 88 debits exactly once (88/43 after
+    # earn-50), and the continuation to 93 stays exact (93/38).
+    from saas.billing import ledger
+    from saas.models.billing import CreditEntry, Payment, Referral
+
+    _map_all(saas_db)
+    u = make_user(saas_db, "dodo344s2@example.com")
+    pay = _buy(client, saas_db, dodo, "dodo344s2@example.com", kind="plan", slug="starter", interval="month")
+    t0, month = time.time(), 30 * 86400
+    assert post(client, dodo.pay(pay.provider_order_id, sub_ext="sub_344s2", charge_type="new", start=t0),
+                msg_id="344s2_1").json()["status"] == "processed"
+    renewed = _renewed("sub_344s2", "pay_344s2renew", amount=1500, start=t0 + month, end=t0 + 2 * month)
+    assert post(client, renewed, msg_id="344s2_2").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.query(Payment).filter_by(provider="dodo", provider_payment_id="pay_344s2renew").one()
+    assert saas_db.query(Referral).filter_by(payment_id=renewal.id).count() == 0
+    ledger.debit(saas_db, u.id, 230, kind="admin_adjust", idempotency_key="test344s2:spend", clamp=True)
+    saas_db.commit()
+    refund = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s2",
+                                                    "payment_id": "pay_344s2renew", "amount": 810, "currency": "USD",
+                                                    "is_partial": True}}
+    assert post(client, refund, msg_id="344s2_3").json()["status"] == "processed"
+    second = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s2b",
+                                                    "payment_id": "pay_344s2renew", "amount": 65, "currency": "USD",
+                                                    "is_partial": True}}
+    assert post(client, second, msg_id="344s2_4").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 88 and ledger.balance(saas_db, u.id) == 0  # take-70 then take-0
+    # Companion rescales to the pre-fix outcome: corrected 810, target 81, restore 0.
+    dodo.sessions["cks_344s2"] = {"_body": {"metadata": {}}, "_price": 1500}
+    succeeded = dodo.pay("cks_344s2", sub_ext="sub_344s2", charge_type="renewal", start=t0 + month, tax=120)
+    succeeded["data"]["payment_id"] = "pay_344s2renew"
+    assert post(client, succeeded, msg_id="344s2_5").json()["status"] == "duplicate"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 81 and renewal.refunded_minor == 810
+    assert ledger.balance(saas_db, u.id) == 0
+    # Legacy-ify: epoch backfills to 0 and there are no restore entries (restore was 0).
+    renewal.reverse_epoch = 0
+    saas_db.commit()
+    assert saas_db.query(CreditEntry).filter(
+        CreditEntry.idempotency_key.startswith(f"reverse-restore:{renewal.id}:")).count() == 0
+    ledger.grant(saas_db, u.id, 50, kind="admin_adjust", idempotency_key="test344s2:earn",
+                 note="Simulated earn")
+    saas_db.commit()
+    third = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s2c",
+                                                   "payment_id": "pay_344s2renew", "amount": 76, "currency": "USD",
+                                                   "is_partial": True}}
+    assert post(client, third, msg_id="344s2_6").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 88 and ledger.balance(saas_db, u.id) == 43  # debit 7 anew (50 -> 43)
+    assert saas_db.query(CreditEntry).filter_by(
+        idempotency_key=f"reverse:{renewal.id}:e1:81:88").count() == 1
+    fourth = {"type": "refund.succeeded", "data": {"payload_type": "Refund", "refund_id": "ref_344s2d",
+                                                    "payment_id": "pay_344s2renew", "amount": 53, "currency": "USD",
+                                                    "is_partial": True}}
+    assert post(client, fourth, msg_id="344s2_7").json()["status"] == "processed"
+    saas_db.expire_all()
+    renewal = saas_db.get(Payment, renewal.id)
+    assert renewal.credits_reversed == 93 and ledger.balance(saas_db, u.id) == 38
+
+
 def test_renewed_first_partial_refund_rescale_keeps_shortfall_hold(client, core, saas_db, dodo):
     # #337 shortfall leg: with only 70 left, the 81 debit clamps (shortfall 11, billing_hold set).
     # The companion rescale targets 75 but the clamped debit took only 70, so nothing is
