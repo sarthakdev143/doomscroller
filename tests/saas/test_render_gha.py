@@ -458,6 +458,66 @@ def test_monitor_counts_active_runs_for_the_balancer(client, core, saas_db, sour
     assert saas_db.get(RenderTarget, "acct-b/render-3").gh_active == 7
 
 
+def _stale_finishing(saas_db, d, *, hours: float):
+    """A dispatch whose finish handler flipped it to `finishing` and then died (#345)."""
+    from saas.common import utcnow
+    from saas.models.render import RenderDispatch
+
+    row = saas_db.get(RenderDispatch, d.id)
+    row.state = "finishing"
+    row.updated_at = utcnow() - timedelta(hours=hours)
+    saas_db.commit()
+    saas_db.expire_all()
+    return saas_db.get(RenderDispatch, d.id)
+
+
+def test_a_dispatch_stranded_in_finishing_is_reaped_by_the_monitor(client, core, saas_db, sources, gha):
+    from saas.jobs import storage
+    from saas.models.jobs import Job
+
+    job, _, d = _dispatched(client, saas_db, "fin@example.com")
+    _stale_finishing(saas_db, d, hours=2)
+    stage = storage.job_dir(d.user_id, job["id"]) / "work" / "gha" / d.id
+    (stage / "out").mkdir(parents=True)
+    (stage / "out" / "clip.mp4").write_bytes(b"x")
+    before = (saas_db.get(Job, job["id"]).status, saas_db.get(Job, job["id"]).credits_reserved)
+
+    out = _monitor().tick()
+    saas_db.expire_all()
+    row = dispatch_of(saas_db, job["id"])
+    assert row.state == "abandoned" and row.finished_at is not None and out["reaped"] == 1
+    assert not stage.exists()  # the staged tree goes with the row, not at job retention
+    j = saas_db.get(Job, job["id"])  # the job itself was already settled elsewhere: never touched here
+    assert (j.status, j.credits_reserved) == before
+
+
+def test_the_finishing_race_is_won_exactly_once_whichever_side_is_first(client, core, saas_db, sources, gha):
+    from saas.common import utcnow
+    from saas.models.render import RenderDispatch
+    from saas.render import dispatcher
+
+    # A live handler (just flipped) is never reaped; its exit transition wins and the monitor then no-ops.
+    job, _, d = _dispatched(client, saas_db, "race1@example.com")
+    _stale_finishing(saas_db, d, hours=0)
+    _monitor().tick()
+    assert dispatch_of(saas_db, job["id"]).state == "finishing"
+    assert dispatcher._guarded(saas_db, d.id, ("finishing",), state="done", finished_at=utcnow()) is True
+    row = saas_db.get(RenderDispatch, d.id)  # ageing a finished row must not resurrect it into the sweep
+    row.updated_at = utcnow() - timedelta(hours=2)
+    saas_db.commit()
+    _monitor().tick()
+    assert dispatch_of(saas_db, job["id"]).state == "done"
+
+    # The monitor reaps first: the late handler's exit loses the guarded race and changes nothing.
+    job, _, d = _dispatched(client, saas_db, "race2@example.com")
+    _stale_finishing(saas_db, d, hours=2)
+    _monitor().tick()
+    assert dispatch_of(saas_db, job["id"]).state == "abandoned"
+    assert dispatcher._guarded(saas_db, d.id, ("finishing",), state="done", finished_at=utcnow()) is False
+    saas_db.expire_all()
+    assert saas_db.get(RenderDispatch, d.id).state == "abandoned"
+
+
 def test_status_snapshot_reports_backend_targets_and_events(client, core, saas_db, sources, gha):
     from saas.render import status
 

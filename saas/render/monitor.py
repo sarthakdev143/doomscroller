@@ -42,6 +42,9 @@ COMPLETE_GRACE_S = 90  # a finished run's result request may still be in flight
 DEADLINE_SLACK_MIN = 15
 ORPHAN_WINDOW_H = 12
 OWNER_STALE_MIN = 10  # an owner session whose app has not beaten this long is given up (its runner cancelled)
+# A handler in `finishing` does seconds of file work, so 10 min -- the same window OWNER_STALE_MIN and
+# `job_stuck_minutes` give a silent owner/worker -- cannot be a live handler; it is a killed one (#345).
+FINISHING_STALE_MIN = 10
 
 
 def _parse_time(value) -> Optional[datetime]:
@@ -92,7 +95,7 @@ class Monitor:
     # ---- one tick ---------------------------------------------------------------------------------
 
     def tick(self) -> dict:
-        out = {"held": 0, "fallbacks": 0, "canceled": 0, "runs_canceled": 0, "lease": True}
+        out = {"held": 0, "fallbacks": 0, "canceled": 0, "runs_canceled": 0, "reaped": 0, "lease": True}
         db = self.sessions()
         try:
             if not acquire_lease(db, self.holder, max(90, 3 * render_settings.gha_poll_s)):
@@ -106,6 +109,7 @@ class Monitor:
                                (RenderDispatch.run_status.is_(None)) |
                                (RenderDispatch.run_status.notin_(("completed", "gone")))).all())
             out["held"] = len(held)
+            self._reap_finishing(db, now, out)
             live = self._jobs(db, held, out)
             if (live or orphans) and dispatcher.targets():
                 self._github(db, live, orphans, out)
@@ -140,6 +144,32 @@ class Monitor:
                 continue
             if old:
                 storage.remove_tree(folder)
+
+    def _reap_finishing(self, db: Session, now, out: dict) -> None:
+        """Give up hand-offs stranded in `finishing` by a killed result handler (#345): the flip to
+        `finishing` commits before the file work, and no path but that handler ever leaves the state.
+        The job itself was already settled by `recover_stuck`/`_succeed`, so this only ends the dispatch
+        row -- guarded by its id, it can never touch the job or a later attempt's dispatch. A handler
+        that wakes after losing the race finds its exit UPDATE matching nothing and no-ops."""
+        cutoff = now - timedelta(minutes=FINISHING_STALE_MIN)
+        stale = (db.query(RenderDispatch)
+                 .filter(RenderDispatch.state == "finishing",
+                         (RenderDispatch.updated_at.is_(None)) | (RenderDispatch.updated_at < cutoff)).all())
+        for d in stale:
+            if not dispatcher._guarded(db, d.id, ("finishing",), state="abandoned", finished_at=now,
+                                       reason="the result handler stopped (reaped)"):
+                continue
+            dispatcher.event(db, "abandoned", target=d.target, job_id=d.job_id, dispatch_id=d.id,
+                             detail="stranded in finishing; reaped")
+            db.commit()
+            out["reaped"] += 1
+            if d.origin != "owner":  # owner staging is the spool sweep's, and owner hand-offs never finish here
+                try:
+                    from ..jobs import storage
+
+                    storage.remove_tree(storage.job_dir(d.user_id, d.job_id) / "work" / "gha" / d.id)
+                except Exception:
+                    log.warning("render monitor: could not remove the staged tree of %s", d.id)
 
     def _jobs(self, db: Session, held: list[RenderDispatch], out: dict) -> list[RenderDispatch]:
         """Settle hand-offs whose job moved on; heartbeat the rest. Returns the ones still owned by a runner."""
