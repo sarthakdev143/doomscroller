@@ -8,6 +8,7 @@ States of a dispatch (every transition is a guarded `UPDATE ... WHERE state IN (
 the monitor's fallback and a customer's cancel can race and exactly one wins):
 
     dispatching -> dispatched -> running -> finishing -> done      the runner's result was accepted
+                                            +----> abandoned    the handler died; the monitor reaps a stale row
          |             |           +----> failed                   the runner reported a job error
          |             |           |
          +-------------+-----------+----> fallback -> local -> closed   rendered on this machine instead
